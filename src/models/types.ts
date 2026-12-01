@@ -62,6 +62,10 @@ export interface ModelParam {
 	 */
 	modes?: Mode[]
 	options?: ParamOption[]
+	/** Versions that expose the control when the model has a version selector. */
+	versions?: string[]
+	/** Options keyed by the selected model version. */
+	optionsByVersion?: Record<string, ParamOption[]>
 	/**
 	 * Mode-specific option overrides. When the user picks one of these modes, the
 	 * param's dropdown is rebuilt from `optionsByMode[mode]` instead of `options`.

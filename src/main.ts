@@ -1025,10 +1025,7 @@ export default class BragiCanvas extends Plugin {
 					if (this.getCanvasPath(canvas) === canvasPath) markNodeFailed(placeholder, `${activeProvider} doesn't support image generation`)
 					return
 				}
-				// Legnext historically got `modelId: model.id` instead of apiModelId — preserve
-				const imgParams = activeProvider === 'legnext'
-					? { ...params, modelId: model.id }
-					: { ...params, modelId: apiModelId, refImages }
+				const imgParams = { ...params, modelId: apiModelId, refImages }
 				showStage('Generating image')
 				const genResult = await provider.generateImage(finalPrompt, imgParams, model.id)
 

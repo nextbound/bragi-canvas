@@ -1,166 +1,84 @@
-import type { ModelConfig, ModelParam } from './types'
+import type { LastSelection } from '../settings'
+import type { ModelConfig, ParamOption } from './types'
 
-const MIDJOURNEY_SPEEDS = [
-	{ label: 'Relax', value: 'relax' },
-	{ label: 'Fast', value: 'fast' },
-]
+export const MIDJOURNEY_ID = 'midjourney'
 
-const apimartSpeed: ModelParam = {
-	id: 'speed', label: 'Speed', type: 'select', default: 'relax', options: MIDJOURNEY_SPEEDS,
-	providerOverrides: { legnext: { hidden: true } },
+const LEGACY_VERSIONS = {
+	'midjourney-v8': 'v8.2',
+	'midjourney-niji-7': 'niji-7',
+	'midjourney-niji-8': 'niji-8',
+} as const
+
+export const LEGACY_MIDJOURNEY_IDS = Object.keys(LEGACY_VERSIONS)
+
+export function legacyMidjourneyVersion(modelId: string | undefined): string | undefined {
+	return modelId && Object.prototype.hasOwnProperty.call(LEGACY_VERSIONS, modelId)
+		? LEGACY_VERSIONS[modelId as keyof typeof LEGACY_VERSIONS]
+		: undefined
 }
 
-const apimartReferenceKind: ModelParam = {
-	id: 'reference_kind', label: 'Reference type', type: 'select', default: 'image',
-	options: [{ label: 'Image prompt', value: 'image' }, { label: 'Style reference', value: 'style' }],
-	providerOverrides: { legnext: { hidden: true } },
+export function normalizeMidjourneySelection(selection: LastSelection | undefined): LastSelection | undefined {
+	const version = legacyMidjourneyVersion(selection?.modelId)
+	return version ? { ...selection, modelId: MIDJOURNEY_ID, params: { ...selection?.params, version } } : selection
 }
 
-const apimartResolution = [
-	{ label: 'Standard', value: 'standard' },
-	{ label: 'HD', value: 'hd' },
-]
+const LEGNEXT_VERSIONS = [{ label: 'V8.2', value: 'v8.2' }, { label: 'Niji 7', value: 'niji-7' }]
+const APIMART_VERSIONS = [LEGNEXT_VERSIONS[0], { label: 'Niji 8', value: 'niji-8' }, LEGNEXT_VERSIONS[1]]
+const BASE_RATIOS = ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3'].map(ratio => ({ label: ratio, value: ratio }))
+const RATIOS = [...BASE_RATIOS, ...['4:5', '5:4', '21:9'].map(ratio => ({ label: ratio, value: ratio }))]
+const SPEEDS = [{ label: 'Relax', value: 'relax' }, { label: 'Fast', value: 'fast' }]
+const HD_RESOLUTIONS = [{ label: 'Standard', value: 'standard' }, { label: 'HD', value: 'hd' }]
+const HD_VERSIONS = ['v8.2', 'niji-8']
 
-export const midjourneyV8: ModelConfig = {
-	id: 'midjourney-v8',
-	name: 'Midjourney V8.2',
+export const midjourney: ModelConfig = {
+	id: MIDJOURNEY_ID,
+	name: 'Midjourney',
 	type: 'image',
 	supportedProviders: {
-		legnext: { apiModelId: 'midjourney' },
-		apimart: { apiModelId: 'midjourney' },
+		legnext: { apiModelId: MIDJOURNEY_ID },
+		apimart: { apiModelId: MIDJOURNEY_ID },
 	},
 	modes: ['text-to-image'],
 	params: [
 		{
-			id: 'ar',
-			label: 'Aspect Ratio',
-			type: 'select',
-			options: [
-				{ label: '1:1', value: '1:1' },
-				{ label: '16:9', value: '16:9' },
-				{ label: '9:16', value: '9:16' },
-				{ label: '4:3', value: '4:3' },
-				{ label: '3:4', value: '3:4' },
-				{ label: '3:2', value: '3:2' },
-				{ label: '2:3', value: '2:3' },
-				{ label: '4:5', value: '4:5' },
-				{ label: '5:4', value: '5:4' },
-				{ label: '21:9', value: '21:9' },
-			],
-			default: '1:1',
+			id: 'version', label: 'Version', type: 'select', default: 'v8.2', options: APIMART_VERSIONS,
+			providerOverrides: { legnext: { options: LEGNEXT_VERSIONS } },
 		},
 		{
-			id: 'resolution',
-			label: 'Resolution',
-			type: 'select',
-			options: [
-				{ label: 'Standard (1K)', value: 'standard' },
-				{ label: 'HD (2K, 1.5x cost)', value: 'hd' },
-			],
-			default: 'standard',
-			providerOverrides: { apimart: { options: apimartResolution } },
+			id: 'ar', label: 'Aspect ratio', type: 'select', default: '1:1', options: RATIOS,
+			optionsByVersion: { 'niji-7': BASE_RATIOS },
 		},
 		{
-			id: 'stylize',
-			label: 'Stylize',
-			type: 'range',
-			min: 0,
-			max: 1000,
-			step: 50,
-			default: 100,
+			id: 'resolution', label: 'Resolution', type: 'select', default: 'standard', options: HD_RESOLUTIONS,
+			versions: HD_VERSIONS,
+			providerOverrides: { legnext: { options: [
+					{ label: 'Standard (1K)', value: 'standard' }, { label: 'HD (2K, 1.5x cost)', value: 'hd' },
+				] } },
+		},
+		{ id: 'stylize', label: 'Stylize', type: 'range', min: 0, max: 1000, step: 50, default: 100 },
+		{ id: 'chaos', label: 'Chaos', type: 'range', min: 0, max: 100, step: 1, default: 0, versions: HD_VERSIONS },
+		{
+			id: 'style', label: 'Style', type: 'select', default: 'default', versions: HD_VERSIONS,
+			options: [{ label: 'Default', value: 'default' }, { label: 'Raw', value: 'raw' }],
 		},
 		{
-			id: 'chaos',
-			label: 'Chaos',
-			type: 'range',
-			min: 0,
-			max: 100,
-			step: 1,
-			default: 0,
-		},
-		{
-			id: 'style',
-			label: 'Style',
-			type: 'select',
-			options: [
-				{ label: 'Default', value: 'default' },
-				{ label: 'Raw', value: 'raw' },
-			],
-			default: 'default',
-		},
-		{
-			id: 'stop',
-			label: 'Stop',
-			type: 'range',
-			min: 10,
-			max: 100,
-			step: 10,
-			default: 100,
+			id: 'stop', label: 'Stop', type: 'range', min: 10, max: 100, step: 10, default: 100, versions: ['v8.2'],
 			providerOverrides: { apimart: { hidden: true } },
 		},
+		{ id: 'weird', label: 'Weird', type: 'range', min: 0, max: 3000, step: 50, default: 0, versions: HD_VERSIONS },
 		{
-			id: 'weird',
-			label: 'Weird',
-			type: 'range',
-			min: 0,
-			max: 3000,
-			step: 50,
-			default: 0,
+			id: 'speed', label: 'Speed', type: 'select', default: 'relax', options: SPEEDS,
+			optionsByVersion: { 'niji-7': [...SPEEDS, { label: 'Turbo', value: 'turbo' }] },
+			providerOverrides: { legnext: { hidden: true } },
 		},
-		apimartSpeed,
-		apimartReferenceKind,
+		{
+			id: 'reference_kind', label: 'Reference type', type: 'select', default: 'image',
+			options: [{ label: 'Image prompt', value: 'image' }, { label: 'Style reference', value: 'style' }],
+			providerOverrides: { legnext: { hidden: true } },
+		},
 	],
 }
 
-export const midjourneyNiji7: ModelConfig = {
-	id: 'midjourney-niji-7',
-	name: 'Midjourney niji 7',
-	type: 'image',
-	supportedProviders: {
-		legnext: { apiModelId: 'midjourney' },
-		apimart: { apiModelId: 'midjourney' },
-	},
-	modes: ['text-to-image'],
-	params: [
-		{
-			id: 'ar',
-			label: 'Aspect Ratio',
-			type: 'select',
-			options: [
-				{ label: '1:1', value: '1:1' },
-				{ label: '16:9', value: '16:9' },
-				{ label: '9:16', value: '9:16' },
-				{ label: '4:3', value: '4:3' },
-				{ label: '3:4', value: '3:4' },
-				{ label: '3:2', value: '3:2' },
-				{ label: '2:3', value: '2:3' },
-			],
-			default: '1:1',
-		},
-		{
-			id: 'stylize',
-			label: 'Stylize',
-			type: 'range',
-			min: 0,
-			max: 1000,
-			step: 50,
-			default: 100,
-		},
-		{
-			...apimartSpeed,
-			options: [...MIDJOURNEY_SPEEDS, { label: 'Turbo', value: 'turbo' }],
-		},
-		apimartReferenceKind,
-	],
-}
-
-export const midjourneyNiji8: ModelConfig = {
-	id: 'midjourney-niji-8',
-	name: 'Midjourney niji 8',
-	type: 'image',
-	supportedProviders: { apimart: { apiModelId: 'midjourney' } },
-	modes: ['text-to-image'],
-	params: midjourneyV8.params
-		.filter(param => param.id !== 'stop')
-		.map(({ providerOverrides, ...param }) => ({ ...param, ...providerOverrides?.apimart })),
+export function getMidjourneyVersionOptions(provider: string): ParamOption[] {
+	return provider === 'legnext' ? LEGNEXT_VERSIONS : APIMART_VERSIONS
 }

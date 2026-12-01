@@ -1283,7 +1283,19 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	pointer-events: auto;
 }
 
-/* Left group: model + mode selector */
+.bragi-generate-bar.has-model-version {
+	width: max-content;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+}
+
+.bragi-generate-bar.has-model-version .bragi-bar-right,
+.bragi-generate-bar.has-model-version .bragi-bar-params {
+	flex-wrap: wrap;
+	max-width: 100%;
+}
+
+/* Left group: model, version, and mode selectors */
 .bragi-bar-left {
 	display: flex;
 	align-items: center;

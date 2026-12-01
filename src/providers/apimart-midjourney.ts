@@ -2,13 +2,13 @@ import { recordValue, stringArray } from '../runtime-values'
 import { stringParam } from './params'
 
 const VERSIONS = new Map([
-	['midjourney-v8', '8.2'],
-	['midjourney-niji-7', '7'],
-	['midjourney-niji-8', '8'],
+	['v8.2', '8.2'],
+	['niji-7', '7'],
+	['niji-8', '8'],
 ])
 
-export function buildApimartMidjourneyRequest(prompt: string, params: Record<string, unknown>, catalogModelId: string | undefined, refs: string[]): Record<string, unknown> {
-	const version = VERSIONS.get(catalogModelId ?? '')
+export function buildApimartMidjourneyRequest(prompt: string, params: Record<string, unknown>, refs: string[]): Record<string, unknown> {
+	const version = VERSIONS.get(stringParam(params.version, 'v8.2'))
 	if (!version) throw new Error('APIMart Midjourney: Select a supported version.')
 	if (!prompt.trim()) throw new Error('APIMart Midjourney: A prompt is required.')
 	if (/(?:^|\s)--(?:repeat|r)(?=\s|=|$)/i.test(prompt)) throw new Error('APIMart Midjourney: Use the Bragi count control instead of the repeat flag.')

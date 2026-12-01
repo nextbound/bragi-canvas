@@ -3,6 +3,7 @@ import type { ImageProvider, GenerateImageResult } from './types'
 import type { App } from 'obsidian'
 import { requestUrl } from 'obsidian'
 import { stringParam } from './params'
+import { getMidjourneyVersionOptions, legacyMidjourneyVersion } from '../models/midjourney'
 
 const BASE_URL = 'https://api.legnext.ai/api'
 
@@ -26,8 +27,11 @@ function appendFlag(prompt: string, aliases: string[], value: string): string {
 
 /** Build the provider prompt while preserving explicit user-authored Midjourney flags. */
 export function buildLegnextPrompt(prompt: string, params: Record<string, unknown> = {}): string {
-	const modelId = stringParam(params.modelId, 'midjourney-v8')
-	const isNiji = modelId === 'midjourney-niji-7'
+	const version = params.version ?? legacyMidjourneyVersion(stringParam(params.modelId, '')) ?? 'v8.2'
+	if (!getMidjourneyVersionOptions('legnext').some(option => option.value === version)) {
+		throw new Error('Legnext: Select a supported Midjourney version.')
+	}
+	const isNiji = version === 'niji-7'
 	let mjPrompt = prompt
 
 	if (isNiji) {

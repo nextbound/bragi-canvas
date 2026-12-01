@@ -152,10 +152,10 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 		this.outputDir = outputDir
 	}
 
-	async generateImage(prompt: string, params?: Record<string, unknown>, catalogModelId?: string): Promise<GenerateImageResult> {
+	async generateImage(prompt: string, params?: Record<string, unknown>): Promise<GenerateImageResult> {
 		const modelId = resolveApimartImageModelId(stringParam(params?.modelId, DEFAULT_MODEL), params?.variant)
 		const refImages = arrayParam(params?.refImages)
-		if (modelId === 'midjourney') return this.generateMidjourney(prompt, params ?? {}, catalogModelId, refImages)
+		if (modelId === 'midjourney') return this.generateMidjourney(prompt, params ?? {}, refImages)
 
 		const size = stringParam(params?.aspectRatio, '1:1')
 		const tier = stringParam(params?.imageSize, '2K')
@@ -209,8 +209,8 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 		return this.downloadAndWrite(imageUrl)
 	}
 
-	private async generateMidjourney(prompt: string, params: Record<string, unknown>, catalogModelId: string | undefined, refImages: string[]): Promise<GenerateImageResult> {
-		const body = buildApimartMidjourneyRequest(prompt, params, catalogModelId, refImages)
+	private async generateMidjourney(prompt: string, params: Record<string, unknown>, refImages: string[]): Promise<GenerateImageResult> {
+		const body = buildApimartMidjourneyRequest(prompt, params, refImages)
 		if (refImages.length) {
 			const key = params.reference_kind === 'style' ? 'sref' : 'image_urls'
 			body[key] = await Promise.all(refImages.map(ref => this.ensureRelayUrl(ref, 'image')))

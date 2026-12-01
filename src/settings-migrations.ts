@@ -1,4 +1,5 @@
 import { ALL_MODELS } from './models'
+import { getMidjourneyVersionOptions, LEGACY_MIDJOURNEY_IDS, legacyMidjourneyVersion, MIDJOURNEY_ID, normalizeMidjourneySelection } from './models/midjourney'
 import {
 	connectProviderToModel,
 	disconnectModelFromAllProviders,
@@ -11,7 +12,7 @@ import { DEFAULT_SETTINGS, type BragiSettings, type GeneratedAssetRecord, type L
 
 type UnknownRecord = Record<string, unknown>
 
-export const CURRENT_SETTINGS_SCHEMA_VERSION = 16
+export const CURRENT_SETTINGS_SCHEMA_VERSION = 17
 const PROVIDER_MODEL_PREFS_SCHEMA_VERSION = 2
 
 // Freeze the legacy auto-connect behavior at the 1.44.0 catalog. New models
@@ -538,7 +539,7 @@ function migrateProviderModelPrefs(settings: BragiSettings, previousVersion: num
 		}
 
 		const supportedConfigured = Object.keys(model.supportedProviders)
-			.filter(providerId => configured.has(providerId))
+			.filter(providerId => configured.has(providerId) && (model.id !== MIDJOURNEY_ID || providerId === pref.selectedProvider))
 		for (const providerId of supportedConfigured) {
 			connectProviderToModel(settings, providerId, model.id)
 		}
@@ -553,6 +554,40 @@ function migrateProviderModelPrefs(settings: BragiSettings, previousVersion: num
 	}
 
 	pruneProviderModelPrefs(settings)
+}
+
+function migrateMidjourney(settings: BragiSettings, previousVersion: number): void {
+	if (previousVersion >= 17) return
+	const legacyIds = new Set(LEGACY_MIDJOURNEY_IDS)
+	const order = [...new Set([settings.lastImage?.modelId ?? '', ...settings.modelOrder.image, ...LEGACY_MIDJOURNEY_IDS])]
+		.filter(id => legacyIds.has(id))
+	const legacyPrefs = order.map(id => settings.modelPrefs[id]).filter((pref): pref is ModelPref => !!pref)
+	const providers = ['legnext', 'apimart']
+	const configured = new Set(getConfiguredProviderIds(settings))
+	for (const provider of providers) {
+		const versions = getMidjourneyVersionOptions(provider)
+		if (order.some(id => settings.providerModelPrefs[provider]?.[id] === true && versions.some(option => option.value === legacyMidjourneyVersion(id)))) {
+			connectProviderToModel(settings, provider, MIDJOURNEY_ID)
+		}
+	}
+	if (!settings.modelPrefs[MIDJOURNEY_ID] && legacyPrefs.length) {
+		const enabled = legacyPrefs.filter(pref => pref.enabled)
+		const preferred = enabled.find(pref => configured.has(pref.selectedProvider) && (
+			settings.providerModelPrefs[pref.selectedProvider]?.[MIDJOURNEY_ID] === true || previousVersion < PROVIDER_MODEL_PREFS_SCHEMA_VERSION
+		))
+		const connected = providers.find(provider => configured.has(provider) && settings.providerModelPrefs[provider]?.[MIDJOURNEY_ID] === true)
+		const inferred = previousVersion < PROVIDER_MODEL_PREFS_SCHEMA_VERSION && configured.has('legnext') ? 'legnext' : ''
+		settings.modelPrefs[MIDJOURNEY_ID] = {
+			enabled: enabled.length > 0,
+			selectedProvider: preferred?.selectedProvider || connected || inferred || enabled[0]?.selectedProvider || legacyPrefs[0].selectedProvider,
+		}
+	}
+	for (const id of legacyIds) {
+		delete settings.modelPrefs[id]
+		disconnectModelFromAllProviders(settings, id)
+	}
+	settings.modelOrder.image = [...new Set(settings.modelOrder.image.map(id => legacyIds.has(id) ? MIDJOURNEY_ID : id))]
+	if (settings.lastImage) settings.lastImage = normalizeMidjourneySelection(settings.lastImage)
 }
 
 function migrateDashScopeWan27(settings: BragiSettings, previousVersion: number): void {
@@ -625,6 +660,7 @@ export function migrateSettings(
 	migrateByteplusGroupId(settings, raw)
 	migrateProviderPrefs19(settings)
 	migrateRemovedModels(settings, previousVersion)
+	migrateMidjourney(settings, previousVersion)
 	migrateProviderModelPrefs(settings, previousVersion)
 	// Overrides for removed models are dropped here too, so migrateRemovedModels
 	// deliberately does not touch apiModelIdOverrides itself.

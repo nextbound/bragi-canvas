@@ -57,16 +57,17 @@ When you add a model/provider, run the check; if it fails, fix the catalog rathe
 
 References: [Text](https://open.higgsfield.ai/models/sand/magi-2/text-to-video/api-reference), [Image](https://open.higgsfield.ai/models/sand/magi-2/image-to-video/api-reference), [Reference](https://open.higgsfield.ai/models/sand/magi-2/reference-to-video/api-reference).
 
-## APIMart Midjourney
+## Midjourney
 
-- Use the existing `midjourney-v8` and `midjourney-niji-7` catalog IDs and add `midjourney-niji-8`. Submit `model: midjourney` to `/v1/midjourney/generations`. Map the catalog IDs to version `8.2`, or `7` / `8` with `niji: true`.
+- Register one catalog model, `midjourney`, and use the `version` parameter for `v8.2`, `niji-7`, or `niji-8`. Legnext supports the first two. APIMart submits `model: midjourney` to `/v1/midjourney/generations` with version `8.2`, or `7` / `8` with `niji: true`.
+- Use `versions` on version-specific params and `optionsByVersion` for controls with different options. The panel puts `version` next to the model picker and MCP lists the same provider-scoped versions. Settings migration preserves old provider connections and versions from saved selections. Previously saved canvas selections and MCP `generate` calls using the old IDs still resolve their version.
 - Use structured fields for aspect ratio, speed, Raw, HD and available creative controls. APIMart structured values take precedence over matching prompt flags. Turbo is available for niji 7. APIMart runs V8.2 and niji 8 in Fast when Turbo is requested. Hide Early Stop on APIMart.
 - Connected vault images use the existing Relay. The Reference type selector sends them as `image_urls` or `sref`. Preserve input order.
 - Poll `/v1/tasks/{task_id}` and read candidates from `/v1/midjourney/{task_id}`, falling back to the unified result URLs if needed. Save each returned candidate using the actual format and keep the task ID in filenames and retrieval errors. A temporary status failure is retried by querying the same task. The provider results are available for 72 hours.
 
 ## Legnext Midjourney V8.2
 
-- Bragi keeps the stable model ID `midjourney-v8` while displaying Midjourney V8.2 and injecting `--v 8.2` when the prompt does not already contain `--v` or `--version`.
+- For the `v8.2` version of `midjourney`, Legnext injects `--v 8.2` when the prompt does not already contain `--v` or `--version`. The `niji-7` version uses `--niji 7`.
 - Legnext accepts model and render controls inside the `/v1/diffusion` `text` field. V8.2 exposes aspect ratio, Standard/2K resolution (`--hd`), stylize, chaos, raw style, stop, and weird controls. It does not expose the rejected `--q` / `--quality` flag.
 - Explicit user-authored Midjourney flags win. Detect long and short aliases as complete tokens so `--s` does not collide with `--seed` and `--c` does not collide with `--cref`.
 - Completed image tasks prefer the first non-empty URL in `output.image_urls`; use `output.image_url` only as a backward-compatible grid fallback.

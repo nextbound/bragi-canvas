@@ -1,0 +1,20 @@
+import type { ModelConfig, ModelParam } from './types'
+
+export function applyProviderOverride(param: ModelParam, provider?: string | null): ModelParam {
+	const override = provider ? param.providerOverrides?.[provider] : undefined
+	return override ? { ...param, ...override } : param
+}
+
+export function getModelVersionParam(model: ModelConfig | null, provider?: string | null): ModelParam | undefined {
+	const param = model?.params.find(param => param.id === 'version' && param.type === 'select')
+	return param ? applyProviderOverride(param, provider) : undefined
+}
+
+export function paramSupportsVersion(param: ModelParam, version: unknown): boolean {
+	return !param.versions || (typeof version === 'string' && param.versions.includes(version))
+}
+
+export function applyVersionOptions(param: ModelParam, version: unknown): ModelParam {
+	const options = typeof version === 'string' ? param.optionsByVersion?.[version] : undefined
+	return options ? { ...param, options } : param
+}

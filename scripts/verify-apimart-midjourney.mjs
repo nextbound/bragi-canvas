@@ -20,13 +20,13 @@ const bundle = await build({
 const { APIMartProvider, buildApimartMidjourneyRequest } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`)
 
 const styleImage = 'https://temp.bragi.now/style.png'
-const niji7 = buildApimartMidjourneyRequest('Test', { speed: 'turbo' }, 'midjourney-niji-7', [])
+const niji7 = buildApimartMidjourneyRequest('Test', { version: 'niji-7', speed: 'turbo' }, [])
 assert.deepEqual(niji7, { model: 'midjourney', prompt: 'Test', version: '7', niji: true, size: '1:1', speed: 'turbo' })
-assert.deepEqual(buildApimartMidjourneyRequest('Test', { speed: 'turbo', resolution: 'hd' }, 'midjourney-niji-8', [styleImage]), {
+assert.deepEqual(buildApimartMidjourneyRequest('Test', { version: 'niji-8', speed: 'turbo', resolution: 'hd' }, [styleImage]), {
 	model: 'midjourney', prompt: 'Test', version: '8', niji: true, size: '1:1', speed: 'fast', hd: true, image_urls: [styleImage],
 })
-assert.throws(() => buildApimartMidjourneyRequest('Test --repeat 2', {}, 'midjourney-v8', []), /Bragi count control/)
-assert.throws(() => buildApimartMidjourneyRequest('Test --r 2', {}, 'midjourney-v8', []), /Bragi count control/)
+assert.throws(() => buildApimartMidjourneyRequest('Test --repeat 2', {}, []), /Bragi count control/)
+assert.throws(() => buildApimartMidjourneyRequest('Test --r 2', {}, []), /Bragi count control/)
 
 const paths = []
 const app = { vault: { adapter: { exists: async () => true, writeBinary: async path => paths.push(path) } } }
@@ -60,20 +60,20 @@ globalThis.bragiMidjourneyRequest = async options => {
 	return response(200, {}, options.url === url('second') ? jpeg : png)
 }
 
-const options = { modelId: 'midjourney', refImages: [styleImage], reference_kind: 'style', style: 'raw', speed: 'fast', ar: '16:9', stylize: '250' }
-const result = await provider.generateImage('Clay fox', options, 'midjourney-v8')
+const options = { modelId: 'midjourney', version: 'v8.2', refImages: [styleImage], reference_kind: 'style', style: 'raw', speed: 'fast', ar: '16:9', stylize: '250' }
+const result = await provider.generateImage('Clay fox', options)
 assert.deepEqual([result.filePath, ...result.additionalFilePaths], ['assets/mj_task_test_1.png', 'assets/mj_task_test_2.jpg'])
 assert.deepEqual(paths, [result.filePath, ...result.additionalFilePaths])
 assert.equal(submissions, 1)
 assert.equal(statusReads, 2)
 
 secondDownloadWorks = false
-const partial = await provider.generateImage('Clay fox', options, 'midjourney-v8')
+const partial = await provider.generateImage('Clay fox', options)
 assert.deepEqual(partial.additionalFilePaths, [])
 assert.match(partial.warning, /Saved 1 of 2 Midjourney images \(task task_test\)/)
 
 detailAvailable = false
-const fallback = await provider.generateImage('Clay fox', options, 'midjourney-v8')
+const fallback = await provider.generateImage('Clay fox', options)
 assert.match(fallback.filePath, /mj_task_test_1\.png$/)
 assert.deepEqual(fallback.additionalFilePaths, [])
 console.log('APIMart Midjourney request, polling, and image result checks passed.')
