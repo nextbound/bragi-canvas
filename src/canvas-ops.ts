@@ -515,7 +515,7 @@ export function replacePlaceholderWithFile(
 	replacePlaceholderWithFiles(canvas, placeholder, [filePath], sourceNode)
 }
 
-/** Replace one request placeholder with all completed audio candidates. */
+/** Replace one request placeholder with its completed file outputs. */
 export function replacePlaceholderWithFiles(
 	canvas: Canvas,
 	placeholder: CanvasNode,

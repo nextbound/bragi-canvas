@@ -3,7 +3,7 @@ export type GenerationType = 'image' | 'video' | 'text' | 'audio'
 export type ImageMode = 'text-to-image' | 'image-ref-to-image'
 export type VideoMode = 'text-to-video' | 'first-frame' | 'image-ref' | 'first-last-frame' | 'multi-image-ref' | 'keyframes' | 'reference-to-video' | 'video-ref' | 'video-extend' | 'video-edit' | 'motion-control'
 export type TextMode = 'text-to-text'
-export type AudioMode = 'tts' | 'music' | 'video-to-music' | 'sound-effect'
+export type AudioMode = 'tts' | 'music' | 'video-to-music' | 'sound-effect' | 'video-dubbing' | 'stem-separation'
 
 export type Mode = ImageMode | VideoMode | TextMode | AudioMode
 export type VoiceSourceMode = 'builtin' | 'reference' | 'design'
@@ -62,6 +62,10 @@ export interface ModelParam {
 	 */
 	modes?: Mode[]
 	options?: ParamOption[]
+	/** Versions that expose the control when the model has a version selector. */
+	versions?: string[]
+	/** Options keyed by the selected model version. */
+	optionsByVersion?: Record<string, ParamOption[]>
 	/**
 	 * Mode-specific option overrides. When the user picks one of these modes, the
 	 * param's dropdown is rebuilt from `optionsByMode[mode]` instead of `options`.

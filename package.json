@@ -1,6 +1,6 @@
 {
   "name": "bragi-canvas",
-  "version": "1.48.0",
+  "version": "1.49.0",
   "description": "Obsidian Canvas AI generation pipeline",
   "license": "MPL-2.0",
   "main": "main.js",
@@ -34,6 +34,9 @@
     "test:svnewapi-error-response": "node scripts/verify-svnewapi-error-response.mjs",
     "test:svnewapi-image-refs": "node scripts/verify-svnewapi-image-refs.mjs",
     "test:seedream-5-pro-flash": "node scripts/verify-seedream-5-pro-flash.mjs",
+    "test:byteplus-seed-models": "node scripts/verify-byteplus-seed-models.mjs",
+    "test:apimart-midjourney": "node scripts/verify-apimart-midjourney.mjs",
+    "test:midjourney-versions": "node scripts/verify-midjourney-versions.mjs",
     "test:svnewapi-video-params": "node scripts/verify-svnewapi-video-params.mjs",
     "test:svnewapi-gpt25-reactor": "node scripts/verify-svnewapi-gpt25-reactor.mjs",
     "test:tokenrouter-modelark-assets": "node scripts/verify-tokenrouter-modelark-assets.mjs",

@@ -1283,7 +1283,19 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	pointer-events: auto;
 }
 
-/* Left group: model + mode selector */
+.bragi-generate-bar.has-model-version {
+	width: max-content;
+	flex-wrap: wrap;
+	gap: 4px 12px;
+}
+
+.bragi-generate-bar.has-model-version .bragi-bar-right,
+.bragi-generate-bar.has-model-version .bragi-bar-params {
+	flex-wrap: wrap;
+	max-width: 100%;
+}
+
+/* Left group: model, version, and mode selectors */
 .bragi-bar-left {
 	display: flex;
 	align-items: center;
@@ -2725,10 +2737,10 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 /* ── Provider Models Modal ──────────────────────────────────────────── */
 
 .bragi-provider-models-modal .modal-content {
+	display: flex;
+	flex-direction: column;
 	max-height: 70vh;
-	overflow-y: auto;
-	/* overflow-y:auto makes this a scroll container that also clips overflow-x at the
-	   padding box; the extra inline padding gives button focus rings room not to be cut. */
+	overflow: hidden;
 	padding-inline: 4px;
 }
 
@@ -2747,6 +2759,13 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	display: flex;
 	flex-direction: column;
 	gap: 10px;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 2px;
+}
+
+.bragi-provider-models-modal .modal-button-container {
+	flex-shrink: 0;
 }
 
 .bragi-provider-models-group {

@@ -46,7 +46,8 @@ import { splitImageNodeIntoTiles } from './grid-split-flow'
 import { isSupportedLanguage, LanguageGateModal } from './ui/language-gate'
 import { installAlwaysNewTab } from './always-new-tab'
 import type { Canvas, CanvasNode } from './types/canvas-internal'
-import type { VoiceSourceMode, RefModality, ModelConfig } from './models/types'
+import type { AudioMode, VoiceSourceMode, RefModality, ModelConfig } from './models/types'
+import { validateSeedAudioReferences } from './providers/seed-audio'
 import { getActiveProvider, getModelById } from './models'
 import { canFinalizeSeedanceDraft, getSeedanceDraft, isSeedanceDraftProvider, type SeedanceDraftMetadata } from './seedance-draft'
 import { validateTextInputs } from './models/text-input-capabilities'
@@ -856,6 +857,12 @@ export default class BragiCanvas extends Plugin {
 				for (const path of magiRefs.images) refImages.push(await this.prepareReferenceMedia(activeProvider, model, 'image', path))
 				for (const path of magiRefs.videos) refVideos.push(await this.prepareReferenceMedia(activeProvider, model, 'video', path))
 				for (const path of magiRefs.audios) refAudios.push(await this.prepareReferenceMedia(activeProvider, model, 'audio', path))
+			} else if (model.id === 'seed-audio-1.5') {
+				validateSeedAudioReferences(mode, { images: uniqueImages, videos: uniqueVideos, audios: uniqueAudios, pdfs: uniquePdfs })
+				if (mode === 'video-dubbing' && finalPrompt.trim()) throw new Error('Leave the dubbing prompt empty.')
+				for (const path of uniqueImages) refImages.push(await this.prepareReferenceMedia(activeProvider, model, 'image', path))
+				for (const path of uniqueVideos) refVideos.push(await this.prepareReferenceMedia(activeProvider, model, 'video', path))
+				for (const path of uniqueAudios) refAudios.push(await this.prepareReferenceMedia(activeProvider, model, 'audio', path))
 			} else {
 			// Seedance can consume provider-specific asset:// IDs.
 			const isSeedanceModel = model.id.startsWith('seedance')
@@ -1018,16 +1025,14 @@ export default class BragiCanvas extends Plugin {
 					if (this.getCanvasPath(canvas) === canvasPath) markNodeFailed(placeholder, `${activeProvider} doesn't support image generation`)
 					return
 				}
-				// Legnext historically got `modelId: model.id` instead of apiModelId — preserve
-				const imgParams = activeProvider === 'legnext'
-					? { ...params, modelId: model.id }
-					: { ...params, modelId: apiModelId, refImages }
+				const imgParams = { ...params, modelId: apiModelId, refImages }
 				showStage('Generating image')
-				const genResult = await provider.generateImage(finalPrompt, imgParams)
+				const genResult = await provider.generateImage(finalPrompt, imgParams, model.id)
 
-				this.rememberGeneratedAsset(genResult.filePath, canvasPath)
-				if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFile(canvas, placeholder, genResult.filePath, node)
-				new Notice('Image ready')
+				const files = [genResult.filePath, ...(genResult.additionalFilePaths ?? [])]
+				for (const file of files) this.rememberGeneratedAsset(file, canvasPath)
+				if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, files, node)
+				new Notice(genResult.warning ?? (files.length === 1 ? 'Image ready' : `Images ready (${files.length})`))
 
 			} else if (model.type === 'video') {
 				const spec = getProvider(activeProvider)
@@ -1174,13 +1179,19 @@ export default class BragiCanvas extends Plugin {
 				showStage('Generating audio')
 				const audioResult = await provider.generateAudio(finalPrompt, {
 					...audioParams,
-					mode: mode as 'tts' | 'music' | 'video-to-music' | 'sound-effect',
+					mode: mode as AudioMode,
 					modelId: audioModelId,
 					upstreamPrompts,
 					nodePrompt: result.prompt,
+					refImages,
+					refAudios,
 					refVideos,
 				})
-				if (audioResult.filePath) {
+				if (audioResult.filePaths) {
+					for (const filePath of audioResult.filePaths) this.rememberGeneratedAsset(filePath, canvasPath)
+					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, audioResult.filePaths, node)
+					new Notice(audioResult.warning ?? 'Audio ready')
+				} else if (audioResult.filePath) {
 					this.rememberGeneratedAsset(audioResult.filePath, canvasPath)
 					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFile(canvas, placeholder, audioResult.filePath, node)
 					if (customVoiceRecord) {

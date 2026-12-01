@@ -8,6 +8,8 @@ import type { AllCanvasNodeData, CanvasEdgeData } from 'obsidian/canvas'
 import type { Canvas, CanvasEdge, CanvasNode, MoveAndResizeOptions } from './types/canvas-internal'
 import type { PanelResult } from './panel'
 import { getModelById, getActiveProvider, getEnabledModels, getProviderModes } from './models/index'
+import { applyProviderOverride, applyVersionOptions, getModelVersionParam, paramSupportsVersion } from './models/params'
+import { legacyMidjourneyVersion, MIDJOURNEY_ID } from './models/midjourney'
 import { getTextInputCapability, listSupportedInputLabels, listUnsupportedInputLabels } from './models/text-input-capabilities'
 import { getConnectedConfiguredProviderIds, resolveApiModelId } from './provider-model-prefs'
 import type { GenerationType, Mode, ModelParam } from './models/types'
@@ -39,11 +41,6 @@ type BragiCanvasNodeData = AllCanvasNodeData & {
 type SerializableEdge = CanvasEdgeData | CanvasEdge
 type FileView = { file?: TFile }
 type EdgeStore = Map<string, CanvasEdge> | CanvasEdge[]
-
-function applyProviderOverride(param: ModelParam, provider: string | null): ModelParam {
-	const override = provider ? param.providerOverrides?.[provider] : undefined
-	return override ? { ...param, ...override } : param
-}
 
 function normalizeNumericParamValue(param: ModelParam, value: unknown): number {
 	const raw = typeof value === 'number'
@@ -482,6 +479,7 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 						const capability = m.type === 'text'
 							? getTextInputCapability(m.id, provider, apiModelId)
 							: null
+						const versionValues = getModelVersionParam(m, provider)?.options?.map(option => option.value) ?? []
 						result.push({
 							id: m.id,
 							name: m.name,
@@ -500,7 +498,8 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 								supportedInputs: listSupportedInputLabels(capability),
 								unsupportedInputs: listUnsupportedInputLabels(capability),
 							} : {}),
-							params: m.params.filter(param => !param.providerOverrides?.[provider]?.hidden).map(param => {
+							params: m.params.filter(param => !param.providerOverrides?.[provider]?.hidden
+								&& (!param.versions || versionValues.some(version => paramSupportsVersion(param, version)))).map(param => {
 								const p = applyProviderOverride(param, provider)
 								return {
 									id: p.id,
@@ -510,6 +509,8 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 									...(p.modes ? { modes: p.modes } : {}),
 									...(p.options ? { options: p.options } : {}),
 									...(p.optionsByMode ? { optionsByMode: p.optionsByMode } : {}),
+									...(p.versions ? { versions: p.versions.filter(version => versionValues.includes(version)) } : {}),
+									...(p.optionsByVersion ? { optionsByVersion: Object.fromEntries(Object.entries(p.optionsByVersion).filter(([version]) => versionValues.includes(version))) } : {}),
 									...(p.min !== undefined ? { min: p.min, max: p.max, step: p.step, unit: p.unit } : {}),
 								}
 							}),
@@ -565,10 +566,12 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 				await canvas.requestFrame()
 				const node = findNode(canvas, nodeId)
 
-				const model = getModelById(modelId)
+				const legacyVersion = legacyMidjourneyVersion(modelId)
+				const resolvedModelId = legacyVersion ? MIDJOURNEY_ID : modelId
+				const model = getModelById(resolvedModelId)
 				if (!model) throw new Error(`Model not found: ${modelId}`)
 
-				const pref = settings.modelPrefs[modelId]
+				const pref = settings.modelPrefs[resolvedModelId]
 				if (pref?.enabled !== true) throw new Error(`Model not enabled: ${modelId}`)
 				const provider = getActiveProvider(model, pref?.selectedProvider, getConnectedConfiguredProviderIds(settings, model))
 				if (!provider) throw new Error(`No configured provider for model ${modelId}`)
@@ -589,7 +592,7 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 				if (mode && !providerModes.includes(mode as Mode)) {
 					throw new Error(`Mode "${mode}" is not supported by ${provider} for ${modelId}. Supported modes: ${providerModes.join(', ')}`)
 				}
-				const promptInputs = model.id === 'vidu-q4-preview' || model.id === 'magi-2' ? getUpstreamInputs(canvas, node) : null
+				const promptInputs = model.id === 'vidu-q4-preview' || model.id === 'magi-2' || model.id === 'seed-audio-1.5' ? getUpstreamInputs(canvas, node) : null
 				const selectedMode = (mode as Mode) || (promptInputs
 					? inferMode(providerModes, getOrderedImages(canvas, node).length, promptInputs.videos.length, promptInputs.audios.length)
 					: providerModes[0]) || null
@@ -606,14 +609,25 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 				// Resolve params with defaults, but only for params visible in this mode
 				// and not hidden for the active provider.
 				const resolvedParams: Record<string, string | number> = { ...(params || {}) }
+				const versionParam = getModelVersionParam(model, provider)
+				const version = versionParam ? legacyVersion ?? resolvedParams.version ?? versionParam.default : undefined
+				if (versionParam) {
+					if (!versionParam.options?.some(option => option.value === version) || version === undefined) {
+						throw new Error(`Version "${version ?? ''}" is not supported by ${provider} for ${model.id}. Supported versions: ${versionParam.options?.map(option => option.value).join(', ') ?? ''}`)
+					}
+					resolvedParams.version = version
+				}
 				for (const baseParam of model.params) {
-					if (baseParam.providerOverrides?.[provider]?.hidden) {
+					if (baseParam.providerOverrides?.[provider]?.hidden || !paramSupportsVersion(baseParam, version)) {
 						delete resolvedParams[baseParam.id]
 						continue
 					}
 					if (baseParam.modes && (!selectedMode || !baseParam.modes.includes(selectedMode))) continue
-					const p = applyProviderOverride(baseParam, provider)
+					const p = applyVersionOptions(applyProviderOverride(baseParam, provider), version)
 					const value = resolvedParams[p.id] ?? p.default
+					if (versionParam && p.type === 'select' && p.options && !p.options.some(option => option.value === value)) {
+						throw new Error(`Value "${value}" is not supported for ${p.label} in ${model.name} ${version}.`)
+					}
 					resolvedParams[p.id] = (p.type === 'range' || p.type === 'number')
 						? model.id === 'kling-4.0' ? value : normalizeNumericParamValue(p, value)
 						: value
@@ -632,7 +646,8 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 				const { placeholderIds, expectedOutputType } = await ctx.runGeneration(node, panelResult)
 				return ok({
 					status: 'generation_started',
-					modelId,
+					modelId: model.id === MIDJOURNEY_ID ? model.id : modelId,
+					...(version ? { version } : {}),
 					provider,
 					mode: selectedMode,
 					placeholderIds,

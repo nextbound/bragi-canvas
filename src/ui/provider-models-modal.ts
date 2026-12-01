@@ -122,7 +122,7 @@ export class ProviderModelsModal extends Modal {
 			cls: 'setting-item-description bragi-provider-models-desc',
 			text: this.opts.mode === 'connect'
 				? 'Choose the models this provider should connect to. Existing enabled models are preselected and keep their current active provider.'
-				: 'Choose which supported models are enabled in your model list and connected to this provider.',
+				: 'Select models and click Apply to update your model list. Choose the active provider in the model list.',
 		})
 
 		const toolbar = contentEl.createDiv({ cls: 'bragi-provider-models-toolbar' })
@@ -393,7 +393,7 @@ export class ProviderModelsModal extends Modal {
 			const providerName = getProvider(this.opts.providerId)?.name || this.opts.providerId
 			new Notice(`${providerName} connected with ${modelCountText(connectedCount)}`)
 		} else {
-			new Notice('Provider models updated')
+			new Notice('Model list updated')
 		}
 		this.close()
 		this.opts.onDone?.()

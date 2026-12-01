@@ -118,6 +118,7 @@ export function positionNodeToolbar(
 	options?: {
 		placement?: ToolbarPlacementPreference
 		preserveObsidianPlacement?: boolean
+		horizontalBounds?: Pick<DOMRect, 'left' | 'right'>
 	},
 ): NodeToolbarPlacement | null {
 	const parentRect = bar.offsetParent?.getBoundingClientRect()
@@ -139,12 +140,14 @@ export function positionNodeToolbar(
 		)
 	}
 
-	const left = selection.centerX - parentRect.left - barWidth / 2
+	const centeredLeft = selection.centerX - barWidth / 2
+	const bounds = options?.horizontalBounds
+	const left = bounds ? Math.max(bounds.left, Math.min(centeredLeft, bounds.right - barWidth)) : centeredLeft
 	const top = placement === 'above'
 		? selection.top - parentRect.top - barHeight - NODE_TOOLBAR_GAP
 		: selection.bottom - parentRect.top + NODE_TOOLBAR_GAP
 
-	bar.style.left = `${left}px`
+	bar.style.left = `${left - parentRect.left}px`
 	bar.style.top = `${top}px`
 	return placement
 }

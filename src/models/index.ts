@@ -2,7 +2,8 @@ import type { ModelConfig, GenerationType, Mode } from './types'
 import { gptImage, gptImageOfficial, gptImage25 } from './gpt-image'
 import { flux2Klein9b } from './flux'
 import { nanoBananaPro, nanoBanana2 } from './nano-banana'
-import { seedream5Pro, seedream5Flash, seedream5, seedream5Lite, seedream45 } from './seedream'
+import { seedream55, seedream5Pro, seedream5Flash, seedream5, seedream5Lite, seedream45 } from './seedream'
+import { seedAudio15 } from './seed-audio'
 import { seedance25, seedance2, seedance2Fast } from './seedance'
 import { kling4, kling3, klingOmni3, kling26 } from './kling'
 import { happyHorse11 } from './happyhorse'
@@ -10,7 +11,7 @@ import { veo31, veo31Lite } from './veo'
 import { zImageSpicy, qwenImageEditSpicy, wan30, wan27 } from './wan'
 import { gpt55, gpt55Pro, gemini31Pro, gemini35Flash, gemini3Flash, claudeOpus47, claudeSonnet46, qwen36Plus, grok43, grok4Fast } from './text-gen'
 import { grokImagine, grokVideo } from './grok'
-import { midjourneyV8, midjourneyNiji7 } from './midjourney'
+import { midjourney } from './midjourney'
 import { lumaUni1 } from './luma'
 import { omniFlashExt } from './omni-flash'
 import { minimaxH3 } from './minimax-h3'
@@ -42,9 +43,9 @@ export const ALL_MODELS: ModelConfig[] = [
 	gptImageOfficial,
 	gptImage25,
 	grokImagine,
-	midjourneyV8,
-	midjourneyNiji7,
+	midjourney,
 	lumaUni1,
+	seedream55,
 	seedream5Pro,
 	seedream5Flash,
 	seedream5,
@@ -83,6 +84,7 @@ export const ALL_MODELS: ModelConfig[] = [
 	gpt55Pro,
 	gpt55,
 	// Audio
+	seedAudio15,
 	dashScopeCosyVoice35Plus,
 	dashScopeCosyVoice35Flash,
 	dashScopeQwenVoice,

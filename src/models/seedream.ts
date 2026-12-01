@@ -19,6 +19,35 @@ const SEEDREAM_5_PRO_FLASH_RESOLUTIONS = [
 	{ label: '2K', value: '2K' },
 ]
 
+export const seedream55: ModelConfig = {
+	id: 'seedream-5.5',
+	name: 'Seedream 5.5',
+	type: 'image',
+	supportedProviders: {
+		byteplus: { apiModelId: 'dola-seedream-5-5-261028', editableApiModelId: true, refDelivery: { image: 'inline' } },
+	},
+	modes: ['text-to-image'],
+	params: [
+		{ id: 'aspectRatio', label: 'Aspect ratio', type: 'select', options: SEEDREAM_RATIOS, default: '1:1' },
+		{
+			id: 'resolution', label: 'Resolution', type: 'select', default: '2K',
+			options: [...SEEDREAM_5_PRO_FLASH_RESOLUTIONS, { label: 'UHD', value: 'UHD' }],
+		},
+		{
+			id: 'background', label: 'Background', type: 'select', default: 'auto',
+			options: [
+				{ label: 'Auto', value: 'auto' },
+				{ label: 'Transparent', value: 'transparent' },
+				{ label: 'Opaque', value: 'opaque' },
+			],
+		},
+		{
+			id: 'output_format', label: 'Format', type: 'select', default: 'png',
+			options: [{ label: 'PNG', value: 'png' }, { label: 'JPEG', value: 'jpeg' }],
+		},
+	],
+}
+
 /**
  * Seedream 5.0 Pro — single-image generation from text plus up to 10 reference
  * images. Pro and Flash reject `sequential_image_generation` and streaming, and

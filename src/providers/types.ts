@@ -1,7 +1,10 @@
 import type { SeedanceDraftMetadata } from '../seedance-draft'
+import type { AudioMode } from '../models/types'
 
 export interface GenerateImageResult {
 	filePath: string
+	additionalFilePaths?: string[]
+	warning?: string
 }
 
 export interface GenerateVideoResult {
@@ -12,7 +15,7 @@ export interface GenerateVideoResult {
 
 export interface ImageProvider {
 	name: string
-	generateImage(prompt: string, options?: Record<string, unknown>): Promise<GenerateImageResult>
+	generateImage(prompt: string, options?: Record<string, unknown>, catalogModelId?: string): Promise<GenerateImageResult>
 }
 
 export interface VideoGenerationContext {
@@ -29,8 +32,9 @@ export interface VideoProvider {
 }
 
 export type GenerateAudioResult =
-	| { done?: true; filePath: string; taskId?: never }
-	| { done: false; taskId: string; filePath?: never }
+	| { done?: true; filePath: string; filePaths?: never; taskId?: never }
+	| { done?: true; filePaths: string[]; warning?: string; filePath?: never; taskId?: never }
+	| { done: false; taskId: string; filePath?: never; filePaths?: never }
 
 export interface VoiceOption {
 	id: string
@@ -106,7 +110,7 @@ export interface VoiceChangeOptions {
 
 export interface AudioProvider {
 	name: string
-	generateAudio(prompt: string, options: { mode: 'tts' | 'music' | 'video-to-music' | 'sound-effect', modelId?: string, [k: string]: unknown }): Promise<GenerateAudioResult>
+	generateAudio(prompt: string, options: { mode: AudioMode, modelId?: string, [k: string]: unknown }): Promise<GenerateAudioResult>
 	checkStatus?(taskId: string, onProgress?: (phase: 'downloading') => void): Promise<GenerateAudioResult>
 	listVoices?(options?: ListVoicesOptions): Promise<VoiceOption[]>
 	cloneVoice?(options: VoiceCloneOptions): Promise<VoiceCloneResult>

@@ -57,9 +57,17 @@ When you add a model/provider, run the check; if it fails, fix the catalog rathe
 
 References: [Text](https://open.higgsfield.ai/models/sand/magi-2/text-to-video/api-reference), [Image](https://open.higgsfield.ai/models/sand/magi-2/image-to-video/api-reference), [Reference](https://open.higgsfield.ai/models/sand/magi-2/reference-to-video/api-reference).
 
+## Midjourney
+
+- Register one catalog model, `midjourney`, and use the `version` parameter for `v8.2`, `niji-7`, or `niji-8`. Legnext supports the first two. APIMart submits `model: midjourney` to `/v1/midjourney/generations` with version `8.2`, or `7` / `8` with `niji: true`.
+- Use `versions` on version-specific params and `optionsByVersion` for controls with different options. The panel puts `version` next to the model picker and MCP lists the same provider-scoped versions. Settings migration preserves old provider connections and versions from saved selections. Previously saved canvas selections and MCP `generate` calls using the old IDs still resolve their version.
+- Use structured fields for aspect ratio, speed, Raw, HD and available creative controls. APIMart structured values take precedence over matching prompt flags. Turbo is available for niji 7. APIMart runs V8.2 and niji 8 in Fast when Turbo is requested. Hide Early Stop on APIMart.
+- Connected vault images use the existing Relay. The Reference type selector sends them as `image_urls` or `sref`. Preserve input order.
+- Poll `/v1/tasks/{task_id}` and read candidates from `/v1/midjourney/{task_id}`, falling back to the unified result URLs if needed. Save each returned candidate using the actual format and keep the task ID in filenames and retrieval errors. A temporary status failure is retried by querying the same task. The provider results are available for 72 hours.
+
 ## Legnext Midjourney V8.2
 
-- Bragi keeps the stable model ID `midjourney-v8` while displaying Midjourney V8.2 and injecting `--v 8.2` when the prompt does not already contain `--v` or `--version`.
+- For the `v8.2` version of `midjourney`, Legnext injects `--v 8.2` when the prompt does not already contain `--v` or `--version`. The `niji-7` version uses `--niji 7`.
 - Legnext accepts model and render controls inside the `/v1/diffusion` `text` field. V8.2 exposes aspect ratio, Standard/2K resolution (`--hd`), stylize, chaos, raw style, stop, and weird controls. It does not expose the rejected `--q` / `--quality` flag.
 - Explicit user-authored Midjourney flags win. Detect long and short aliases as complete tokens so `--s` does not collide with `--seed` and `--c` does not collide with `--cref`.
 - Completed image tasks prefer the first non-empty URL in `output.image_urls`; use `output.image_url` only as a backward-compatible grid fallback.
@@ -120,6 +128,12 @@ References: [Text](https://open.higgsfield.ai/models/sand/magi-2/text-to-video/a
 - Prompt is required in every mode and must not exceed 7000 characters. Duration is a whole number from 4 through 15. Resolution is `2K` or `768P`.
 - Ratios are `21:9`, `16:9`, `4:3`, `1:1`, `3:4`, and `9:16`. `adaptive` is accepted for reference generation; text-to-video normalizes it to `16:9`, while frame-controlled modes omit the field.
 - `watermark` is a boolean and defaults to `false`. Webhooks are intentionally not exposed in the canvas model because Bragi's persistent task queue already owns completion tracking.
+
+## BytePlus Seedream 5.5 and Seed Audio 1.5
+
+- Both use the Singapore ModelArk API key. Seedream 5.5 uses `dola-seedream-5-5-261028` on `/api/v3/images/generations`; Seed Audio 1.5 uses `dola-seed-audio-1-5-261128` on `/api/v3/contents/generations`. The separate Seedance endpoint override applies only to Seedance.
+- Seedream 5.5 sends explicit pixel dimensions, accepts up to 10 ordered image references, and returns one image. `background: transparent` requires PNG. Use the catalog identity for request capabilities so a custom inference endpoint ID keeps the same controls. UHD is capped at 8,294,400 pixels.
+- Seed Audio uses a synchronous request. Create audio supports text alone, one character image, up to six voice samples, or one video with optional voice samples. Dubbing takes one video and a target language with an empty prompt. Stem separation takes one audio file and a prompt describing the tracks. Local references are delivered through Bragi Relay. Bragi saves the returned audio tracks as WAV or MP3.
 
 ## Volcengine and BytePlus Seedance 2.5
 

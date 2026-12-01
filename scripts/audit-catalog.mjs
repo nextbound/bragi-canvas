@@ -1,7 +1,7 @@
 // Extensibility audit: headlessly exercises the SAME logic the canvas panel and
 // MCP server use (provider-effective modes, per-provider param overrides/hidden,
-// mode-filtered params, modality capability, voice-mode routing) for every
-// model x provider x mode in the catalog. This is the closest thing to "running
+// mode- and version-filtered params, modality capability, voice-mode routing) for every
+// model x provider x mode x version in the catalog. This is the closest thing to "running
 // it on the canvas" without the Obsidian GUI: it runs the real code paths and
 // reports any combination that would render an invalid/empty/inconsistent UI.
 import esbuild from 'esbuild'
@@ -14,16 +14,12 @@ const scriptsDir = path.dirname(fileURLToPath(import.meta.url))
 
 const entry = `
 import { ALL_MODELS, getProviderModes, isAggregated, isApiModelIdEditable } from '../src/models/index.ts'
+import { applyProviderOverride, applyVersionOptions, getModelVersionParam, paramSupportsVersion } from '../src/models/params.ts'
 import { PROVIDERS, getProvider } from '../src/providers/registry.ts'
 import { getRefDelivery } from '../src/provider-model-prefs.ts'
 
 const REF_MODALITY_FOR_TYPE = { image: ['image'], video: ['image', 'video', 'audio'], text: ['image', 'video', 'audio', 'pdf'], audio: ['audio'] }
 
-// Mirrors panel.ts / mcp-tool-registry.ts exactly.
-function applyProviderOverride(param, provider) {
-	const o = provider ? param.providerOverrides?.[provider] : undefined
-	return o ? { ...param, ...o } : param
-}
 function paramVisibleForMode(param, mode) {
 	return !param.modes || (!!mode && param.modes.includes(mode))
 }
@@ -65,20 +61,22 @@ for (const model of ALL_MODELS) {
 
 		// 4. For each effective mode, the rendered param UI must be valid.
 		const effModes = modes.length ? modes : [null]
-		for (const mode of effModes) {
+		const versions = getModelVersionParam(model, providerId)?.options?.map(option => option.value) ?? [undefined]
+		for (const { mode, version } of effModes.flatMap(mode => versions.map(version => ({ mode, version })))) {
 			modeCombos++
+			const scope = version ? mode + ' / ' + version : mode
 			const visible = model.params
-				.filter(p => paramVisibleForMode(p, mode) && !paramHiddenForProvider(p, providerId))
-				.map(p => applyProviderOverride(p, providerId))
+				.filter(p => paramVisibleForMode(p, mode) && !paramHiddenForProvider(p, providerId) && paramSupportsVersion(p, version))
+				.map(p => applyVersionOptions(applyProviderOverride(p, providerId), version))
 			for (const p of visible) {
 				if (p.type === 'select') {
 					const opts = (mode && p.optionsByMode?.[mode]) || p.options
 					if (!opts || opts.length === 0) {
-						if (p.id !== 'voice') anomalies.push(\`\${model.id} / \${providerId} / \${mode} / param "\${p.id}": select has no options\`)
+						if (p.id !== 'voice') anomalies.push(\`\${model.id} / \${providerId} / \${scope} / param "\${p.id}": select has no options\`)
 						continue
 					}
 					if (!opts.some(o => String(o.value) === String(p.default))) {
-						anomalies.push(\`\${model.id} / \${providerId} / \${mode} / param "\${p.id}": default "\${p.default}" not in options [\${opts.map(o => o.value).join(', ')}]\`)
+						anomalies.push(\`\${model.id} / \${providerId} / \${scope} / param "\${p.id}": default "\${p.default}" not in options [\${opts.map(o => o.value).join(', ')}]\`)
 					}
 				} else if (p.type === 'range' || p.type === 'number') {
 					if (p.min !== undefined && p.max !== undefined && p.min > p.max) {
@@ -144,7 +142,7 @@ try {
 	console.log(`Catalog extensibility audit`)
 	console.log(`  models: ${report.models}, providers: ${report.providers}`)
 	console.log(`  model x provider pairs: ${report.pairs}`)
-	console.log(`  model x provider x mode combinations exercised: ${report.modeCombos}`)
+	console.log(`  model x provider x mode x version combinations exercised: ${report.modeCombos}`)
 	console.log('')
 
 	// Group rows by model for a readable matrix.

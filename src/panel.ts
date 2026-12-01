@@ -7,6 +7,8 @@ import type { LastSelection } from './settings'
 import { Notice, App, setIcon } from 'obsidian'
 import type { ModelConfig, GenerationType, Mode, ModelParam, VoiceSourceMode } from './models/types'
 import { getEnabledModels, getActiveProvider, getProviderModes } from './models/index'
+import { applyProviderOverride, applyVersionOptions, getModelVersionParam, paramSupportsVersion } from './models/params'
+import { normalizeMidjourneySelection } from './models/midjourney'
 import { getTextInputCapability, textInputKindSupported } from './models/text-input-capabilities'
 import { getConnectedConfiguredProviderIds, resolveApiModelId } from './provider-model-prefs'
 import { getUpstreamInputs } from './edge-parser'
@@ -14,7 +16,7 @@ import { getOrderedAudios } from './audio-refs'
 import { getOrderedTextRefs, getOrderedPrompts } from './text-refs'
 import type { BragiSettings } from './settings'
 import type { CanvasNode } from './types/canvas-internal'
-import { getNodeElement, getSelectionBounds, positionNodeToolbar } from './node-toolbar-position'
+import { getNodeElement, getSelectionBounds, positionNodeToolbar, type SelectionBounds } from './node-toolbar-position'
 import { VoicePickerModal } from './ui/voice-picker-modal'
 
 export interface PanelResult {
@@ -46,6 +48,8 @@ const MODE_LABELS: Record<string, string> = {
 	'music': 'Music',
 	'video-to-music': 'Video → Music',
 	'sound-effect': 'Sound Effect',
+	'video-dubbing': 'Video dubbing',
+	'stem-separation': 'Stem separation',
 }
 
 type LastSelectionKey = 'lastImage' | 'lastVideo' | 'lastAudio' | 'lastText'
@@ -82,11 +86,6 @@ function rangeParamValueLabel(param: ModelParam, value: string | number): string
 	return `${value}${param.unit || ''}`
 }
 
-function applyProviderOverride(param: ModelParam, provider: string | null): ModelParam {
-	const override = provider ? param.providerOverrides?.[provider] : undefined
-	return override ? { ...param, ...override } : param
-}
-
 function normalizeNumericParamValue(param: ModelParam, value: unknown): number {
 	const raw = typeof value === 'number'
 		? value
@@ -121,8 +120,8 @@ function paramHiddenInGenerator(param: ModelParam, provider: string | null | und
 	return param.hiddenInGenerator === true || !!(provider && param.providerOverrides?.[provider]?.hidden)
 }
 
-function paramsVisibleForMode(model: ModelConfig, mode: Mode | null, provider?: string | null): ModelParam[] {
-	return model.params.filter(param => paramVisibleForMode(param, mode) && !paramHiddenInGenerator(param, provider))
+function paramsVisibleForMode(model: ModelConfig, mode: Mode | null, provider: string | null, version: unknown): ModelParam[] {
+	return model.params.filter(param => paramVisibleForMode(param, mode) && paramSupportsVersion(param, version) && !paramHiddenInGenerator(param, provider))
 }
 
 function renderRangeParamDropdown(
@@ -275,6 +274,34 @@ function autoSizeSelect(select: HTMLSelectElement): () => void {
 	return update
 }
 
+function mountVersionSelect(bar: HTMLElement, parent: HTMLElement, onChange: (version: string) => void) {
+	const select = createEl('select', { cls: 'bragi-bar-select bragi-hidden' })
+	select.title = 'Version'
+	parent.appendChild(select)
+	const resize = autoSizeSelect(select)
+	select.addEventListener('change', () => onChange(select.value))
+	return (model: ModelConfig | null, provider: string | null, values: Record<string, string | number>) => {
+		const param = getModelVersionParam(model, provider)
+		select.classList.toggle('bragi-hidden', !param?.options?.length)
+		bar.classList.toggle('has-model-version', !!param?.options?.length)
+		if (!param?.options?.length) return
+		select.setAttribute('aria-label', `${model?.name ?? 'Model'} version`)
+		select.replaceChildren(...param.options.map(({ label, value }) => createEl('option', { text: label, value })))
+		const version = param.options.find(option => option.value === values.version)?.value ?? String(param.default)
+		select.value = version
+		values.version = version
+		resize()
+	}
+}
+
+function positionGenerateBar(bar: HTMLElement, selection: SelectionBounds, viewport?: HTMLElement | null): void {
+	const bounds = bar.classList.contains('has-model-version') ? viewport?.getBoundingClientRect() : undefined
+	const horizontalBounds = bounds && bounds.width > 16 ? { left: bounds.left + 8, right: bounds.right - 8 } : undefined
+	const maxWidth = horizontalBounds ? `${horizontalBounds.right - horizontalBounds.left}px` : ''
+	if (bar.style.maxWidth !== maxWidth) bar.style.maxWidth = maxWidth
+	positionNodeToolbar(bar, selection, { placement: 'auto-below', horizontalBounds })
+}
+
 export function showGenerateBar(
 	node: CanvasNode,
 	type: GenerationType,
@@ -329,6 +356,11 @@ export function showGenerateBar(
 	const modelSelect = createEl('select')
 	modelSelect.className = 'bragi-bar-select'
 	leftGroup.appendChild(modelSelect)
+	const rebuildVersionSelect = mountVersionSelect(bar, leftGroup, version => {
+		paramValues.version = version
+		rebuildParams()
+		updateRunState()
+	})
 
 	// Mode selector (for video models with multiple modes)
 	const modeSelect = createEl('select')
@@ -429,7 +461,7 @@ export function showGenerateBar(
 		const nodeLastGen = (nodeData.bragiLastGen || nodeData.ovidLastGen)?.[currentType]
 		const globalLastKey = lastSelectionKey(currentType)
 		const globalLast = settings[globalLastKey]
-		return nodeLastGen || globalLast || null
+		return normalizeMidjourneySelection(nodeLastGen || globalLast) ?? null
 	}
 
 	function audioModelsFor(intent: AudioIntent, source: VoiceMode): ModelConfig[] {
@@ -561,7 +593,7 @@ export function showGenerateBar(
 		for (const mode of modes) {
 			const opt = createEl('option')
 			opt.value = mode
-			opt.textContent = MODE_LABELS[mode] || mode
+			opt.textContent = selectedModel.id === 'seed-audio-1.5' && mode === 'tts' ? 'Create audio' : MODE_LABELS[mode] || mode
 			modeSelect.appendChild(opt)
 		}
 
@@ -717,10 +749,12 @@ export function showGenerateBar(
 
 	function rebuildParams() {
 		paramsEl.innerHTML = ''
+		const { provider } = selectedModel ? resolveProvider(selectedModel, settings) : { provider: null }
+		rebuildVersionSelect(selectedModel, provider, paramValues)
 		if (!selectedModel) return
-		const { provider } = resolveProvider(selectedModel, settings)
-		for (const baseParam of paramsVisibleForMode(selectedModel, selectedMode, provider)) {
-			const param = applyProviderOverride(baseParam, provider)
+		for (const baseParam of paramsVisibleForMode(selectedModel, selectedMode, provider, paramValues.version)) {
+			if (baseParam.id === 'version') continue
+			const param = applyVersionOptions(applyProviderOverride(baseParam, provider), paramValues.version)
 			if (param.type === 'select' && param.options) {
 				// Pick mode-specific options if declared; otherwise the base list.
 				const effectiveOptions = (selectedMode && param.optionsByMode?.[selectedMode]) || param.options
@@ -829,7 +863,7 @@ export function showGenerateBar(
 	function currentVisibleParamValues(): Record<string, string | number> {
 		if (!selectedModel) return {}
 		const { provider } = resolveProvider(selectedModel, settings)
-		const visibleIds = new Set(paramsVisibleForMode(selectedModel, selectedMode, provider).map(param => param.id))
+		const visibleIds = new Set(paramsVisibleForMode(selectedModel, selectedMode, provider, paramValues.version).map(param => param.id))
 		const result: Record<string, string | number> = {}
 		for (const [key, value] of Object.entries(paramValues)) {
 			if (visibleIds.has(key) || key === 'voiceLabel' || key === 'voiceMode' || key === 'voiceRefAudioIndex' || key === 'voiceDesignTextIndex') {
@@ -953,7 +987,8 @@ export function showGenerateBar(
 				if (model) {
 					const param = model.params.find(p => p.label === paramId)
 					if (param && savedParams?.[param.id] !== undefined) {
-						select.value = String(savedParams?.[param.id])
+						const value = String(savedParams[param.id])
+						if ([...select.options].some(option => option.value === value)) select.value = value
 					}
 				}
 			})
@@ -1064,6 +1099,8 @@ export function showGenerateBar(
 	modelSelect.addEventListener('change', () => {
 		selectedModel = models.find(m => m.id === modelSelect.value) || models[0]
 		initDefaults(false)
+		const last = lastSelectionForCurrentType()
+		if (last && last.modelId === selectedModel?.id && last.params?.version !== undefined) paramValues.version = last.params.version
 		rebuildModeList()
 		rebuildParams()
 		updateRunState()
@@ -1192,7 +1229,7 @@ export function showGenerateBar(
 		if (!activeBar) return
 		const bounds = getSelectionBounds([node])
 		if (!bounds) return
-		positionNodeToolbar(activeBar, bounds, { placement: 'auto-below' })
+		positionGenerateBar(activeBar, bounds, nodeCanvas.wrapperEl)
 		positionRAF = window.requestAnimationFrame(updatePosition)
 	}
 	positionRAF = window.requestAnimationFrame(updatePosition)
@@ -1252,6 +1289,11 @@ export function showBatchGenerateBar(
 	const modelSelect = createEl('select')
 	modelSelect.className = 'bragi-bar-select'
 	leftGroup.appendChild(modelSelect)
+	const rebuildVersionSelect = mountVersionSelect(bar, leftGroup, version => {
+		paramValues.version = version
+		rebuildParams()
+		updateRunState()
+	})
 
 	const modeSelect = createEl('select')
 	modeSelect.className = 'bragi-bar-select'
@@ -1297,7 +1339,7 @@ export function showBatchGenerateBar(
 		for (const mode of modes) {
 			const opt = createEl('option')
 			opt.value = mode
-			opt.textContent = MODE_LABELS[mode] || mode
+			opt.textContent = selectedModel.id === 'seed-audio-1.5' && mode === 'tts' ? 'Create audio' : MODE_LABELS[mode] || mode
 			modeSelect.appendChild(opt)
 		}
 		selectedMode = modes[0]
@@ -1327,10 +1369,12 @@ export function showBatchGenerateBar(
 
 	function rebuildParams() {
 		paramsEl.innerHTML = ''
+		const { provider } = selectedModel ? resolveProvider(selectedModel, settings) : { provider: null }
+		rebuildVersionSelect(selectedModel, provider, paramValues)
 		if (!selectedModel) return
-		const { provider } = resolveProvider(selectedModel, settings)
-		for (const baseParam of paramsVisibleForMode(selectedModel, selectedMode, provider)) {
-			const param = applyProviderOverride(baseParam, provider)
+		for (const baseParam of paramsVisibleForMode(selectedModel, selectedMode, provider, paramValues.version)) {
+			if (baseParam.id === 'version') continue
+			const param = applyVersionOptions(applyProviderOverride(baseParam, provider), paramValues.version)
 			if (param.type === 'select' && param.options) {
 				const effectiveOptions = (selectedMode && param.optionsByMode?.[selectedMode]) || param.options
 				const currentValue = String(paramValues[param.id] ?? param.default)
@@ -1410,7 +1454,7 @@ export function showBatchGenerateBar(
 	function currentVisibleParamValues(): Record<string, string | number> {
 		if (!selectedModel) return {}
 		const { provider } = resolveProvider(selectedModel, settings)
-		const visibleIds = new Set(paramsVisibleForMode(selectedModel, selectedMode, provider).map(param => param.id))
+		const visibleIds = new Set(paramsVisibleForMode(selectedModel, selectedMode, provider, paramValues.version).map(param => param.id))
 		const result: Record<string, string | number> = {}
 		for (const [key, value] of Object.entries(paramValues)) {
 			if (visibleIds.has(key) || key === 'voiceLabel') {
@@ -1427,6 +1471,7 @@ export function showBatchGenerateBar(
 	function rebuildModelList() {
 		modelSelect.innerHTML = ''
 		models = getModelsForType(currentType)
+		const last = normalizeMidjourneySelection(settings[lastSelectionKey(currentType)])
 		if (models.length === 0) {
 			const opt = createEl('option')
 			opt.textContent = 'No models'
@@ -1440,14 +1485,13 @@ export function showBatchGenerateBar(
 				opt.textContent = m.name
 				modelSelect.appendChild(opt)
 			}
-			const globalLastKey = lastSelectionKey(currentType)
-			const globalLast = settings[globalLastKey]
-			const lastModel = globalLast?.modelId ? models.find(m => m.id === globalLast.modelId) : null
+			const lastModel = last?.modelId ? models.find(m => m.id === last.modelId) : null
 			selectedModel = lastModel || models[0]
 			modelSelect.value = selectedModel.id
 		}
 		resizeModel()
 		initDefaults()
+		if (last && last.modelId === selectedModel?.id && last.params?.version !== undefined) paramValues.version = last.params.version
 		rebuildModeList()
 		rebuildParams()
 		updateRunState()
@@ -1465,6 +1509,8 @@ export function showBatchGenerateBar(
 	modelSelect.addEventListener('change', () => {
 		selectedModel = models.find(m => m.id === modelSelect.value) || models[0]
 		initDefaults(false)
+		const last = normalizeMidjourneySelection(settings[lastSelectionKey(currentType)])
+		if (last && last.modelId === selectedModel?.id && last.params?.version !== undefined) paramValues.version = last.params.version
 		rebuildModeList()
 		rebuildParams()
 		updateRunState()
@@ -1531,7 +1577,7 @@ export function showBatchGenerateBar(
 		if (!activeBar) return
 		const bounds = getSelectionBounds(nodes)
 		if (!bounds) return
-		positionNodeToolbar(activeBar, bounds, { placement: 'auto-below' })
+		positionGenerateBar(activeBar, bounds, nodeCanvas?.wrapperEl)
 		positionRAF = window.requestAnimationFrame(updatePosition)
 	}
 	positionRAF = window.requestAnimationFrame(updatePosition)

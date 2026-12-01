@@ -23,7 +23,8 @@ const obsidianStub = {
 try {
 	await writeFile(entry, `
 		export { buildLegnextPrompt } from ${JSON.stringify(path.resolve('src/providers/legnext.ts'))}
-		export { midjourneyV8, midjourneyNiji7 } from ${JSON.stringify(path.resolve('src/models/midjourney.ts'))}
+		export { midjourney } from ${JSON.stringify(path.resolve('src/models/midjourney.ts'))}
+		export { getModelVersionParam, paramSupportsVersion } from ${JSON.stringify(path.resolve('src/models/params.ts'))}
 	`)
 
 	await esbuild.build({
@@ -36,16 +37,17 @@ try {
 		plugins: [obsidianStub],
 	})
 
-	const { buildLegnextPrompt, midjourneyV8, midjourneyNiji7 } = await import(pathToFileURL(outfile).href)
+	const { buildLegnextPrompt, midjourney, getModelVersionParam, paramSupportsVersion } = await import(pathToFileURL(outfile).href)
 
-	assert.equal(midjourneyV8.id, 'midjourney-v8')
-	assert.equal(midjourneyV8.name, 'Midjourney V8.2')
-	assert.deepEqual(midjourneyV8.modes, ['text-to-image'])
+	assert.equal(midjourney.id, 'midjourney')
+	assert.equal(midjourney.name, 'Midjourney')
+	assert.deepEqual(midjourney.modes, ['text-to-image'])
+	assert.deepEqual(getModelVersionParam(midjourney, 'legnext').options.map(option => option.value), ['v8.2', 'niji-7'])
 	assert.deepEqual(
-		midjourneyV8.params.map(param => param.id),
-		['ar', 'resolution', 'stylize', 'chaos', 'style', 'stop', 'weird'],
+		midjourney.params.filter(param => !param.providerOverrides?.legnext?.hidden && paramSupportsVersion(param, 'v8.2')).map(param => param.id),
+		['version', 'ar', 'resolution', 'stylize', 'chaos', 'style', 'stop', 'weird'],
 	)
-	assert.equal(midjourneyV8.params.some(param => param.id === 'quality'), false)
+	assert.equal(midjourney.params.some(param => param.id === 'quality'), false)
 
 	assert.equal(
 		buildLegnextPrompt('Cinematic lighthouse', {
@@ -108,10 +110,10 @@ try {
 	assert.equal(legacyQuality, 'Legacy settings --v 8.2 --ar 1:1')
 	assert.doesNotMatch(legacyQuality, /(?:^|\s)--q(?:uality)?(?=\s|=|$)/i)
 
-	assert.equal(midjourneyNiji7.id, 'midjourney-niji-7')
+	assert.throws(() => buildLegnextPrompt('Portrait', { version: 'niji-8' }), /supported Midjourney version/)
 	assert.equal(
 		buildLegnextPrompt('Anime skyline', {
-			modelId: 'midjourney-niji-7',
+			version: 'niji-7',
 			ar: '9:16',
 			stylize: 200,
 			resolution: 'hd',

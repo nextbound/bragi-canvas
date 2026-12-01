@@ -6,6 +6,13 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.49.0 — 2026-12-01
+
+- Group Midjourney in one catalog entry. Pick V8.2 or Niji 7 on Legnext, or either version and Niji 8 on APIMart. APIMart saves all returned candidates and supports connected style references.
+- Add opt-in Seedream 5.5 on BytePlus for image generation and reference editing, with native PNG transparency and output sizes up to UHD.
+- Add opt-in Seed Audio 1.5 on BytePlus for prompt-driven audio, video dubbing, and stem separation. This integration requires model access in Singapore ModelArk. Live generation remains unverified.
+- Keep Apply visible when managing a provider's models. Refresh model rows and provider dropdowns after saving while keeping the settings scroll position.
+
 ## 1.48.0 — 2026-11-26
 
 - Add first-frame, first-and-last-frame, and multimodal reference generation to the existing Higgsfield MAGI-2 video model.
