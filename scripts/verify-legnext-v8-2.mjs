@@ -42,7 +42,7 @@ try {
 	assert.equal(midjourneyV8.name, 'Midjourney V8.2')
 	assert.deepEqual(midjourneyV8.modes, ['text-to-image'])
 	assert.deepEqual(
-		midjourneyV8.params.map(param => param.id),
+		midjourneyV8.params.filter(param => !param.providerOverrides?.legnext?.hidden).map(param => param.id),
 		['ar', 'resolution', 'stylize', 'chaos', 'style', 'stop', 'weird'],
 	)
 	assert.equal(midjourneyV8.params.some(param => param.id === 'quality'), false)

@@ -1,4 +1,25 @@
-import type { ModelConfig } from './types'
+import type { ModelConfig, ModelParam } from './types'
+
+const MIDJOURNEY_SPEEDS = [
+	{ label: 'Relax', value: 'relax' },
+	{ label: 'Fast', value: 'fast' },
+]
+
+const apimartSpeed: ModelParam = {
+	id: 'speed', label: 'Speed', type: 'select', default: 'relax', options: MIDJOURNEY_SPEEDS,
+	providerOverrides: { legnext: { hidden: true } },
+}
+
+const apimartReferenceKind: ModelParam = {
+	id: 'reference_kind', label: 'Reference type', type: 'select', default: 'image',
+	options: [{ label: 'Image prompt', value: 'image' }, { label: 'Style reference', value: 'style' }],
+	providerOverrides: { legnext: { hidden: true } },
+}
+
+const apimartResolution = [
+	{ label: 'Standard', value: 'standard' },
+	{ label: 'HD', value: 'hd' },
+]
 
 export const midjourneyV8: ModelConfig = {
 	id: 'midjourney-v8',
@@ -6,6 +27,7 @@ export const midjourneyV8: ModelConfig = {
 	type: 'image',
 	supportedProviders: {
 		legnext: { apiModelId: 'midjourney' },
+		apimart: { apiModelId: 'midjourney' },
 	},
 	modes: ['text-to-image'],
 	params: [
@@ -36,6 +58,7 @@ export const midjourneyV8: ModelConfig = {
 				{ label: 'HD (2K, 1.5x cost)', value: 'hd' },
 			],
 			default: 'standard',
+			providerOverrides: { apimart: { options: apimartResolution } },
 		},
 		{
 			id: 'stylize',
@@ -73,6 +96,7 @@ export const midjourneyV8: ModelConfig = {
 			max: 100,
 			step: 10,
 			default: 100,
+			providerOverrides: { apimart: { hidden: true } },
 		},
 		{
 			id: 'weird',
@@ -83,6 +107,8 @@ export const midjourneyV8: ModelConfig = {
 			step: 50,
 			default: 0,
 		},
+		apimartSpeed,
+		apimartReferenceKind,
 	],
 }
 
@@ -92,6 +118,7 @@ export const midjourneyNiji7: ModelConfig = {
 	type: 'image',
 	supportedProviders: {
 		legnext: { apiModelId: 'midjourney' },
+		apimart: { apiModelId: 'midjourney' },
 	},
 	modes: ['text-to-image'],
 	params: [
@@ -119,5 +146,21 @@ export const midjourneyNiji7: ModelConfig = {
 			step: 50,
 			default: 100,
 		},
+		{
+			...apimartSpeed,
+			options: [...MIDJOURNEY_SPEEDS, { label: 'Turbo', value: 'turbo' }],
+		},
+		apimartReferenceKind,
 	],
+}
+
+export const midjourneyNiji8: ModelConfig = {
+	id: 'midjourney-niji-8',
+	name: 'Midjourney niji 8',
+	type: 'image',
+	supportedProviders: { apimart: { apiModelId: 'midjourney' } },
+	modes: ['text-to-image'],
+	params: midjourneyV8.params
+		.filter(param => param.id !== 'stop')
+		.map(({ providerOverrides, ...param }) => ({ ...param, ...providerOverrides?.apimart })),
 }

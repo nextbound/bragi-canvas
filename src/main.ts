@@ -1032,9 +1032,10 @@ export default class BragiCanvas extends Plugin {
 				showStage('Generating image')
 				const genResult = await provider.generateImage(finalPrompt, imgParams, model.id)
 
-				this.rememberGeneratedAsset(genResult.filePath, canvasPath)
-				if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFile(canvas, placeholder, genResult.filePath, node)
-				new Notice('Image ready')
+				const files = [genResult.filePath, ...(genResult.additionalFilePaths ?? [])]
+				for (const file of files) this.rememberGeneratedAsset(file, canvasPath)
+				if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, files, node)
+				new Notice(genResult.warning ?? (files.length === 1 ? 'Image ready' : `Images ready (${files.length})`))
 
 			} else if (model.type === 'video') {
 				const spec = getProvider(activeProvider)

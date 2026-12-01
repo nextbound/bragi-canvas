@@ -3,6 +3,8 @@ import type { AudioMode } from '../models/types'
 
 export interface GenerateImageResult {
 	filePath: string
+	additionalFilePaths?: string[]
+	warning?: string
 }
 
 export interface GenerateVideoResult {

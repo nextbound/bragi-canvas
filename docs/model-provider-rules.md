@@ -57,6 +57,13 @@ When you add a model/provider, run the check; if it fails, fix the catalog rathe
 
 References: [Text](https://open.higgsfield.ai/models/sand/magi-2/text-to-video/api-reference), [Image](https://open.higgsfield.ai/models/sand/magi-2/image-to-video/api-reference), [Reference](https://open.higgsfield.ai/models/sand/magi-2/reference-to-video/api-reference).
 
+## APIMart Midjourney
+
+- Use the existing `midjourney-v8` and `midjourney-niji-7` catalog IDs and add `midjourney-niji-8`. Submit `model: midjourney` to `/v1/midjourney/generations`. Map the catalog IDs to version `8.2`, or `7` / `8` with `niji: true`.
+- Use structured fields for aspect ratio, speed, Raw, HD and available creative controls. APIMart structured values take precedence over matching prompt flags. Turbo is available for niji 7. APIMart runs V8.2 and niji 8 in Fast when Turbo is requested. Hide Early Stop on APIMart.
+- Connected vault images use the existing Relay. The Reference type selector sends them as `image_urls` or `sref`. Preserve input order.
+- Poll `/v1/tasks/{task_id}` and read candidates from `/v1/midjourney/{task_id}`, falling back to the unified result URLs if needed. Save each returned candidate using the actual format and keep the task ID in filenames and retrieval errors. A temporary status failure is retried by querying the same task. The provider results are available for 72 hours.
+
 ## Legnext Midjourney V8.2
 
 - Bragi keeps the stable model ID `midjourney-v8` while displaying Midjourney V8.2 and injecting `--v 8.2` when the prompt does not already contain `--v` or `--version`.

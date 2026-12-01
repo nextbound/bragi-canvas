@@ -11,7 +11,7 @@ import { veo31, veo31Lite } from './veo'
 import { zImageSpicy, qwenImageEditSpicy, wan30, wan27 } from './wan'
 import { gpt55, gpt55Pro, gemini31Pro, gemini35Flash, gemini3Flash, claudeOpus47, claudeSonnet46, qwen36Plus, grok43, grok4Fast } from './text-gen'
 import { grokImagine, grokVideo } from './grok'
-import { midjourneyV8, midjourneyNiji7 } from './midjourney'
+import { midjourneyV8, midjourneyNiji7, midjourneyNiji8 } from './midjourney'
 import { lumaUni1 } from './luma'
 import { omniFlashExt } from './omni-flash'
 import { minimaxH3 } from './minimax-h3'
@@ -44,6 +44,7 @@ export const ALL_MODELS: ModelConfig[] = [
 	gptImage25,
 	grokImagine,
 	midjourneyV8,
+	midjourneyNiji8,
 	midjourneyNiji7,
 	lumaUni1,
 	seedream55,
