@@ -121,6 +121,12 @@ References: [Text](https://open.higgsfield.ai/models/sand/magi-2/text-to-video/a
 - Ratios are `21:9`, `16:9`, `4:3`, `1:1`, `3:4`, and `9:16`. `adaptive` is accepted for reference generation; text-to-video normalizes it to `16:9`, while frame-controlled modes omit the field.
 - `watermark` is a boolean and defaults to `false`. Webhooks are intentionally not exposed in the canvas model because Bragi's persistent task queue already owns completion tracking.
 
+## BytePlus Seedream 5.5 and Seed Audio 1.5
+
+- Both use the Singapore ModelArk API key. Seedream 5.5 uses `dola-seedream-5-5-261028` on `/api/v3/images/generations`; Seed Audio 1.5 uses `dola-seed-audio-1-5-261128` on `/api/v3/contents/generations`. The separate Seedance endpoint override applies only to Seedance.
+- Seedream 5.5 sends explicit pixel dimensions, accepts up to 10 ordered image references, and returns one image. `background: transparent` requires PNG. Use the catalog identity for request capabilities so a custom inference endpoint ID keeps the same controls. UHD is capped at 8,294,400 pixels.
+- Seed Audio uses a synchronous request. Create audio supports text alone, one character image, up to six voice samples, or one video with optional voice samples. Dubbing takes one video and a target language with an empty prompt. Stem separation takes one audio file and a prompt describing the tracks. Local references are delivered through Bragi Relay. Bragi saves the returned audio tracks as WAV or MP3.
+
 ## Volcengine and BytePlus Seedance 2.5
 
 - Bragi model ID: `seedance-2.5`; Volcengine model ID: `doubao-seedance-2-5-260628`; BytePlus model ID: `dreamina-seedance-2-5-260628`.

@@ -8,6 +8,7 @@ import type { TextGenProvider } from './text-gen'
 import { OpenAIProvider } from './openai'
 import { GeminiProvider } from './gemini'
 import { SeedreamProvider } from './seedream'
+import { SeedAudioProvider } from './seed-audio'
 import { SeedanceProvider } from './seedance'
 import { KlingProvider } from './kling'
 import { PikaVideoProvider, testPikaConnection } from './pika'
@@ -280,6 +281,7 @@ export const PROVIDERS: ProviderSpec[] = [
 			new SeedreamProvider(settings.providers.byteplus, app, outputDir, 'https://ark.ap-southeast.bytepluses.com/api/v3/images/generations'),
 		makeVideo: ({ settings, app, outputDir }) =>
 			new SeedanceProvider(settings.providers.byteplus, app, outputDir, settings.providers.byteplusSeedanceEndpoint),
+		makeAudio: ({ settings, app, outputDir }) => new SeedAudioProvider(settings.providers.byteplus, app, outputDir),
 		testConnection: (d) => testSeedanceEndpoint(
 			normalizeSeedanceEndpoint(d.byteplusSeedanceEndpoint, BYTEPLUS_SEEDANCE_ENDPOINT),
 			d.byteplus || '',

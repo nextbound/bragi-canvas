@@ -1,8 +1,9 @@
 import type { Mode } from './models/types'
 
-/** Only image-led modes documented to work without instructions may omit the prompt. */
+/** Only modes documented to work without instructions may omit the prompt. */
 export function allowsEmptyPrompt(modelId: string | undefined, mode: Mode | null, imageCount: number, audioVideoCount: number, pdfCount: number): boolean {
 	if (pdfCount) return false
+	if (modelId === 'seed-audio-1.5' && mode === 'video-dubbing') return imageCount === 0 && audioVideoCount === 1
 	if (modelId === 'magi-2') {
 		if (mode === 'reference-to-video') return imageCount + audioVideoCount > 0
 		if (mode === 'first-last-frame') return imageCount === 2 && audioVideoCount === 0

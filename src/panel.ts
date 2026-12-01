@@ -46,6 +46,8 @@ const MODE_LABELS: Record<string, string> = {
 	'music': 'Music',
 	'video-to-music': 'Video → Music',
 	'sound-effect': 'Sound Effect',
+	'video-dubbing': 'Video dubbing',
+	'stem-separation': 'Stem separation',
 }
 
 type LastSelectionKey = 'lastImage' | 'lastVideo' | 'lastAudio' | 'lastText'
@@ -561,7 +563,7 @@ export function showGenerateBar(
 		for (const mode of modes) {
 			const opt = createEl('option')
 			opt.value = mode
-			opt.textContent = MODE_LABELS[mode] || mode
+			opt.textContent = selectedModel.id === 'seed-audio-1.5' && mode === 'tts' ? 'Create audio' : MODE_LABELS[mode] || mode
 			modeSelect.appendChild(opt)
 		}
 
@@ -1297,7 +1299,7 @@ export function showBatchGenerateBar(
 		for (const mode of modes) {
 			const opt = createEl('option')
 			opt.value = mode
-			opt.textContent = MODE_LABELS[mode] || mode
+			opt.textContent = selectedModel.id === 'seed-audio-1.5' && mode === 'tts' ? 'Create audio' : MODE_LABELS[mode] || mode
 			modeSelect.appendChild(opt)
 		}
 		selectedMode = modes[0]

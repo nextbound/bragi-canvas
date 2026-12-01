@@ -589,7 +589,7 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 				if (mode && !providerModes.includes(mode as Mode)) {
 					throw new Error(`Mode "${mode}" is not supported by ${provider} for ${modelId}. Supported modes: ${providerModes.join(', ')}`)
 				}
-				const promptInputs = model.id === 'vidu-q4-preview' || model.id === 'magi-2' ? getUpstreamInputs(canvas, node) : null
+				const promptInputs = model.id === 'vidu-q4-preview' || model.id === 'magi-2' || model.id === 'seed-audio-1.5' ? getUpstreamInputs(canvas, node) : null
 				const selectedMode = (mode as Mode) || (promptInputs
 					? inferMode(providerModes, getOrderedImages(canvas, node).length, promptInputs.videos.length, promptInputs.audios.length)
 					: providerModes[0]) || null

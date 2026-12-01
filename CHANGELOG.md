@@ -4,6 +4,8 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 ## Unreleased
 
+- Add opt-in Seedream 5.5 on BytePlus for image generation and reference editing, with native PNG transparency and output sizes up to UHD.
+- Add opt-in Seed Audio 1.5 on BytePlus for prompt-driven audio, video dubbing, and stem separation. Save each returned audio track as a separate canvas file.
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
 ## 1.48.0 — 2026-11-26

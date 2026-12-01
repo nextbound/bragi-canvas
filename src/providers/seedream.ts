@@ -9,8 +9,7 @@ import { sniffImageMime } from './image-upload-prep'
 // per-tier minimum pixel count (e.g. 2K must be ≥ 3,686,400 px), so these are larger than
 // the generic OpenAI size table — exported so the SV NewAPI gateway path stays consistent.
 // 1K and 1.5K follow the Seedream 5.0 Pro / Flash table. The shared 2K row also stays inside
-// Pro / Flash's 4,624,220 px ceiling, so one map serves every Seedream model and custom
-// endpoint ids never need model detection.
+// Pro / Flash's 4,624,220 px ceiling, so 5.5 can reuse the 1K through 2K sizes.
 export const SEEDREAM_SIZE_MAP: Record<string, Record<string, string>> = {
 	'1K': { '1:1': '1024x1024', '4:3': '1152x864', '3:4': '864x1152', '16:9': '1424x800', '9:16': '800x1424', '3:2': '1248x832', '2:3': '832x1248', '21:9': '1568x672' },
 	'1.5K': { '1:1': '1536x1536', '4:3': '1792x1344', '3:4': '1344x1792', '16:9': '2048x1152', '9:16': '1152x2048', '3:2': '1872x1248', '2:3': '1248x1872', '21:9': '2352x1008' },
@@ -21,6 +20,12 @@ export const SEEDREAM_SIZE_MAP: Record<string, Record<string, string>> = {
 
 export function resolveSeedreamImageSize(resolution: string, aspectRatio: string): string {
 	return SEEDREAM_SIZE_MAP[resolution.toUpperCase()]?.[aspectRatio] || '2048x2048'
+}
+
+// Seedream 5.5 allows up to 8,294,400 pixels, including 3840x2160 and its portrait equivalent.
+const SEEDREAM_UHD_SIZES: Record<string, string> = {
+	'1:1': '2880x2880', '4:3': '3328x2492', '3:4': '2492x3328', '16:9': '3840x2160', '9:16': '2160x3840',
+	'3:2': '3528x2350', '2:3': '2350x3528', '21:9': '4396x1884',
 }
 
 const DEFAULT_BASE_URL = 'https://ark.cn-beijing.volces.com/api/v3/images/generations'
@@ -39,14 +44,17 @@ export class SeedreamProvider implements ImageProvider {
 		this.baseUrl = baseUrl || DEFAULT_BASE_URL
 	}
 
-	async generateImage(prompt: string, params?: Record<string, unknown>): Promise<GenerateImageResult> {
+	async generateImage(prompt: string, params?: Record<string, unknown>, catalogModelId?: string): Promise<GenerateImageResult> {
 		const modelId = params?.modelId || 'doubao-seedream-5-0-260128'
-		const aspectRatio = params?.aspectRatio || '1:1'
-		const resolution = params?.resolution || '2K'
+		const aspectRatio = typeof params?.aspectRatio === 'string' ? params.aspectRatio : '1:1'
+		const resolution = typeof params?.resolution === 'string' ? params.resolution : '2K'
 		const refImages: string[] = stringArray(params?.refImages)
 
 		// Look up pixel size
-		const size = resolveSeedreamImageSize(resolution as string, aspectRatio as string)
+		const isSeedream55 = catalogModelId === 'seedream-5.5'
+		const size = isSeedream55 && resolution === 'UHD'
+			? SEEDREAM_UHD_SIZES[aspectRatio]
+			: resolveSeedreamImageSize(resolution, aspectRatio)
 
 		// Build request body. `sequential_image_generation` is left out: it already defaults to
 		// `disabled`, and Seedream 5.0 Pro / Flash reject the field outright.
@@ -60,7 +68,19 @@ export class SeedreamProvider implements ImageProvider {
 
 		// Only Seedream 5.0 Pro offers the `fast` prompt-optimization mode; `standard` is the
 		// upstream default, so it is never sent.
-		if (params?.optimizeMode === 'fast') {
+		if (isSeedream55) {
+			const outputFormat = params?.output_format ?? 'png'
+			const background = params?.background ?? 'auto'
+			if (!['1K', '1.5K', '2K', 'UHD'].includes(resolution) || !Object.prototype.hasOwnProperty.call(SEEDREAM_UHD_SIZES, aspectRatio)) {
+				throw new Error('Seedream 5.5: Select a supported resolution and aspect ratio.')
+			}
+			if (outputFormat !== 'png' && outputFormat !== 'jpeg') throw new Error('Seedream 5.5: Select PNG or JPEG.')
+			if (background !== 'auto' && background !== 'transparent' && background !== 'opaque') throw new Error('Seedream 5.5: Select a supported background.')
+			if (background === 'transparent' && outputFormat !== 'png') throw new Error('Seedream 5.5: Transparent backgrounds require PNG.')
+			if (refImages.length > 10) throw new Error('Seedream 5.5 supports up to 10 reference images.')
+			body.output_format = outputFormat
+			body.background = background
+		} else if (params?.optimizeMode === 'fast') {
 			body.optimize_prompt_options = { mode: 'fast' }
 		}
 
