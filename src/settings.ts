@@ -245,6 +245,7 @@ export class BragiSettingTab extends PluginSettingTab {
 
 	private renderSettings(): void {
 		const { containerEl } = this
+		const scrollTop = containerEl.scrollTop
 		containerEl.empty()
 		containerEl.classList.add('bragi-settings')
 
@@ -353,6 +354,7 @@ export class BragiSettingTab extends PluginSettingTab {
 		this.renderModelGroup(containerEl, 'Video Models', 'video')
 		this.renderModelGroup(containerEl, 'Text Models', 'text')
 		this.renderModelGroup(containerEl, 'Audio Models', 'audio')
+		containerEl.scrollTop = scrollTop
 	}
 
 	private renderCloudStorageSection(containerEl: HTMLElement): void {
