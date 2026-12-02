@@ -3315,6 +3315,28 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	pointer-events: none;
 }
 .bragi-feature-intro { max-width: 420px; }
+.bragi-dubbing-form .setting-item {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) min(7.5rem, 43%);
+	align-items: start;
+}
+.modal .modal-content.bragi-dubbing-form > .setting-item + .setting-item { border-top: 0; }
+.bragi-dubbing-form .setting-item-info { min-width: 0; }
+.bragi-dubbing-form .setting-item-description {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.bragi-dubbing-form .setting-item-control :is(select, button) {
+	width: 100%;
+	min-width: 0;
+	height: var(--input-height);
+	border-radius: var(--input-radius);
+	background-color: var(--interactive-normal);
+}
+.bragi-dubbing-form .setting-item-control :is(select, button):hover {
+	background-color: var(--interactive-hover);
+}
 .bragi-intro-graphic {
 	display: flex;
 	align-items: center;

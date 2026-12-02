@@ -21,13 +21,26 @@ export class DubbingModal extends Modal {
 
 	onOpen(): void {
 		this.titleEl.setText('Dub video')
+		this.contentEl.addClass('bragi-dubbing-form')
 		let language = 'en'
 		new Setting(this.contentEl).setName('Target language').addDropdown(control => {
 			for (const [id, label] of SEED_AUDIO_TARGET_LANGUAGES) control.addOption(id, label)
 			control.setValue(language).onChange(value => { language = value })
 		})
-		const setting = new Setting(this.contentEl).setName('Translated subtitles (optional)').setDesc('Choose a UTF-8 .srt file to follow its wording and timing.')
-		const input = setting.controlEl.createEl('input', { type: 'file', attr: { accept: '.srt', 'aria-label': 'Translated subtitles' } })
+		const fileHint = 'Choose a .srt file'
+		// eslint-disable-next-line obsidianmd/ui/sentence-case -- Preserve the approved subtitle field label.
+		const setting = new Setting(this.contentEl).setName('Subtitle file(Optional)').setDesc(fileHint)
+		setting.descEl.setAttr('aria-live', 'polite')
+		const input = setting.controlEl.createEl('input', { type: 'file', attr: { accept: '.srt', hidden: '' } })
+		setting.addButton(button => {
+			button.setButtonText('Choose file').onClick(() => input.click())
+			button.buttonEl.ariaDescribedByElements = [setting.nameEl, setting.descEl]
+		})
+		input.addEventListener('change', () => {
+			const name = input.files?.[0]?.name
+			setting.setDesc(name || fileHint)
+			setting.descEl.title = name || ''
+		})
 		const row = this.contentEl.createDiv({ cls: 'modal-button-container' })
 		row.createEl('button', { text: 'Cancel' }).onclick = () => this.close()
 		row.createEl('button', { text: 'Dub video', cls: 'mod-cta' }).onclick = () => {
