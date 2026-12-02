@@ -1,15 +1,19 @@
 import { App, Modal, Setting } from 'obsidian'
 import { SEED_AUDIO_TARGET_LANGUAGES } from '../models/seed-audio'
+import translateIcon from '../icons/translate-auto.svg'
+import separationIcon from '../icons/separate-tracks.svg'
 import type { FeatureIntro } from './feature-intro'
 
 export const VIDEO_AUDIO_ACTIONS = {
 	dubbing: {
-		id: 'seed-audio-dubbing', label: 'Dubbing', title: 'Dub this video', icons: ['film', 'languages'],
-		description: 'Translate the dialogue while keeping the original picture. Choose a language or add a translated SRT file to follow your own lines and timing.',
+		id: 'seed-audio-dubbing', label: 'Dubbing', title: 'Dub this video', icon: translateIcon, outputIcon: 'captions',
+		description: 'Translate the dialogue while keeping the original picture. Choose a language and optionally add an SRT file for your own wording and timing.',
+		actionLabel: 'Choose language',
 	},
 	separate: {
-		id: 'seed-audio-stems', label: 'Separate the soundtrack', title: 'Separate the soundtrack', icons: ['film', 'audio-lines'],
-		description: 'Create separate tracks for dialogue, music and sound effects. Close this guide to start. For a custom split, connect the clip to a prompt node.',
+		id: 'seed-audio-stems', label: 'Separate the soundtrack', title: 'Separate the soundtrack', icon: separationIcon, outputIcon: 'music-2',
+		description: 'Split this video into dialogue, music and sound effects. Each track appears on the canvas. For a custom split, connect the video to a prompt node.',
+		actionLabel: 'Separate tracks',
 	},
 } as const satisfies Record<string, FeatureIntro & { label: string }>
 

@@ -3314,7 +3314,13 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	background: var(--color-purple);
 	pointer-events: none;
 }
-.bragi-feature-intro { max-width: 420px; }
+.bragi-feature-icon {
+	display: block;
+	width: var(--icon-size, 20px);
+	height: var(--icon-size, 20px);
+	background-color: currentColor;
+	mask: var(--bragi-feature-icon) center / contain no-repeat;
+}
 .bragi-dubbing-form .setting-item {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) min(7.5rem, 43%);
@@ -3337,20 +3343,84 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 .bragi-dubbing-form .setting-item-control :is(select, button):hover {
 	background-color: var(--interactive-hover);
 }
+.bragi-feature-intro-container .modal-bg {
+	background: rgb(0 0 0 / 52%);
+}
+.modal.bragi-feature-intro {
+	width: min(448px, calc(100% - 32px));
+	height: auto;
+	max-height: calc(100% - 32px);
+	padding: 0;
+	overflow: hidden;
+	border: 0;
+	border-radius: 16px;
+	background: var(--background-primary);
+	box-shadow: 0 16px 56px #1018222b, 0 2px 8px #10182214;
+}
+.bragi-feature-intro .modal-header { display: contents; }
+.bragi-feature-intro .modal-title:empty { display: none; }
+.bragi-feature-intro .modal-content { margin: 0; padding: 0; min-height: 0; overflow: auto; }
+.bragi-feature-intro .modal-close-button {
+	top: 10px;
+	inset-inline-end: 10px;
+	z-index: 2;
+	color: #233443;
+}
 .bragi-intro-graphic {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	gap: 20px;
-	min-height: 128px;
-	background: var(--background-secondary);
-	border-radius: var(--radius-m);
-	color: var(--interactive-accent);
+	aspect-ratio: 2.26;
+	overflow: hidden;
+	isolation: isolate;
+	background:
+		radial-gradient(ellipse at 0% 113%, #30baff 0%, transparent 27%),
+		radial-gradient(ellipse at 100% 5%, #d6f1fc 0%, transparent 32%),
+		linear-gradient(71deg, #bcebf9 6%, #d4eef8 29%, #8cd9fa 42%, #42a8ff 54%, #61bbff 62%, #b6e8fa 78%, #dceef6 98%);
 }
-.bragi-intro-graphic svg { width: 32px; height: 32px; }
+.bragi-intro-tile {
+	display: grid;
+	place-items: center;
+	width: clamp(54px, 15vw, 68px);
+	aspect-ratio: 1;
+	border-radius: 23%;
+	background: #fff;
+	box-shadow: 0 6px 14px #2271a52b, 0 1px 2px #365b7817;
+}
+.bragi-intro-tile svg { width: 31px; height: 31px; }
+.bragi-intro-source { color: #087e87; transform: translateX(14px) rotate(-12deg); }
+.bragi-intro-action {
+	--icon-size: 36px;
+	z-index: 1;
+	color: #184c7d;
+	transform: translateY(-6px);
+}
+.bragi-intro-output { color: #2168c8; transform: translateX(-14px) rotate(12deg); }
+.bragi-intro-body { padding: clamp(20px, 6vw, 28px); }
+.bragi-intro-body h2 { margin: 0 0 8px; font-size: 21px; line-height: 1.25; font-weight: 600; }
+.bragi-intro-body p { margin: 0; color: var(--text-muted); font-size: 14px; line-height: 1.5; }
+.bragi-intro-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+.bragi-intro-actions button {
+	height: 36px;
+	padding-inline: 14px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 999px;
+	background: var(--background-primary);
+	color: var(--text-normal);
+	box-shadow: none;
+}
+.bragi-intro-actions button.bragi-intro-primary {
+	background: var(--text-normal);
+	color: var(--background-primary);
+	border-color: transparent;
+}
+.bragi-intro-actions button:hover { filter: brightness(.94); }
 @media (prefers-reduced-motion: no-preference) {
-	.bragi-intro-arrow { animation: bragi-intro-nudge 1.5s ease-in-out 2; }
+	.bragi-intro-tile { animation: bragi-intro-arrive .42s ease-out backwards; }
+	.bragi-intro-action { animation-delay: 60ms; }
+	.bragi-intro-output { animation-delay: 100ms; }
 }
-@keyframes bragi-intro-nudge {
-	50% { transform: translateX(4px); }
+@keyframes bragi-intro-arrive {
+	from { opacity: 0; translate: 0 7px; }
+	to { opacity: 1; translate: 0 0; }
 }

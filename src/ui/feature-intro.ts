@@ -4,7 +4,14 @@ export interface FeatureIntro {
 	id: string
 	title: string
 	description: string
-	icons: readonly [string, string]
+	icon: string
+	outputIcon: string
+	actionLabel: string
+}
+
+export function renderFeatureIcon(container: HTMLElement, assetUrl: string): void {
+	const icon = container.createSpan({ cls: 'bragi-feature-icon', attr: { 'aria-hidden': 'true' } })
+	icon.setCssProps({ '--bragi-feature-icon': `url(${JSON.stringify(assetUrl)})` })
 }
 
 function storageKey(intro: FeatureIntro): string {
@@ -28,16 +35,24 @@ class FeatureIntroModal extends Modal {
 
 	onOpen(): void {
 		this.modalEl.addClass('bragi-feature-intro')
+		this.containerEl.addClass('bragi-feature-intro-container')
 		const graphic = this.contentEl.createDiv({ cls: 'bragi-intro-graphic', attr: { 'aria-hidden': 'true' } })
-		setIcon(graphic.createSpan(), this.intro.icons[0])
-		setIcon(graphic.createSpan({ cls: 'bragi-intro-arrow' }), 'arrow-right')
-		setIcon(graphic.createSpan(), this.intro.icons[1])
-		const title = this.contentEl.createEl('h2', { text: this.intro.title })
+		setIcon(graphic.createSpan({ cls: 'bragi-intro-tile bragi-intro-source' }), 'film')
+		renderFeatureIcon(graphic.createSpan({ cls: 'bragi-intro-tile bragi-intro-action' }), this.intro.icon)
+		setIcon(graphic.createSpan({ cls: 'bragi-intro-tile bragi-intro-output' }), this.intro.outputIcon)
+		const body = this.contentEl.createDiv({ cls: 'bragi-intro-body' })
+		const title = body.createEl('h2', { text: this.intro.title })
 		title.id = `bragi-feature-${this.intro.id}`
 		this.modalEl.setAttribute('aria-labelledby', title.id)
-		this.contentEl.createEl('p', { text: this.intro.description })
-		const close = this.contentEl.createDiv({ cls: 'modal-button-container' }).createEl('button', { text: 'Close', cls: 'mod-cta' })
-		close.onclick = () => { this.close(); this.proceed() }
+		const description = body.createEl('p', { text: this.intro.description })
+		description.id = `${title.id}-description`
+		this.modalEl.setAttr('aria-describedby', description.id)
+		const actions = body.createDiv({ cls: 'bragi-intro-actions' })
+		actions.createEl('button', { text: 'Not now' }).onclick = () => this.close()
+		actions.createEl('button', { cls: 'bragi-intro-primary', text: this.intro.actionLabel }).onclick = () => {
+			this.close()
+			this.proceed()
+		}
 		this.app.saveLocalStorage(storageKey(this.intro), true)
 	}
 

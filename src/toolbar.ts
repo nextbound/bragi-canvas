@@ -1,4 +1,5 @@
 import { VIDEO_AUDIO_ACTIONS, type VideoAudioAction } from './ui/seed-audio-actions'
+import { renderFeatureIcon } from './ui/feature-intro'
 import type { CanvasMenu } from './types/canvas-internal'
 import { errorMessage } from './task-errors'
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return -- Obsidian Canvas internals and provider payloads are runtime-shaped data that this plugin narrows at use sites. */
@@ -239,13 +240,14 @@ function insertMenuButton(menuEl: HTMLElement, button: HTMLElement, anchor?: Ele
 
 function createMenuButton(
 	className: string,
-	iconName: string,
+	icon: string | ((container: HTMLElement) => void),
 	tooltip: string,
 	onClick: (event: MouseEvent) => void,
 ): HTMLElement {
 	const btn = createDiv()
 	btn.className = `clickable-icon ${className} bragi-menu-injected`
-	setIcon(btn, iconName)
+	if (typeof icon === 'string') setIcon(btn, icon)
+	else icon(btn)
 	setTooltip(btn, tooltip, { placement: 'top' })
 	btn.addEventListener('click', (event) => {
 		event.stopPropagation()
@@ -868,7 +870,7 @@ export function patchCanvasMenu(
 				if (videoAudio?.available()) {
 					for (const action of ['dubbing', 'separate'] as const) {
 						const intro = VIDEO_AUDIO_ACTIONS[action]
-						const button = createMenuButton(`bragi-video-${action}`, intro.icons[1], intro.label, () => {
+						const button = createMenuButton(`bragi-video-${action}`, el => renderFeatureIcon(el, intro.icon), intro.label, () => {
 							videoAudio.run(action, selectedNode)
 							button.toggleClass('bragi-feature-unseen', videoAudio.unseen(action))
 						})
