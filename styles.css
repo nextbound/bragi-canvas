@@ -3366,36 +3366,6 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	z-index: 2;
 	color: #233443;
 }
-.bragi-intro-graphic {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	aspect-ratio: 2.26;
-	overflow: hidden;
-	isolation: isolate;
-	background:
-		radial-gradient(ellipse at 0% 113%, #30baff 0%, transparent 27%),
-		radial-gradient(ellipse at 100% 5%, #d6f1fc 0%, transparent 32%),
-		linear-gradient(71deg, #bcebf9 6%, #d4eef8 29%, #8cd9fa 42%, #42a8ff 54%, #61bbff 62%, #b6e8fa 78%, #dceef6 98%);
-}
-.bragi-intro-tile {
-	display: grid;
-	place-items: center;
-	width: clamp(54px, 15vw, 68px);
-	aspect-ratio: 1;
-	border-radius: 23%;
-	background: #fff;
-	box-shadow: 0 6px 14px #2271a52b, 0 1px 2px #365b7817;
-}
-.bragi-intro-tile svg { width: 31px; height: 31px; }
-.bragi-intro-source { color: #087e87; transform: translateX(14px) rotate(-12deg); }
-.bragi-intro-action {
-	--icon-size: 36px;
-	z-index: 1;
-	color: #184c7d;
-	transform: translateY(-6px);
-}
-.bragi-intro-output { color: #2168c8; transform: translateX(-14px) rotate(12deg); }
 .bragi-intro-body { padding: clamp(20px, 6vw, 28px); }
 .bragi-intro-body h2 { margin: 0 0 8px; font-size: 21px; line-height: 1.25; font-weight: 600; }
 .bragi-intro-body p { margin: 0; color: var(--text-muted); font-size: 14px; line-height: 1.5; }
@@ -3415,12 +3385,160 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	border-color: transparent;
 }
 .bragi-intro-actions button:hover { filter: brightness(.94); }
-@media (prefers-reduced-motion: no-preference) {
-	.bragi-intro-tile { animation: bragi-intro-arrive .42s ease-out backwards; }
-	.bragi-intro-action { animation-delay: 60ms; }
-	.bragi-intro-output { animation-delay: 100ms; }
+
+/* The guide header accepts feature-specific artwork. These timelines belong to
+   the Seed Audio demonstration and never dispatch real canvas actions. */
+.bragi-audio-demo {
+	position: relative;
+	isolation: isolate;
+	background-color: #eaf1fb;
+	background-image: radial-gradient(#879bbf47 .8px, transparent .9px),
+		linear-gradient(125deg, #f2f6fc, #dce8ff 62%, #e6e7fa);
+	background-size: 12px 12px, cover;
+	--bragi-demo-duration: 8.4s;
 }
-@keyframes bragi-intro-arrive {
-	from { opacity: 0; translate: 0 7px; }
-	to { opacity: 1; translate: 0 0; }
+.bragi-audio-demo.bragi-demo-separate {
+	background-color: #e5f0ef;
+	background-image: radial-gradient(#789e9a47 .8px, transparent .9px),
+		linear-gradient(125deg, #f1f7f5, #d9eeeb 60%, #dce9f4);
+	--bragi-demo-duration: 6s;
+}
+.bragi-audio-demo > svg { display: block; width: 100%; height: auto; }
+.bragi-audio-demo text {
+	font-family: var(--font-interface, system-ui), sans-serif;
+	font-size: 11.5px;
+	font-weight: 550;
+	fill: #29394c;
+}
+.bragi-audio-demo .bragi-demo-caption { font-size: 12px; font-weight: 650; }
+.bragi-audio-demo .bragi-demo-small { font-size: 10.5px; fill: #526175; }
+.bragi-audio-demo .bragi-demo-dialog-title { font-size: 14px; font-weight: 700; }
+.bragi-audio-demo .bragi-demo-submit { fill: white; text-anchor: middle; }
+.bragi-audio-demo .bragi-demo-audio-name { font-size: 12px; font-weight: 650; }
+.bragi-demo-card { fill: #fff; stroke: #bac9d9; stroke-width: 1; }
+.bragi-demo-frame { clip-path: inset(0 round 6px); }
+
+/* The resting illustration is also the reduced-motion frame. */
+.bragi-demo-source { transform: translateX(-105px); }
+.bragi-demo-toolbar, .bragi-demo-dialog, .bragi-demo-language-menu,
+.bragi-demo-french, .bragi-demo-cursor, .bragi-demo-click { opacity: 0; }
+.bragi-audio-demo button.bragi-demo-pause {
+	position: absolute;
+	bottom: 5px;
+	right: 6px;
+	width: 26px;
+	height: 26px;
+	padding: 0;
+	display: grid;
+	place-items: center;
+	border: 0;
+	border-radius: 50%;
+	background: #ffffffd4;
+	color: #334359;
+	box-shadow: none;
+}
+.bragi-demo-pause::before {
+	content: '';
+	box-sizing: border-box;
+	width: 8px;
+	height: 9px;
+	border-inline: 2.5px solid currentColor;
+}
+.bragi-demo-paused .bragi-demo-pause::before {
+	width: 0;
+	height: 0;
+	border: 0;
+	border-block: 5px solid transparent;
+	border-inline-start: 8px solid currentColor;
+}
+@media (prefers-reduced-motion: reduce) {
+	.bragi-audio-demo button.bragi-demo-pause { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+	.bragi-demo-sequence, .bragi-demo-sequence * {
+		animation-duration: var(--bragi-demo-duration);
+		animation-iteration-count: infinite;
+		animation-timing-function: ease-in-out;
+	}
+	.bragi-demo-paused .bragi-demo-sequence, .bragi-demo-paused .bragi-demo-sequence * { animation-play-state: paused; }
+	.bragi-demo-sequence { animation-name: bragi-demo-loop; }
+	.bragi-demo-source { animation-name: bragi-demo-move-source; }
+	.bragi-demo-toolbar { animation-name: bragi-demo-show-toolbar; }
+	.bragi-demo-dubbing .bragi-demo-cursor { animation-name: bragi-demo-dub-pointer; }
+	.bragi-demo-separate .bragi-demo-cursor { animation-name: bragi-demo-split-pointer; }
+	.bragi-demo-dubbing .bragi-demo-click { animation-name: bragi-demo-dub-click; }
+	.bragi-demo-separate .bragi-demo-click { animation-name: bragi-demo-split-click; }
+	.bragi-demo-dialog { animation-name: bragi-demo-show-dialog; }
+	.bragi-demo-language-menu { animation-name: bragi-demo-show-languages; }
+	.bragi-demo-english { animation-name: bragi-demo-hide-english; }
+	.bragi-demo-french { animation-name: bragi-demo-choose-french; }
+	.bragi-demo-dub-result { animation-name: bragi-demo-show-dub; }
+	.bragi-demo-track-1 { animation-name: bragi-demo-show-voice; }
+	.bragi-demo-track-2 { animation-name: bragi-demo-show-effects; }
+	.bragi-demo-track-3 { animation-name: bragi-demo-show-music; }
+}
+@keyframes bragi-demo-loop {
+	0%, 100% { opacity: 0; }
+	4%, 93% { opacity: 1; }
+}
+@keyframes bragi-demo-move-source {
+	0%, 25% { transform: translateX(0); }
+	36%, 100% { transform: translateX(-105px); }
+}
+@keyframes bragi-demo-show-toolbar {
+	0%, 5%, 32%, 100% { opacity: 0; }
+	10%, 26% { opacity: 1; }
+}
+@keyframes bragi-demo-show-dialog {
+	0%, 26%, 70%, 100% { opacity: 0; transform: translateY(4px); }
+	32%, 65% { opacity: 1; transform: translateY(0); }
+}
+@keyframes bragi-demo-show-languages {
+	0%, 40%, 55%, 100% { opacity: 0; }
+	43%, 52% { opacity: 1; }
+}
+@keyframes bragi-demo-hide-english {
+	0%, 51% { opacity: 1; }
+	53%, 100% { opacity: 0; }
+}
+@keyframes bragi-demo-choose-french {
+	0%, 51% { opacity: 0; }
+	53%, 100% { opacity: 1; }
+}
+@keyframes bragi-demo-show-dub {
+	0%, 69% { opacity: 0; transform: translateX(-8px); }
+	76%, 100% { opacity: 1; transform: translateX(0); }
+}
+@keyframes bragi-demo-show-voice {
+	0%, 33% { opacity: 0; transform: translateX(-10px); }
+	43%, 100% { opacity: 1; transform: translateX(0); }
+}
+@keyframes bragi-demo-show-effects {
+	0%, 39% { opacity: 0; transform: translateX(-10px); }
+	49%, 100% { opacity: 1; transform: translateX(0); }
+}
+@keyframes bragi-demo-show-music {
+	0%, 45% { opacity: 0; transform: translateX(-10px); }
+	55%, 100% { opacity: 1; transform: translateX(0); }
+}
+@keyframes bragi-demo-dub-pointer {
+	0%, 7% { opacity: 1; transform: translate(215px, 128px); }
+	19%, 25% { opacity: 1; transform: translate(166px, 58px); }
+	38%, 42% { opacity: 1; transform: translate(335px, 88px); }
+	49%, 53% { opacity: 1; transform: translate(265px, 131px); }
+	61%, 66% { opacity: 1; transform: translate(313px, 141px); }
+	73%, 100% { opacity: 0; transform: translate(342px, 162px); }
+}
+@keyframes bragi-demo-split-pointer {
+	0%, 7% { opacity: 1; transform: translate(215px, 128px); }
+	19%, 26% { opacity: 1; transform: translate(166px, 58px); }
+	38%, 100% { opacity: 0; transform: translate(183px, 73px); }
+}
+@keyframes bragi-demo-dub-click {
+	0%, 19%, 25%, 38%, 43%, 49%, 54%, 61%, 67%, 100% { opacity: 0; }
+	22%, 40%, 51%, 64% { opacity: .85; }
+}
+@keyframes bragi-demo-split-click {
+	0%, 19%, 26%, 100% { opacity: 0; }
+	22% { opacity: .85; }
 }

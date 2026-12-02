@@ -1,11 +1,10 @@
-import { App, Modal, setIcon } from 'obsidian'
+import { App, Modal } from 'obsidian'
 
 export interface FeatureIntro {
 	id: string
 	title: string
 	description: string
-	icon: string
-	outputIcon: string
+	renderGraphic?: (container: HTMLElement) => void
 	actionLabel: string
 }
 
@@ -36,10 +35,7 @@ class FeatureIntroModal extends Modal {
 	onOpen(): void {
 		this.modalEl.addClass('bragi-feature-intro')
 		this.containerEl.addClass('bragi-feature-intro-container')
-		const graphic = this.contentEl.createDiv({ cls: 'bragi-intro-graphic', attr: { 'aria-hidden': 'true' } })
-		setIcon(graphic.createSpan({ cls: 'bragi-intro-tile bragi-intro-source' }), 'film')
-		renderFeatureIcon(graphic.createSpan({ cls: 'bragi-intro-tile bragi-intro-action' }), this.intro.icon)
-		setIcon(graphic.createSpan({ cls: 'bragi-intro-tile bragi-intro-output' }), this.intro.outputIcon)
+		this.intro.renderGraphic?.(this.contentEl.createDiv({ cls: 'bragi-intro-graphic' }))
 		const body = this.contentEl.createDiv({ cls: 'bragi-intro-body' })
 		const title = body.createEl('h2', { text: this.intro.title })
 		title.id = `bragi-feature-${this.intro.id}`
