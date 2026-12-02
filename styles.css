@@ -3367,11 +3367,22 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	color: #233443;
 }
 .bragi-intro-body { padding: clamp(20px, 6vw, 28px); }
-.bragi-intro-body h2 { margin: 0 0 8px; font-size: 21px; line-height: 1.25; font-weight: 600; }
-.bragi-intro-body p { margin: 0; color: var(--text-muted); font-size: 14px; line-height: 1.5; }
+.bragi-intro-body h2 { margin: 0 0 8px; font-size: 21px; line-height: 1.25; font-weight: 500; }
+.bragi-intro-body p {
+	margin: 0;
+	color: var(--text-muted);
+	font-size: 14px;
+	font-weight: 400;
+	line-height: 1.5;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+}
 .bragi-intro-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
 .bragi-intro-actions button {
 	height: 36px;
+	font-weight: 400;
 	padding-inline: 14px;
 	border: 1px solid var(--background-modifier-border);
 	border-radius: 999px;
@@ -3407,16 +3418,14 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 .bragi-audio-demo text {
 	font-family: var(--font-interface, system-ui), sans-serif;
 	font-size: 11.5px;
-	font-weight: 550;
+	font-weight: 400;
 	fill: #29394c;
 }
-.bragi-audio-demo .bragi-demo-caption { font-size: 12px; font-weight: 650; }
+.bragi-audio-demo .bragi-demo-caption, .bragi-audio-demo .bragi-demo-audio-name { font-size: 11.5px; }
 .bragi-audio-demo .bragi-demo-small { font-size: 10.5px; fill: #526175; }
-.bragi-audio-demo .bragi-demo-dialog-title { font-size: 14px; font-weight: 700; }
+.bragi-audio-demo .bragi-demo-dialog-title { font-size: 14px; font-weight: 500; }
 .bragi-audio-demo .bragi-demo-submit { fill: white; text-anchor: middle; }
-.bragi-audio-demo .bragi-demo-audio-name { font-size: 12px; font-weight: 650; }
-.bragi-demo-card { fill: #fff; stroke: #bac9d9; stroke-width: 1; }
-.bragi-demo-frame { clip-path: inset(0 round 6px); }
+.bragi-demo-card { fill: #fff; }
 
 /* The resting illustration is also the reduced-motion frame. */
 .bragi-demo-source { transform: translateX(-105px); }
@@ -3531,7 +3540,7 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 }
 @keyframes bragi-demo-split-pointer {
 	0%, 7% { opacity: 1; transform: translate(215px, 128px); }
-	19%, 26% { opacity: 1; transform: translate(166px, 58px); }
+	19%, 26% { opacity: 1; transform: translate(150px, 58px); }
 	38%, 100% { opacity: 0; transform: translate(183px, 73px); }
 }
 @keyframes bragi-demo-dub-click {

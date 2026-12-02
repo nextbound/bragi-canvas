@@ -9,13 +9,13 @@ export const VIDEO_AUDIO_ACTIONS = {
 	dubbing: {
 		id: 'seed-audio-dubbing', label: 'Dubbing', title: 'Dub this video', icon: translateIcon,
 		renderGraphic: container => renderSeedAudioMotion(container, 'dubbing', translateIcon),
-		description: 'Translate the dialogue while keeping the original picture. Choose a language and optionally add an SRT file for your own wording and timing.',
+		description: 'Choose a language. Add an SRT file if needed.',
 		actionLabel: 'Choose language',
 	},
 	separate: {
 		id: 'seed-audio-stems', label: 'Separate the soundtrack', title: 'Separate the soundtrack', icon: separationIcon,
 		renderGraphic: container => renderSeedAudioMotion(container, 'separate', separationIcon),
-		description: 'Split this video into dialogue, music and sound effects. Each track appears on the canvas. For a custom split, connect the video to a prompt node.',
+		description: 'Save voice, music and sound effects as three tracks.',
 		actionLabel: 'Separate tracks',
 	},
 } as const satisfies Record<string, FeatureIntro & { label: string; icon: string }>

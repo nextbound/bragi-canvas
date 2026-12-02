@@ -1,4 +1,5 @@
 import { addIcon } from 'obsidian'
+import { CANVAS_POINTER_PATH } from './icons/canvas-pointer'
 
 /**
  * Register custom Bragi Canvas icons from Figma-exported SVGs.
@@ -201,7 +202,7 @@ export function registerBragiIcons(): void {
 	// ── Bottom Bar Icons (card menu) ────────────────────────────────────
 
 	addIcon('bragi-card-cursor', figmaIcon48(
-		'<path d="M20.0938 10.8973L30.8201 15.0946C37.0068 17.5154 40.1001 18.7259 39.9975 20.6459C39.895 22.5661 36.6667 23.4464 30.2102 25.2073C28.2879 25.7316 27.3266 25.9938 26.6601 26.6601C25.9936 27.3266 25.7316 28.2878 25.2072 30.2103C23.4464 36.6667 22.5659 39.8949 20.6459 39.9975C18.7258 40.1001 17.5154 37.0068 15.0945 30.8201L10.8973 20.0938C8.36275 13.6166 7.09548 10.378 8.73674 8.73674C10.378 7.09548 13.6166 8.36275 20.0938 10.8973Z" stroke="black" stroke-width="2.75" stroke-linejoin="round"/>'
+		`<path d="${CANVAS_POINTER_PATH}" stroke="black" stroke-width="2.75" stroke-linejoin="round"/>`
 	))
 
 	addIcon('bragi-card-hand', figmaIcon48(

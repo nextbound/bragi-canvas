@@ -1,7 +1,9 @@
 import videoPoster from './media/tutorial-video.webp'
+import { CANVAS_POINTER_PATH } from '../icons/canvas-pointer'
 
 type Action = 'dubbing' | 'separate'
 type Attributes = Record<string, string | number>
+const outputX = 208
 
 function shape<K extends keyof SVGElementTagNameMap>(
 	parent: Element, tag: K, attributes: Attributes = {},
@@ -18,8 +20,7 @@ function label(parent: Element, x: number, y: number, value: string, cls = ''): 
 
 function videoCard(parent: Element, x: number, y: number, caption: string): void {
 	const card = shape(parent, 'g', { transform: `translate(${x} ${y})` })
-	shape(card, 'rect', { x: -2, y: -2, width: 142, height: 82, rx: 8, class: 'bragi-demo-card' })
-	shape(card, 'image', { href: videoPoster, width: 138, height: 78, class: 'bragi-demo-frame' })
+	shape(card, 'image', { href: videoPoster, width: 138, height: 78, preserveAspectRatio: 'xMidYMid slice', class: 'bragi-demo-frame' })
 	shape(card, 'path', { d: 'M9 60v10l8-5z', fill: 'white' })
 	shape(card, 'path', { d: 'M22 66h106', stroke: '#ffffff80', 'stroke-width': 2 })
 	shape(card, 'path', { d: 'M22 66h31', stroke: 'white', 'stroke-width': 2 })
@@ -28,19 +29,19 @@ function videoCard(parent: Element, x: number, y: number, caption: string): void
 
 function connection(parent: Element, endY: number): void {
 	shape(parent, 'path', {
-		d: `M164 120 C196 120 188 ${endY} 222 ${endY}`,
+		d: `M164 120 C188 120 184 ${endY} ${outputX} ${endY}`,
 		fill: 'none', stroke: '#7794ba', 'stroke-width': 1.6,
 	})
 }
 
 function audioCard(parent: Element, y: number, name: string, color: string, amplitudes: number[]): void {
-	const row = shape(parent, 'g', { transform: `translate(222 ${y})` })
-	shape(row, 'rect', { width: 150, height: 40, rx: 8, class: 'bragi-demo-card' })
-	shape(row, 'circle', { cx: 17, cy: 20, r: 9, fill: color })
-	shape(row, 'path', { d: 'm15 16 6 4-6 4z', fill: 'white' })
-	label(row, 34, 16, name, 'bragi-demo-audio-name')
-	const bars = amplitudes.map((height, i) => `M${35 + i * 4.6} ${27 - height / 2}v${height}`).join(' ')
-	shape(row, 'path', { d: bars, stroke: color, 'stroke-width': 2.4, 'stroke-linecap': 'round' })
+	const row = shape(parent, 'g', { transform: `translate(${outputX} ${y})` })
+	const player = shape(row, 'g', { class: 'bragi-demo-audio-player' })
+	shape(player, 'rect', { y: 6, width: 97, height: 28, rx: 14, class: 'bragi-demo-card' })
+	shape(player, 'path', { d: 'm11 15 8 5-8 5z', fill: '#354559' })
+	const bars = amplitudes.map((height, i) => `M${27 + i * 3} ${20 - height / 2}v${height}`).join(' ')
+	shape(player, 'path', { d: bars, stroke: color, 'stroke-width': 1.7, 'stroke-linecap': 'round' })
+	label(row, 105, 24, name, 'bragi-demo-audio-name')
 }
 
 function languageDialog(parent: Element): void {
@@ -81,7 +82,7 @@ export function renderSeedAudioMotion(container: HTMLElement, action: Action, ic
 		const result = shape(sequence, 'g', { class: 'bragi-demo-dub-result' })
 		connection(result, 66)
 		connection(result, 153)
-		videoCard(result, 222, 27, 'French dub')
+		videoCard(result, outputX, 27, 'French dub')
 		audioCard(result, 133, 'French audio', '#525cae', voice)
 	} else {
 		const tracks = [
@@ -100,16 +101,18 @@ export function renderSeedAudioMotion(container: HTMLElement, action: Action, ic
 	const source = shape(sequence, 'g', { class: 'bragi-demo-source' })
 	videoCard(source, 131, 81, 'Original video')
 	const toolbar = shape(source, 'g', { class: 'bragi-demo-toolbar' })
-	shape(toolbar, 'rect', { x: 140, y: 43, width: 120, height: 28, rx: 8, class: 'bragi-demo-card' })
-	shape(toolbar, 'image', { x: 149, y: 49, width: 16, height: 16, href: iconUrl })
-	label(toolbar, 172, 61.5, isDub ? 'Dubbing' : 'Separate tracks')
+	const toolbarWidth = isDub ? 98 : 142
+	const toolbarLeft = 200 - toolbarWidth / 2
+	shape(toolbar, 'rect', { x: toolbarLeft, y: 43, width: toolbarWidth, height: 28, rx: 7, class: 'bragi-demo-card' })
+	shape(toolbar, 'image', { x: toolbarLeft + 11, y: 49, width: 16, height: 16, href: iconUrl })
+	label(toolbar, toolbarLeft + 34, 61, isDub ? 'Dubbing' : 'Separate tracks')
 	if (isDub) languageDialog(sequence)
 
 	const cursor = shape(sequence, 'g', { class: 'bragi-demo-cursor' })
 	shape(cursor, 'circle', { r: 10, fill: 'none', stroke: '#625cc0', 'stroke-width': 2, class: 'bragi-demo-click' })
 	shape(cursor, 'path', {
-		d: 'M0 0 1.5 16.5 6 12l3.5 7 3.4-1.7-3.5-7.1 6.1-.8z',
-		fill: '#293348', stroke: 'white', 'stroke-width': 1.7, 'stroke-linejoin': 'round',
+		d: CANVAS_POINTER_PATH, transform: 'scale(.53) translate(-8 -8)',
+		fill: '#342f2b', stroke: 'white', 'stroke-width': 2.4, 'stroke-linejoin': 'round',
 	})
 
 	const pause = scene.ownerDocument.createElement('button')
