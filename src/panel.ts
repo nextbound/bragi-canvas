@@ -120,8 +120,9 @@ function paramHiddenInGenerator(param: ModelParam, provider: string | null | und
 	return param.hiddenInGenerator === true || !!(provider && param.providerOverrides?.[provider]?.hidden)
 }
 
-function paramsVisibleForMode(model: ModelConfig, mode: Mode | null, provider: string | null, version: unknown): ModelParam[] {
-	return model.params.filter(param => paramVisibleForMode(param, mode) && paramSupportsVersion(param, version) && !paramHiddenInGenerator(param, provider))
+function paramsVisibleForMode(model: ModelConfig, mode: Mode | null, provider: string | null, version: unknown, hasVideo = false): ModelParam[] {
+	const syncedVideo = hasVideo && model.id === 'seed-audio-1.5'
+	return model.params.filter(param => !(syncedVideo && param.id === 'speech_rate') && paramVisibleForMode(param, mode) && paramSupportsVersion(param, version) && !paramHiddenInGenerator(param, provider))
 }
 
 function renderRangeParamDropdown(
@@ -236,7 +237,7 @@ function musicSelectionNeedsLyrics(model: ModelConfig | null, params: Record<str
 function supportsVoiceSource(model: ModelConfig, source: VoiceMode): boolean {
 	const config = voiceConfigFor(model)
 	if (!model.modes.includes('tts')) return false
-	if (source === 'reference') return config.clone
+	if (source === 'reference') return config.clone || model.id === 'seed-audio-1.5'
 	if (source === 'design') return config.design
 	return config.builtin
 }
@@ -593,7 +594,7 @@ export function showGenerateBar(
 		for (const mode of modes) {
 			const opt = createEl('option')
 			opt.value = mode
-			opt.textContent = selectedModel.id === 'seed-audio-1.5' && mode === 'tts' ? 'Create audio' : MODE_LABELS[mode] || mode
+			opt.textContent = selectedModel.id === 'seed-audio-1.5' && mode === 'tts' ? (upstreamVideoCount ? 'Video voice-over' : 'Create audio') : MODE_LABELS[mode] || mode
 			modeSelect.appendChild(opt)
 		}
 
@@ -752,7 +753,7 @@ export function showGenerateBar(
 		const { provider } = selectedModel ? resolveProvider(selectedModel, settings) : { provider: null }
 		rebuildVersionSelect(selectedModel, provider, paramValues)
 		if (!selectedModel) return
-		for (const baseParam of paramsVisibleForMode(selectedModel, selectedMode, provider, paramValues.version)) {
+		for (const baseParam of paramsVisibleForMode(selectedModel, selectedMode, provider, paramValues.version, upstreamVideoCount > 0)) {
 			if (baseParam.id === 'version') continue
 			const param = applyVersionOptions(applyProviderOverride(baseParam, provider), paramValues.version)
 			if (param.type === 'select' && param.options) {
@@ -863,7 +864,7 @@ export function showGenerateBar(
 	function currentVisibleParamValues(): Record<string, string | number> {
 		if (!selectedModel) return {}
 		const { provider } = resolveProvider(selectedModel, settings)
-		const visibleIds = new Set(paramsVisibleForMode(selectedModel, selectedMode, provider, paramValues.version).map(param => param.id))
+		const visibleIds = new Set(paramsVisibleForMode(selectedModel, selectedMode, provider, paramValues.version, upstreamVideoCount > 0).map(param => param.id))
 		const result: Record<string, string | number> = {}
 		for (const [key, value] of Object.entries(paramValues)) {
 			if (visibleIds.has(key) || key === 'voiceLabel' || key === 'voiceMode' || key === 'voiceRefAudioIndex' || key === 'voiceDesignTextIndex') {
@@ -1265,6 +1266,7 @@ export function showBatchGenerateBar(
 		return getEnabledModels(t, settings.modelOrder[orderKey], settings.modelPrefs, model => getConnectedConfiguredProviderIds(settings, model))
 	}
 
+	const hasVideo = nodes.some(node => node.canvas && getUpstreamInputs(node.canvas, node).videos.length > 0)
 	const allEnabled = allConfiguredModels(getModelsForType)
 	if (allEnabled.length === 0) {
 		new Notice('Bragi canvas: no models available. Add models in settings.')
@@ -1372,7 +1374,7 @@ export function showBatchGenerateBar(
 		const { provider } = selectedModel ? resolveProvider(selectedModel, settings) : { provider: null }
 		rebuildVersionSelect(selectedModel, provider, paramValues)
 		if (!selectedModel) return
-		for (const baseParam of paramsVisibleForMode(selectedModel, selectedMode, provider, paramValues.version)) {
+		for (const baseParam of paramsVisibleForMode(selectedModel, selectedMode, provider, paramValues.version, hasVideo)) {
 			if (baseParam.id === 'version') continue
 			const param = applyVersionOptions(applyProviderOverride(baseParam, provider), paramValues.version)
 			if (param.type === 'select' && param.options) {
@@ -1454,7 +1456,7 @@ export function showBatchGenerateBar(
 	function currentVisibleParamValues(): Record<string, string | number> {
 		if (!selectedModel) return {}
 		const { provider } = resolveProvider(selectedModel, settings)
-		const visibleIds = new Set(paramsVisibleForMode(selectedModel, selectedMode, provider, paramValues.version).map(param => param.id))
+		const visibleIds = new Set(paramsVisibleForMode(selectedModel, selectedMode, provider, paramValues.version, hasVideo).map(param => param.id))
 		const result: Record<string, string | number> = {}
 		for (const [key, value] of Object.entries(paramValues)) {
 			if (visibleIds.has(key) || key === 'voiceLabel') {

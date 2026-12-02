@@ -3301,3 +3301,34 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 .bragi-generate-bar button.bragi-bar-keyframe-bind.bragi-hidden {
 	display: none;
 }
+
+.bragi-feature-unseen { position: relative; }
+.bragi-feature-unseen::after {
+	content: '';
+	position: absolute;
+	top: 2px;
+	right: 2px;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--color-purple);
+	pointer-events: none;
+}
+.bragi-feature-intro { max-width: 420px; }
+.bragi-intro-graphic {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 20px;
+	min-height: 128px;
+	background: var(--background-secondary);
+	border-radius: var(--radius-m);
+	color: var(--interactive-accent);
+}
+.bragi-intro-graphic svg { width: 32px; height: 32px; }
+@media (prefers-reduced-motion: no-preference) {
+	.bragi-intro-arrow { animation: bragi-intro-nudge 1.5s ease-in-out 2; }
+}
+@keyframes bragi-intro-nudge {
+	50% { transform: translateX(4px); }
+}

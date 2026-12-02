@@ -32,7 +32,7 @@ function buildSeedAudioRequest(prompt: string, options: Parameters<AudioProvider
 	if (mode === 'video-dubbing' ? text : !text) {
 		throw new Error(mode === 'video-dubbing' ? 'Leave the dubbing prompt empty.' : 'Enter a prompt for Seed Audio 1.5.')
 	}
-	if (mode === 'tts' && [...text.matchAll(/@audio(\d+)/gi)].some(match => Number(match[1]) < 1 || Number(match[1]) > audios.length)) {
+	if (mode === 'tts' && [...text.matchAll(/@audio\s*(\d+)/gi)].some(match => Number(match[1]) < 1 || Number(match[1]) > audios.length)) {
 		throw new Error('Each @audioN marker must match an ordered upstream audio reference.')
 	}
 	const format = options.output_format ?? 'wav'
@@ -49,16 +49,21 @@ function buildSeedAudioRequest(prompt: string, options: Parameters<AudioProvider
 	const audioConfig: Record<string, number> = { sample_rate: Number(sampleRate) }
 	if (mode === 'tts') {
 		for (const [param, min, max] of [['speech_rate', -50, 100], ['loudness_rate', -50, 100], ['pitch_rate', -12, 12]] as const) {
+			if (videos.length && param === 'speech_rate') continue
 			const value = Number(options[param] ?? 0)
 			if (!Number.isInteger(value) || value < min || value > max) throw new Error(`Seed Audio 1.5: ${param} must be a whole number from ${min} to ${max}.`)
 			audioConfig[param] = value
 		}
 	}
 	const body: Record<string, unknown> = { model: modelId, content, output_format: format, audio_config: audioConfig }
+	if (videos.length) body.include = ['video_url']
 	if (mode === 'video-dubbing') {
 		const language = options.target_language ?? 'en'
 		if (!SEED_AUDIO_TARGET_LANGUAGES.some(([value]) => value === language)) throw new Error('Seed Audio 1.5: Select a supported target language.')
-		body.dubbing_config = { target_language: language }
+		body.dubbing_config = {
+			target_language: language,
+			...(options.subtitleUrl ? { custom_subtitle: { format: 'srt', url: options.subtitleUrl } } : {}),
+		}
 	}
 	return { body, format }
 }
@@ -86,27 +91,50 @@ export class SeedAudioProvider implements AudioProvider {
 			const requestSuffix = requestId && !message.includes(requestId) ? ` (request ${requestId})` : ''
 			throw new Error(`Seed Audio 1.5: ${message || `HTTP ${response.status}`}${requestSuffix}`)
 		}
-		const { audios } = recordValue(data.content)
+		const { audios, video_url: videoUrl } = recordValue(data.content)
 		const generation = typeof data.id === 'string' ? ` (generation ${data.id})` : ''
-		if (!Array.isArray(audios) || audios.length === 0) throw new Error(`Seed Audio 1.5 returned no audio tracks${generation}.`)
-
+		const artifacts: { url: unknown; name: string; ext: string }[] = []
+		const needsVideo = Boolean(body.include)
+		if (needsVideo) {
+			const [source] = stringArray(options.refVideos)
+			const ext = /\.mov(?:[?#]|$)/i.test(source) ? 'mov' : 'mp4'
+			artifacts.push({ url: videoUrl, name: 'dubbed', ext })
+		}
+		const names = new Map([['speaker', 'voices'], ['bgm', 'music'], ['sfx', 'effects'], ['composite', 'combined']])
+		const trackTypes = new Set<string>()
+		for (const [index, entry] of (Array.isArray(audios) ? audios : []).entries()) {
+			const { url, type } = recordValue(entry)
+			const label = typeof type === 'string' ? names.get(type) : undefined
+			if (typeof type === 'string') trackTypes.add(type)
+			artifacts.push({ url, name: `${label || 'audio'}_${index + 1}`, ext: format })
+		}
+		if (!artifacts.length) throw new Error(`Seed Audio 1.5 returned no audio tracks${generation}.`)
 		const adapter = this.app.vault.adapter
 		if (!await adapter.exists(this.outputDir)) await adapter.mkdir(this.outputDir)
 		const batchId = crypto.randomUUID()
 		const filePaths: string[] = []
-		for (const [index, track] of audios.entries()) {
-			const { url } = recordValue(track)
-			if (typeof url !== 'string' || !url.startsWith('https://')) continue
-			try {
-				const output = await requestUrl({ url })
-				if (!output.arrayBuffer.byteLength) continue
-				const filePath = `${this.outputDir}/audio_${batchId}_${index + 1}.${format}`
-				await adapter.writeBinary(filePath, output.arrayBuffer)
-				filePaths.push(filePath)
-			} catch { /* Keep any other tracks that were saved successfully. */ }
+		const missing: string[] = []
+		for (const { url, name, ext } of artifacts) {
+			if (typeof url === 'string' && url.startsWith('https://')) {
+				try {
+					const output = await requestUrl({ url })
+					if (!output.arrayBuffer.byteLength) throw new Error('Empty download.')
+					const filePath = `${this.outputDir}/${name}_${batchId}.${ext}`
+					await adapter.writeBinary(filePath, output.arrayBuffer)
+					filePaths.push(filePath)
+					continue
+				} catch { /* Report each missing artifact after saving the rest. */ }
+			}
+			missing.push(name)
 		}
-		if (!filePaths.length) throw new Error(`Seed Audio 1.5 could not save any returned audio tracks${generation}.`)
-		const warning = filePaths.length === audios.length ? undefined : `Saved ${filePaths.length} of ${audios.length} Seed Audio tracks${generation}.`
+		if (!filePaths.length) throw new Error(`Seed Audio 1.5 could not save any returned files${generation}.`)
+		const warnings: string[] = []
+		if (missing.length) warnings.push(`Saved ${filePaths.length} of ${artifacts.length} files. Missing: ${missing.join(', ')}.`)
+		if (options.threeStems) {
+			const absent = ['speaker', 'bgm', 'sfx'].filter(type => !trackTypes.has(type))
+			if (absent.length) warnings.push(`BytePlus did not identify these tracks: ${absent.map(type => names.get(type)).join(', ')}.`)
+		}
+		const warning = warnings.length ? warnings.join(' ') + generation : undefined
 		return { filePaths, warning }
 	}
 }
