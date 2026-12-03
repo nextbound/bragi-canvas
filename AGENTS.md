@@ -14,6 +14,7 @@ This repository is an Obsidian community plugin. Treat Obsidian Community review
 
 ## Cross-repository changes
 
+- Track each branch on a card on the shared task board. In the Bragi Canvas coordination workspace, follow the "Task board" section of the workspace `AGENTS.md` (`../AGENTS.md` from a standard checkout) for where the board is and how cards move.
 - Follow `docs/change-checklist.md`: review skill, website/docs and Worker impact; update affected surfaces and explain when no update is needed in the PR.
 - Changes to public behavior are not complete until the companion updates are accounted for. Plugin fixes may release first with a linked website follow-up and target date.
 
