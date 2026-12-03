@@ -12,7 +12,7 @@ import { DEFAULT_SETTINGS, type BragiSettings, type GeneratedAssetRecord, type L
 
 type UnknownRecord = Record<string, unknown>
 
-export const CURRENT_SETTINGS_SCHEMA_VERSION = 17
+export const CURRENT_SETTINGS_SCHEMA_VERSION = 18
 const PROVIDER_MODEL_PREFS_SCHEMA_VERSION = 2
 
 // Freeze the legacy auto-connect behavior at the 1.44.0 catalog. New models
@@ -324,7 +324,6 @@ function readSettings(raw: UnknownRecord, defaults: BragiSettings): { settings: 
 	readOptionalBoolean(raw, 'mcpEnabled', target, errors)
 	readOptionalPort(raw, 'mcpPort', target, errors)
 	readOptionalString(raw, 'mcpToken', target, errors)
-	readOptionalString(raw, 'denoiseServiceUrl', target, errors)
 	readOptionalStringArray(raw, 'knownCanvases', target, errors)
 	settings.generatedAssets = readGeneratedAssets(raw, errors)
 	settings.updatePrompt = readUpdatePrompt(raw, errors)
@@ -621,7 +620,6 @@ const RECOGNIZABLE_KEYS = [
 	'mcpEnabled',
 	'mcpPort',
 	'mcpToken',
-	'denoiseServiceUrl',
 	'knownCanvases',
 	'generatedAssets',
 	'updatePrompt',
@@ -669,6 +667,8 @@ export function migrateSettings(
 	migrateSeedance25SvRouter(settings, previousVersion)
 	// Schema 16 adds the Higgsfield key through readSettings' default-key whitelist.
 	// Existing models and provider connections stay explicitly opt-in.
+	// Schema 18 drops the removed denoiseServiceUrl the same way: readSettings no
+	// longer reads it, so the next save writes data.json without it.
 	settings.settingsSchemaVersion = CURRENT_SETTINGS_SCHEMA_VERSION
 
 	const valid = options.strict ? errors.length === 0 : true

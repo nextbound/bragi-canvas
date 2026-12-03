@@ -5,6 +5,7 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 ## Unreleased
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
+- Remove the **Denoise** image action. Both its local NLM 35 method, which needed a separate local service, and its FLUX.2 Klein 9B refine with upstream color matching are gone, along with the **Denoise** settings section. Saved settings drop the old service URL on the next load. FLUX.2 Klein 9B image generation is unchanged.
 
 ## 1.50.1 — 2026-12-03
 

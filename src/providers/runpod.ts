@@ -4,15 +4,7 @@ import type { App } from 'obsidian'
 import { requestUrl } from 'obsidian'
 import type { GenerateImageResult, ImageProvider } from './types'
 import { stringParam } from './params'
-import {
-	booleanParam,
-	colorMatchImage,
-	dimensionsFromParams,
-	mimeForOutputFormat,
-	positiveIntParam,
-	prepareReferenceImage,
-	randomSeed,
-} from './bfl'
+import { dimensionsFromParams, positiveIntParam, prepareReferenceImage, randomSeed } from './bfl'
 
 const RUNPOD_FLUX_KLEIN_BASE_URL = 'https://api.runpod.ai/v2/27z4r9lu1eoimt'
 const DEFAULT_TARGET_LONG_EDGE = 2048
@@ -62,11 +54,6 @@ export class RunPodFluxImageProvider implements ImageProvider {
 		const seed = randomSeed()
 		const steps = positiveIntParam(params?.steps || params?.step, DEFAULT_STEPS)
 		const guidanceScale = numberParam(params?.guidanceScale || params?.guidance_scale, DEFAULT_GUIDANCE_SCALE)
-		const enableColorMatch = booleanParam(params?.enableColorMatch, false)
-		const colorMatchRefImage = stringParam(
-			params?.colorMatchRefImage || params?.colorMatchReferenceImage || params?.colorMatchReference || params?.colorMatchImage,
-			'',
-		)
 
 		const input: Record<string, unknown> = {
 			prompt,
@@ -78,22 +65,16 @@ export class RunPodFluxImageProvider implements ImageProvider {
 			output_format: outputFormat,
 		}
 
-		let inputReferenceForColorMatch: string | null = null
 		if (refImages.length > 0) {
 			const prepared = await prepareReferenceImage(refImages[0], targetLongEdge)
 			input.images = [prepared.dataUri]
 			input.width = prepared.width
 			input.height = prepared.height
-			inputReferenceForColorMatch = prepared.dataUri
 		} else {
 			const dimensions = dimensionsFromParams(params, targetLongEdge)
 			input.width = dimensions.width
 			input.height = dimensions.height
 		}
-
-		const referenceForColorMatch = enableColorMatch && colorMatchRefImage
-			? (await prepareReferenceImage(colorMatchRefImage, targetLongEdge)).dataUri
-			: inputReferenceForColorMatch
 
 		const result = await this.run(input)
 		let extracted = extractImageOutput(result.output) || extractImageOutput(result)
@@ -101,14 +82,9 @@ export class RunPodFluxImageProvider implements ImageProvider {
 			throw new Error(`RunPod: completed task has no image output - ${JSON.stringify(result).substring(0, 240)}`)
 		}
 
-		let outputBytes = extracted.bytes || (extracted.url ? await this.downloadImage(extracted.url) : null)
+		const outputBytes = extracted.bytes || (extracted.url ? await this.downloadImage(extracted.url) : null)
 		if (!outputBytes) throw new Error('RunPod: image output could not be decoded')
-		let extension = extracted.extension || outputFormat
-
-		if (enableColorMatch && referenceForColorMatch) {
-			outputBytes = await colorMatchImage(referenceForColorMatch, outputBytes, extracted.mime || mimeForOutputFormat(extension))
-			extension = 'png'
-		}
+		const extension = extracted.extension || outputFormat
 
 		const fileName = `runpod_${safeId(modelId)}_${Date.now()}.${extension}`
 		const filePath = `${this.outputDir}/${fileName}`
