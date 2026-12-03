@@ -35,8 +35,7 @@ export class DubbingModal extends Modal {
 			control.setValue(language).onChange(value => { language = value })
 		})
 		const fileHint = 'Choose a .srt file'
-		// eslint-disable-next-line obsidianmd/ui/sentence-case -- Preserve the approved subtitle field label.
-		const setting = new Setting(this.contentEl).setName('Subtitle file(Optional)').setDesc(fileHint)
+		const setting = new Setting(this.contentEl).setName('Subtitle file (optional)').setDesc(fileHint)
 		setting.descEl.setAttr('aria-live', 'polite')
 		const input = setting.controlEl.createEl('input', { type: 'file', attr: { accept: '.srt', hidden: '' } })
 		setting.addButton(button => {
