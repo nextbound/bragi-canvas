@@ -4,9 +4,14 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 ## Unreleased
 
-- Create finished videos from prompted Seed Audio soundtracks, translate dialogue with optional timed subtitles, and separate a video soundtrack from a toolbar shortcut or a custom prompt. New video actions include a one-time guide.
-
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
+
+## 1.50.0 — 2026-12-03
+
+- Add Seed Audio video workflows on BytePlus. Prompted video voice-over and automatic dubbing save the finished video beside its soundtrack. Dubbing can follow a timed SRT translation, and custom stem separation accepts a video directly.
+- Add **Dubbing** and **Separate the soundtrack** to the video toolbar when Seed Audio 1.5 is enabled with a BytePlus key. Separation saves voice, music and effects as three tracks.
+- Show a one-time guide with a short animation of the steps for each new video action. A purple dot marks an action until you open its guide.
+- Seed Audio 1.5 generation is now verified with live BytePlus requests for prompted audio, dubbing and stem separation.
 
 ## 1.49.0 — 2026-12-01
 
