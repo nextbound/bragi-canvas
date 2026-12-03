@@ -6,6 +6,10 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.50.1 — 2026-12-03
+
+- Label the optional field in the Dubbing dialog **Subtitle file (optional)** in sentence case, so the release passes the Obsidian Community scan without disabling its sentence-case rule. Dubbing behavior is unchanged from 1.50.0.
+
 ## 1.50.0 — 2026-12-03
 
 - Add Seed Audio video workflows on BytePlus. Prompted video voice-over and automatic dubbing save the finished video beside its soundtrack. Dubbing can follow a timed SRT translation, and custom stem separation accepts a video directly.
