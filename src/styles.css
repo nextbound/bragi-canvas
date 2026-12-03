@@ -3303,15 +3303,18 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 }
 
 .bragi-feature-unseen { position: relative; }
+/* A solid purple dot with a translucent halo marks a feature whose guide has not
+   been seen yet. It uses the guide accent so it reads the same in every theme. */
 .bragi-feature-unseen::after {
 	content: '';
 	position: absolute;
-	top: 2px;
-	right: 2px;
+	top: 3px;
+	right: 3px;
 	width: 6px;
 	height: 6px;
 	border-radius: 50%;
-	background: var(--color-purple);
+	background: #6a59e4;
+	box-shadow: 0 0 0 2.5px #6a59e447;
 	pointer-events: none;
 }
 .bragi-feature-icon {
