@@ -4,6 +4,8 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 ## Unreleased
 
+- Create finished videos from prompted Seed Audio soundtracks, translate dialogue with optional timed subtitles, and separate a video soundtrack from a toolbar shortcut or a custom prompt. New video actions include a one-time guide.
+
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
 ## 1.49.0 — 2026-12-01

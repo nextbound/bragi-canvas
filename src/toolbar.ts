@@ -1,3 +1,5 @@
+import { VIDEO_AUDIO_ACTIONS, type VideoAudioAction } from './ui/seed-audio-actions'
+import { renderFeatureIcon } from './ui/feature-intro'
 import type { CanvasMenu } from './types/canvas-internal'
 import { errorMessage } from './task-errors'
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return -- Obsidian Canvas internals and provider payloads are runtime-shaped data that this plugin narrows at use sites. */
@@ -238,13 +240,14 @@ function insertMenuButton(menuEl: HTMLElement, button: HTMLElement, anchor?: Ele
 
 function createMenuButton(
 	className: string,
-	iconName: string,
+	icon: string | ((container: HTMLElement) => void),
 	tooltip: string,
 	onClick: (event: MouseEvent) => void,
 ): HTMLElement {
 	const btn = createDiv()
 	btn.className = `clickable-icon ${className} bragi-menu-injected`
-	setIcon(btn, iconName)
+	if (typeof icon === 'string') setIcon(btn, icon)
+	else icon(btn)
 	setTooltip(btn, tooltip, { placement: 'top' })
 	btn.addEventListener('click', (event) => {
 		event.stopPropagation()
@@ -631,6 +634,11 @@ export function patchCanvasMenu(
 	canDenoiseImage?: () => boolean,
 	onFinalizeDraft?: (node: CanvasNode) => void,
 	canFinalizeDraft?: (node: CanvasNode) => boolean,
+	videoAudio?: {
+		available: () => boolean
+		unseen: (action: VideoAudioAction) => boolean
+		run: (action: VideoAudioAction, node: CanvasNode) => void
+	},
 ): void {
 	if (menuUninstaller) return
 
@@ -859,6 +867,27 @@ export function patchCanvasMenu(
 			}
 
 			if (isVideoNode) {
+				if (videoAudio?.available()) {
+					for (const action of ['dubbing', 'separate'] as const) {
+						const intro = VIDEO_AUDIO_ACTIONS[action]
+						const button = createMenuButton(`bragi-video-${action}`, el => renderFeatureIcon(el, intro.icon), intro.label, () => {
+							videoAudio.run(action, selectedNode)
+							button.toggleClass('bragi-feature-unseen', videoAudio.unseen(action))
+						})
+						button.setAttribute('aria-label', intro.label)
+						button.setAttribute('role', 'button')
+						button.tabIndex = 0
+						button.onkeydown = event => {
+							if (event.key === 'Enter' || event.key === ' ') {
+								event.preventDefault()
+								event.stopPropagation()
+								if (!event.repeat) button.click()
+							}
+						}
+						button.toggleClass('bragi-feature-unseen', videoAudio.unseen(action))
+						menuEl.appendChild(button)
+					}
+				}
 				if (onFinalizeDraft && canFinalizeDraft?.(selectedNode)) {
 					menuEl.appendChild(createMenuButton('bragi-finalize-draft', 'bragi-video-hd', 'Generate 1080p', () => {
 						onFinalizeDraft(selectedNode)
@@ -1267,7 +1296,7 @@ export function unpatchCanvasMenu(): void {
 
 export function removeToolbarButtons(): void {
 	activeDocument.querySelectorAll('.bragi-inline-tool-bottom-bar, .bragi-video-edit-bar, .bragi-video-edit-offscreen').forEach(el => el.remove())
-	activeDocument.querySelectorAll('.bragi-gen-image, .bragi-gen-video, .bragi-gen-text, .bragi-gen-audio, .bragi-voice-changer, .bragi-stt, .bragi-isolate, .bragi-denoise, .bragi-download, .bragi-asset-btn, .bragi-duplicate, .bragi-pin, .bragi-pano, .bragi-split, .bragi-grid, .bragi-compose, .bragi-annotate, .bragi-annotation-tool, .bragi-annotation-control, .bragi-annotation-color-button, .bragi-annotation-toolstrip, .bragi-annotation-separator, .bragi-annotation-undo, .bragi-annotation-redo, .bragi-annotation-exit, .bragi-annotation-save, .bragi-finalize-draft, .bragi-video-edit-open, .bragi-video-edit-exit, .bragi-more').forEach(el => {
+	activeDocument.querySelectorAll('.bragi-gen-image, .bragi-gen-video, .bragi-gen-text, .bragi-gen-audio, .bragi-voice-changer, .bragi-stt, .bragi-isolate, .bragi-denoise, .bragi-download, .bragi-asset-btn, .bragi-duplicate, .bragi-pin, .bragi-pano, .bragi-split, .bragi-grid, .bragi-compose, .bragi-annotate, .bragi-annotation-tool, .bragi-annotation-control, .bragi-annotation-color-button, .bragi-annotation-toolstrip, .bragi-annotation-separator, .bragi-annotation-undo, .bragi-annotation-redo, .bragi-annotation-exit, .bragi-annotation-save, .bragi-finalize-draft, .bragi-video-edit-open, .bragi-video-edit-exit, .bragi-video-dubbing, .bragi-video-separate, .bragi-more').forEach(el => {
 		if (el.previousElementSibling?.classList.contains('canvas-menu-separator')) {
 			el.previousElementSibling.remove()
 		}

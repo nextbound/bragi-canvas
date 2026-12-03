@@ -47,6 +47,9 @@ import { isSupportedLanguage, LanguageGateModal } from './ui/language-gate'
 import { installAlwaysNewTab } from './always-new-tab'
 import type { Canvas, CanvasNode } from './types/canvas-internal'
 import type { AudioMode, VoiceSourceMode, RefModality, ModelConfig } from './models/types'
+import { DubbingModal, THREE_STEM_PROMPT, VIDEO_AUDIO_ACTIONS, type VideoAudioAction } from './ui/seed-audio-actions'
+import { hasSeenIntro, openWithFeatureIntro } from './ui/feature-intro'
+import { extractVideoSoundtrack, validateDubbingSubtitles } from './seed-audio-media'
 import { validateSeedAudioReferences } from './providers/seed-audio'
 import { getActiveProvider, getModelById } from './models'
 import { canFinalizeSeedanceDraft, getSeedanceDraft, isSeedanceDraftProvider, type SeedanceDraftMetadata } from './seedance-draft'
@@ -440,6 +443,11 @@ export default class BragiCanvas extends Plugin {
 			undefined,
 			(node) => { void this.startSeedanceFinal(node) },
 			(node) => this.canFinalizeDraftNode(node),
+			{
+				available: () => this.seedAudioAvailable(),
+				unseen: action => !hasSeenIntro(this.app, VIDEO_AUDIO_ACTIONS[action]),
+				run: (action, node) => openWithFeatureIntro(this.app, VIDEO_AUDIO_ACTIONS[action], () => this.openVideoAudioAction(action, node)),
+			},
 		)
 
 		patchPlaceholderContextMenu(canvas)
@@ -673,7 +681,9 @@ export default class BragiCanvas extends Plugin {
 			if (id) placeholderIds.push(id)
 		}
 
-		return { placeholderIds, expectedOutputType: result.model.type }
+		const seedVideo = result.model.id === 'seed-audio-1.5' && result.mode !== 'stem-separation'
+			&& getUpstreamInputs(getCanvasFromNode(node), node).videos.length > 0
+		return { placeholderIds, expectedOutputType: seedVideo ? 'video' : result.model.type }
 	}
 
 	/**
@@ -681,7 +691,7 @@ export default class BragiCanvas extends Plugin {
 	 * work in the background. Returns the placeholder id so callers (MCP generate tool)
 	 * can track the task without waiting for the actual generation to finish.
 	 */
-	async startSingleGeneration(node: CanvasNode, result: PanelResult): Promise<string | null> {
+	async startSingleGeneration(node: CanvasNode, result: PanelResult, videoAction?: { path: string; subtitles?: File }): Promise<string | null> {
 		const { prompt, model } = result
 
 		const canvas = getCanvasFromNode(node)
@@ -690,9 +700,9 @@ export default class BragiCanvas extends Plugin {
 		if (!canvasPath) throw new Error('Save the source canvas before generating.')
 
 		// Read upstream inputs (reference images, additional prompts)
-		const upstream = getUpstreamInputs(canvas, node)
+		const upstream = videoAction ? { videos: [videoAction.path], audios: [], images: [], pdfs: [], prompts: [] } : getUpstreamInputs(canvas, node)
 		// Use ordered prompts (respects user's drag-reorder on the text ref strip)
-		const upstreamPrompts = await getOrderedPrompts(canvas, node, this.app)
+		const upstreamPrompts = videoAction ? [] : await getOrderedPrompts(canvas, node, this.app)
 
 		// Merge prompts: upstream prompts + panel prompt
 		const voiceMode = selectedVoiceMode(result.params, model)
@@ -728,7 +738,8 @@ export default class BragiCanvas extends Plugin {
 
 		if (this.getCanvasPath(canvas) !== canvasPath) throw new Error('Source canvas closed before generation started.')
 		const ratioParams = model.id === 'fast-h3-omni' ? { ...result.params, aspectRatio: result.params.canvas } : result.params
-		const targetSize = computeOutputSize(model.type, readAspectRatio(ratioParams))
+		const outputType = model.id === 'seed-audio-1.5' && upstream.videos.length && result.mode !== 'stem-separation' ? 'video' : model.type
+		const targetSize = computeOutputSize(outputType, readAspectRatio(ratioParams))
 		const placeholder = createPlaceholderNode(canvas, model.name, node, targetSize)
 		// Register as in-flight so the ghost sweeper doesn't flag it on reloads.
 		this.syncGenerating.add(placeholder.id)
@@ -739,7 +750,7 @@ export default class BragiCanvas extends Plugin {
 		new Notice(`Generating ${model.name}${inputInfo}…`)
 
 		// Fire the provider call in the background — placeholder id is returned immediately.
-		void this.runSingleGeneration(node, result, canvas, placeholder, finalPrompt, upstream, upstreamPrompts, canvasPath, outputDir, capturedKlingImages, magiRefs)
+		void this.runSingleGeneration(node, result, canvas, placeholder, finalPrompt, upstream, upstreamPrompts, canvasPath, outputDir, capturedKlingImages, magiRefs, videoAction)
 			.catch((err: unknown) => {
 				console.error('Bragi Canvas generation error:', err)
 				if (this.getCanvasPath(canvas) === canvasPath) markNodeFailed(placeholder, errorMessage(err))
@@ -806,6 +817,7 @@ export default class BragiCanvas extends Plugin {
 		outputDir: string,
 		capturedKlingImages?: string[],
 		magiRefs?: Magi2References,
+		videoAction?: { path: string; subtitles?: File },
 	): Promise<void> {
 		const { model, activeProvider, apiModelId, mode, params } = result
 		try {
@@ -818,10 +830,10 @@ export default class BragiCanvas extends Plugin {
 				if (this.getCanvasPath(canvas) === canvasPath) setGeneratingStatus(placeholder, { label })
 			}
 			showStage('Preparing inputs')
-			const uniqueImages = capturedKlingImages || getOrderedImages(canvas, node)
+			const uniqueImages = videoAction ? [] : capturedKlingImages || getOrderedImages(canvas, node)
 			const uniqueVideos = [...new Set(upstream.videos)]
 			const isReactorModel = activeProvider === 'svnewapi' && model.id === 'fast-h3-omni'
-			const uniqueAudios = [...new Set(getOrderedAudios(canvas, node))]
+			const uniqueAudios = videoAction ? [] : [...new Set(getOrderedAudios(canvas, node))]
 			const uniquePdfs = [...new Set(upstream.pdfs)]
 			if (model.id === 'kling-4.0' && activeProvider === 'apimart') {
 				const videos = await Promise.all(uniqueVideos.map(path => readKling4MediaDuration(this.app, path, 'video')))
@@ -839,6 +851,7 @@ export default class BragiCanvas extends Plugin {
 			let refAudios: string[] = []
 			let refVideos: string[] = []
 			let refPdfs: string[] = []
+			let subtitleUrl: string | undefined
 
 			if (model.type === 'text') {
 				validateTextInputs(model.id, activeProvider, {
@@ -858,11 +871,29 @@ export default class BragiCanvas extends Plugin {
 				for (const path of magiRefs.videos) refVideos.push(await this.prepareReferenceMedia(activeProvider, model, 'video', path))
 				for (const path of magiRefs.audios) refAudios.push(await this.prepareReferenceMedia(activeProvider, model, 'audio', path))
 			} else if (model.id === 'seed-audio-1.5') {
-				validateSeedAudioReferences(mode, { images: uniqueImages, videos: uniqueVideos, audios: uniqueAudios, pdfs: uniquePdfs })
+				const splitVideo = mode === 'stem-separation' && uniqueVideos.length === 1 && !uniqueAudios.length
+				if (mode === 'stem-separation' && uniqueVideos.length && !splitVideo) throw new Error('Connect one video or one audio file for stem separation.')
 				if (mode === 'video-dubbing' && finalPrompt.trim()) throw new Error('Leave the dubbing prompt empty.')
+				validateSeedAudioReferences(mode, { images: uniqueImages, videos: splitVideo ? [] : uniqueVideos, audios: splitVideo ? uniqueVideos : uniqueAudios, pdfs: uniquePdfs })
+				if (videoAction?.subtitles) {
+					const subtitle = videoAction.subtitles
+					if (!/\.srt$/i.test(subtitle.name)) throw new Error('Choose an SRT subtitle file.')
+					const bytes = await subtitle.arrayBuffer()
+					validateDubbingSubtitles(bytes, await readKling4MediaDuration(this.app, videoAction.path, 'video'))
+					subtitleUrl = await uploadRef(undefined, bytes, 'translation.srt', 'application/x-subrip')
+				}
+				if (splitVideo) {
+					showStage('Extracting soundtrack')
+					const bytes = await this.app.vault.adapter.readBinary(uniqueVideos[0])
+					refAudios.push(await uploadRef(undefined, await extractVideoSoundtrack(bytes), 'soundtrack.wav', 'audio/wav'))
+				} else {
+					for (const path of uniqueVideos) {
+						if (!/\.(mp4|mov)$/i.test(path)) throw new Error('Choose an MP4 or MOV video for Seed Audio dubbing.')
+						refVideos.push(await this.prepareReferenceMedia(activeProvider, model, 'video', path))
+					}
+					for (const path of uniqueAudios) refAudios.push(await this.prepareReferenceMedia(activeProvider, model, 'audio', path))
+				}
 				for (const path of uniqueImages) refImages.push(await this.prepareReferenceMedia(activeProvider, model, 'image', path))
-				for (const path of uniqueVideos) refVideos.push(await this.prepareReferenceMedia(activeProvider, model, 'video', path))
-				for (const path of uniqueAudios) refAudios.push(await this.prepareReferenceMedia(activeProvider, model, 'audio', path))
 			} else {
 			// Seedance can consume provider-specific asset:// IDs.
 			const isSeedanceModel = model.id.startsWith('seedance')
@@ -1145,6 +1176,8 @@ export default class BragiCanvas extends Plugin {
 					return
 				}
 				const audioParams: Record<string, unknown> = { ...params }
+				if (subtitleUrl) audioParams.subtitleUrl = subtitleUrl
+				if (videoAction && mode === 'stem-separation') audioParams.threeStems = true
 				const voiceMode = selectedVoiceMode(audioParams, model)
 				const audioModelId = modelIdForVoiceMode(model, apiModelId, voiceMode)
 				if (mode === 'tts' && voiceMode === 'design' && provider.generateVoicePreviews) {
@@ -1231,6 +1264,29 @@ export default class BragiCanvas extends Plugin {
 			if (this.getCanvasPath(canvas) === canvasPath) markNodeFailed(placeholder, errorMessage(err) || 'Unknown error')
 			new Notice(`Generation failed: ${errorMessage(err)}`)
 		}
+	}
+
+	private seedAudioAvailable(): boolean {
+		const model = getModelById('seed-audio-1.5')
+		return !!model && this.settings.modelPrefs[model.id]?.enabled === true
+			&& getConnectedConfiguredProviderIds(this.settings, model).includes('byteplus')
+	}
+
+	private openVideoAudioAction(action: VideoAudioAction, node: CanvasNode): void {
+		const model = getModelById('seed-audio-1.5')
+		const path = node.getData().file
+		if (!model || !path || !this.seedAudioAvailable()) return
+		const run = (language?: string, subtitles?: File) => {
+			const result: PanelResult = {
+				model, activeProvider: 'byteplus', apiModelId: resolveApiModelId(this.settings, 'byteplus', model),
+				mode: action === 'dubbing' ? 'video-dubbing' : 'stem-separation',
+				prompt: action === 'dubbing' ? '' : THREE_STEM_PROMPT,
+				params: language ? { target_language: language } : {}, batchCount: 1,
+			}
+			void this.startSingleGeneration(node, result, { path, subtitles }).catch((error: unknown) => new Notice(errorMessage(error)))
+		}
+		if (action === 'dubbing') new DubbingModal(this.app, run).open()
+		else run()
 	}
 
 	private canFinalizeDraftNode(node: CanvasNode): boolean {
@@ -1719,6 +1775,8 @@ async function sha256Text(text: string): Promise<string> {
 }
 
 function selectedVoiceMode(params: Record<string, unknown>, model?: ModelConfig): VoiceSourceMode {
+	// Seed Audio consumes ordered voice samples directly in the generation request.
+	if (model?.id === 'seed-audio-1.5') return 'builtin'
 	if (params.voiceMode === 'reference') return 'reference'
 	if (params.voiceMode === 'design') return 'design'
 	if (params.voiceMode === undefined && model?.voiceConfig?.design && !model.voiceConfig.builtin && !model.voiceConfig.clone) return 'design'

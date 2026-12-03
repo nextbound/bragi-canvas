@@ -3,7 +3,8 @@ import { build } from 'esbuild'
 
 const bundle = await build({
 	stdin: {
-		contents: `export { SeedAudioProvider } from './src/providers/seed-audio.ts';
+		contents: `export { validateDubbingSubtitles } from './src/seed-audio-media.ts';
+			export { SeedAudioProvider } from './src/providers/seed-audio.ts';
 			export { SeedreamProvider } from './src/providers/seedream.ts';`,
 		resolveDir: process.cwd(), loader: 'ts',
 	},
@@ -18,7 +19,7 @@ const bundle = await build({
 		},
 	}],
 })
-const { SeedAudioProvider, SeedreamProvider } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`)
+const { SeedAudioProvider, SeedreamProvider, validateDubbingSubtitles } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`)
 const saved = new Map()
 const app = { vault: { adapter: {
 	exists: async () => true,
@@ -35,7 +36,7 @@ globalThis.bragiSeedRequest = async request => {
 		assert.equal(request.url, 'https://ark.ap-southeast.bytepluses.com/api/v3/contents/generations')
 		assert.equal(request.headers.Authorization, 'Bearer test-key')
 		requests.push(JSON.parse(request.body))
-		return { status: 200, headers: {}, json: { id: 'test-generation', content: { audios: [
+		return { status: 200, headers: {}, json: { id: 'test-generation', content: { video_url: 'https://example.com/final.mp4', audios: [
 			{ url: 'https://example.com/first.wav' }, { url: 'https://example.com/second.wav' },
 		] } } }
 	}
@@ -44,10 +45,11 @@ globalThis.bragiSeedRequest = async request => {
 }
 
 const audio = await provider.generateAudio('Say hello using @audio1.', { modelId, mode: 'tts', refAudios: [voice], refVideos: [video], sample_rate: '24000' })
-assert.equal(audio.filePaths.length, 2)
-assert.deepEqual(audio.filePaths.map(path => saved.get(path)), [Buffer.from(wav), Buffer.from(wav)])
+assert.equal(audio.filePaths.length, 3)
+assert.match(audio.filePaths[0], /\.mp4$/)
+assert.deepEqual(audio.filePaths.map(path => saved.get(path)), [Buffer.from(wav), Buffer.from(wav), Buffer.from(wav)])
 assert.deepEqual(requests[0], {
-	model: modelId, output_format: 'wav', audio_config: { sample_rate: 24000, speech_rate: 0, loudness_rate: 0, pitch_rate: 0 },
+	model: modelId, output_format: 'wav', include: ['video_url'], audio_config: { sample_rate: 24000, loudness_rate: 0, pitch_rate: 0 },
 	content: [
 		{ type: 'text', text: 'Say hello using @audio1.' },
 		{ type: 'audio_url', role: 'reference_audio', audio_url: { url: voice } },
@@ -63,6 +65,15 @@ assert.deepEqual(requests[2].content[1], { type: 'audio_url', role: 'separate_au
 await assert.rejects(() => provider.generateAudio('Using @audio2', { modelId, mode: 'tts', refAudios: [voice] }), /ordered upstream/)
 await assert.rejects(() => provider.generateAudio('Translate this', { modelId, mode: 'video-dubbing', refVideos: [video] }), /Leave the dubbing prompt empty/)
 assert.equal(requests.length, 3)
+await provider.generateAudio('', { modelId, mode: 'video-dubbing', refVideos: [video], target_language: 'es-ES', subtitleUrl: 'https://example.com/translation.srt' })
+assert.deepEqual(requests[3].dubbing_config.custom_subtitle, { format: 'srt', url: 'https://example.com/translation.srt' })
+assert.deepEqual(requests[3].include, ['video_url'])
+assert.equal(requests[2].include, undefined)
+const encode = text => new TextEncoder().encode(text).buffer
+validateDubbingSubtitles(encode('1\r\n00:00:00,000 --> 00:00:01,500\r\nHello!'), 2)
+for (const cue of ['1\n00:00:00,000 --> 00:00:16,000\nHello', '1\n00:00:01,000 --> 00:00:00,100\nHello', 'This is not SRT']) {
+	assert.throws(() => validateDubbingSubtitles(encode(cue), 20), /SRT cue/)
+}
 
 const respond = globalThis.bragiSeedRequest
 globalThis.bragiSeedRequest = async request => {

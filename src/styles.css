@@ -3301,3 +3301,604 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 .bragi-generate-bar button.bragi-bar-keyframe-bind.bragi-hidden {
 	display: none;
 }
+
+.bragi-feature-unseen { position: relative; }
+/* A solid purple dot with a translucent halo marks a feature whose guide has not
+   been seen yet. It uses the guide accent so it reads the same in every theme. */
+.bragi-feature-unseen::after {
+	content: '';
+	position: absolute;
+	top: 3px;
+	right: 3px;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: #6a59e4;
+	box-shadow: 0 0 0 2.5px #6a59e447;
+	pointer-events: none;
+}
+.bragi-feature-icon {
+	display: block;
+	width: var(--icon-size, 20px);
+	height: var(--icon-size, 20px);
+	background-color: currentColor;
+	mask: var(--bragi-feature-icon) center / contain no-repeat;
+}
+.bragi-dubbing-form .setting-item {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) min(7.5rem, 43%);
+	align-items: start;
+}
+.modal .modal-content.bragi-dubbing-form > .setting-item + .setting-item { border-top: 0; }
+.bragi-dubbing-form .setting-item-info { min-width: 0; }
+.bragi-dubbing-form .setting-item-description {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.bragi-dubbing-form .setting-item-control :is(select, button) {
+	width: 100%;
+	min-width: 0;
+	height: var(--input-height);
+	border-radius: var(--input-radius);
+	background-color: var(--interactive-normal);
+}
+.bragi-dubbing-form .setting-item-control :is(select, button):hover {
+	background-color: var(--interactive-hover);
+}
+.bragi-feature-intro-container .modal-bg {
+	background: rgb(0 0 0 / 52%);
+}
+.modal.bragi-feature-intro {
+	width: min(480px, calc(100% - 32px));
+	height: auto;
+	max-height: calc(100% - 32px);
+	padding: 0;
+	overflow: hidden;
+	border: 0;
+	border-radius: 16px;
+	background: var(--background-primary);
+}
+/* Core gives dimmed modals a shadow at (0,3,0); the guide stays flat like canvas nodes. */
+.modal-container.bragi-feature-intro-container .modal.bragi-feature-intro { box-shadow: none; }
+.bragi-feature-intro .modal-header { display: contents; }
+.bragi-feature-intro .modal-title:empty { display: none; }
+.bragi-feature-intro .modal-content { margin: 0; padding: 0; min-height: 0; overflow: auto; }
+.bragi-feature-intro .modal-close-button {
+	top: 10px;
+	inset-inline-end: 10px;
+	z-index: 2;
+	color: #233443;
+}
+.bragi-intro-body { padding: clamp(20px, 6vw, 28px); }
+.bragi-intro-body h2 {
+	margin: 0 0 8px;
+	font-size: 21px;
+	line-height: 1.25;
+	font-weight: 500;
+	letter-spacing: -.01em;
+	text-wrap: balance;
+}
+.bragi-intro-body p {
+	margin: 0;
+	color: var(--text-muted);
+	font-size: 14px;
+	font-weight: 400;
+	line-height: 1.5;
+	text-wrap: pretty;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+}
+.bragi-intro-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
+.bragi-intro-actions button {
+	height: 36px;
+	font-weight: 400;
+	padding-inline: 14px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: 999px;
+	background: var(--background-primary);
+	color: var(--text-normal);
+	box-shadow: none;
+}
+.bragi-intro-actions button.bragi-intro-primary {
+	background: var(--text-normal);
+	color: var(--background-primary);
+	border-color: transparent;
+}
+.bragi-intro-actions button:hover { filter: brightness(.94); }
+
+/* The guide header accepts feature-specific artwork. These timelines belong to
+   the Seed Audio demonstration and never dispatch real canvas actions. */
+.bragi-audio-demo {
+	position: relative;
+	isolation: isolate;
+	overflow: hidden;
+	/* A soft violet field with fine grain, flat like the canvas itself. */
+	--bragi-demo-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 0 0 0 0 .8'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+	--bragi-demo-deep: #8a70ee;
+	--bragi-demo-mid: #b9a3f7;
+	--bragi-demo-haze: #f5d2ee;
+	--bragi-demo-base: linear-gradient(160deg, #eee8ff, #d8cbfb 52%, #ebdff8);
+	--bragi-demo-duration: 9.6s;
+	background-color: #dcd0fb;
+	background-image: var(--bragi-demo-grain),
+		radial-gradient(58% 80% at 24% 62%, var(--bragi-demo-deep), transparent 72%),
+		radial-gradient(44% 62% at 56% 28%, var(--bragi-demo-mid), transparent 72%),
+		radial-gradient(48% 70% at 94% 6%, var(--bragi-demo-haze), transparent 72%),
+		radial-gradient(52% 70% at 86% 102%, #fff, transparent 72%),
+		var(--bragi-demo-base);
+	background-size: 160px 160px, auto, auto, auto, auto, auto;
+	background-blend-mode: soft-light, normal, normal, normal, normal, normal;
+}
+.bragi-audio-demo.bragi-demo-separate {
+	--bragi-demo-deep: #7f7aef;
+	--bragi-demo-mid: #ada9f8;
+	--bragi-demo-haze: #d9e2ff;
+	--bragi-demo-base: linear-gradient(160deg, #ebe9ff, #d3d1fb 52%, #e2e4fb);
+	--bragi-demo-duration: 6.8s;
+	background-color: #d3d1fb;
+}
+.bragi-audio-demo > svg { display: block; width: 100%; height: auto; }
+.bragi-audio-demo text {
+	font-family: var(--font-interface, system-ui), sans-serif;
+	font-size: 12px;
+	font-weight: 400;
+	letter-spacing: 0;
+	fill: #221c45;
+	dominant-baseline: central;
+}
+.bragi-audio-demo .bragi-demo-dialog-title { font-size: 13px; font-weight: 500; fill: #18132f; }
+.bragi-audio-demo .bragi-demo-field-label { font-size: 10px; fill: #6b6585; }
+.bragi-audio-demo :is(.bragi-demo-field-text, .bragi-demo-menu-text) { font-size: 11px; }
+.bragi-audio-demo :is(.bragi-demo-cancel, .bragi-demo-cta-text) { font-size: 11px; text-anchor: middle; }
+.bragi-audio-demo .bragi-demo-cancel { fill: #4f4870; }
+.bragi-audio-demo .bragi-demo-cta-text { fill: #fff; font-weight: 500; }
+@media (max-width: 480px) {
+	.bragi-audio-demo :is(.bragi-demo-node-label, .bragi-demo-tool-label) { font-size: 13px; }
+	.bragi-audio-demo .bragi-demo-dialog-title { font-size: 14px; }
+	.bragi-audio-demo .bragi-demo-field-label { font-size: 11px; }
+	.bragi-audio-demo :is(.bragi-demo-field-text, .bragi-demo-menu-text, .bragi-demo-cancel, .bragi-demo-cta-text) { font-size: 12px; }
+}
+
+/* Canvas parts are flat, like real canvas nodes: no shadows or outlines. */
+.bragi-demo-surface { fill: #fff; }
+.bragi-demo-menu .bragi-demo-surface { stroke: #e2ddf5; }
+.bragi-demo-video-icon { fill: #fff; }
+.bragi-demo-video-track, .bragi-demo-video-progress { fill: none; stroke-width: 2; stroke-linecap: round; }
+.bragi-demo-video-track { stroke: #ffffff66; }
+.bragi-demo-video-progress { stroke: #fff; transform-box: fill-box; transform-origin: left center; transform: scaleX(.3); }
+.bragi-demo-out .bragi-demo-video-progress { transform: scaleX(.45); }
+.bragi-demo-selection { fill: none; stroke: #fff; stroke-width: 2; opacity: 0; }
+.bragi-demo-edge {
+	fill: none;
+	stroke: #ffffffd9;
+	stroke-width: 1.6;
+	stroke-linecap: round;
+	stroke-dasharray: 1;
+	stroke-dashoffset: 0;
+}
+.bragi-demo-wave {
+	fill: none;
+	stroke-width: 1.6;
+	stroke-linecap: round;
+	transform-box: fill-box;
+	transform-origin: center;
+}
+.bragi-demo-node, .bragi-demo-node-label, .bragi-demo-tool, .bragi-demo-dialog, .bragi-demo-menu, .bragi-demo-cta {
+	transform-box: fill-box;
+}
+.bragi-demo-node { transform-origin: left center; }
+.bragi-demo-tool, .bragi-demo-dialog, .bragi-demo-cta { transform-origin: center; }
+.bragi-demo-menu { transform-origin: top; }
+.bragi-demo-tool-hover { fill: #efebff; }
+.bragi-demo-scrim { fill: #1c1340; fill-opacity: .2; }
+.bragi-demo-field { fill: #f6f4fd; stroke: #ddd7f1; }
+.bragi-demo-field-focus { fill: none; stroke: #6a59e4; stroke-width: 1.5; }
+.bragi-demo-chevron, .bragi-demo-check { fill: none; stroke: #4f4870; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.bragi-demo-check { stroke: #5b4bd8; }
+.bragi-demo-menu-hover { fill: #efebff; }
+.bragi-demo-cta-fill { fill: #5b4bd8; }
+.bragi-demo-cta-hover { fill: #0b0a1a26; }
+.bragi-demo-pointer-shape { fill: #1b1730; stroke: #fff; stroke-width: 2.6; stroke-linejoin: round; }
+.bragi-demo-ripple { fill: #6a59e41f; stroke: #6a59e4; stroke-width: 1.5; transform-box: fill-box; transform-origin: center; }
+
+/* The resting illustration is the final frame and also the reduced-motion frame. */
+.bragi-demo-toolbar, .bragi-demo-tool-hover, .bragi-demo-scrim, .bragi-demo-dialog,
+.bragi-demo-field-focus, .bragi-demo-menu, .bragi-demo-menu-hover, .bragi-demo-cta-hover,
+.bragi-demo-french, .bragi-demo-cursor, .bragi-demo-ripple { opacity: 0; }
+.bragi-audio-demo button.bragi-demo-pause {
+	position: absolute;
+	bottom: 8px;
+	right: 8px;
+	width: 26px;
+	height: 26px;
+	padding: 0;
+	display: grid;
+	place-items: center;
+	border: 0;
+	border-radius: 50%;
+	background: #ffffffb8;
+	color: #2b2453;
+	box-shadow: none;
+	opacity: .85;
+	transition: opacity .15s ease-out;
+}
+.bragi-audio-demo button.bragi-demo-pause:hover,
+.bragi-audio-demo button.bragi-demo-pause:focus-visible { opacity: 1; }
+.bragi-demo-pause::before {
+	content: '';
+	box-sizing: border-box;
+	width: 8px;
+	height: 9px;
+	border-inline: 2.5px solid currentColor;
+}
+.bragi-demo-paused .bragi-demo-pause::before {
+	width: 0;
+	height: 0;
+	border: 0;
+	border-block: 5px solid transparent;
+	border-inline-start: 8px solid currentColor;
+	margin-inline-start: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+	.bragi-audio-demo button.bragi-demo-pause { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+	.bragi-demo-sequence * {
+		animation-duration: var(--bragi-demo-duration);
+		animation-delay: var(--bragi-demo-delay, 0s);
+		animation-iteration-count: infinite;
+		animation-fill-mode: both;
+	}
+	.bragi-demo-paused .bragi-demo-sequence * { animation-play-state: paused; }
+	.bragi-demo-out-2 { --bragi-demo-delay: .14s; }
+	.bragi-demo-out-3 { --bragi-demo-delay: .28s; }
+
+	.bragi-demo-dubbing .bragi-demo-camera { animation-name: bragi-demo-dub-camera; }
+	.bragi-demo-dubbing .bragi-demo-toolbar { animation-name: bragi-demo-dub-toolbar; }
+	.bragi-demo-dubbing .bragi-demo-selection { animation-name: bragi-demo-dub-selection; }
+	.bragi-demo-dubbing .bragi-demo-tool-hover { animation-name: bragi-demo-dub-tool-hover; }
+	.bragi-demo-dubbing .bragi-demo-tool { animation-name: bragi-demo-dub-tool-press; }
+	.bragi-demo-dubbing .bragi-demo-scrim { animation-name: bragi-demo-dub-scrim; }
+	.bragi-demo-dubbing .bragi-demo-dialog { animation-name: bragi-demo-dub-dialog; }
+	.bragi-demo-dubbing .bragi-demo-field-focus { animation-name: bragi-demo-dub-field-focus; }
+	.bragi-demo-dubbing .bragi-demo-menu { animation-name: bragi-demo-dub-menu; }
+	.bragi-demo-dubbing .bragi-demo-menu-hover { animation-name: bragi-demo-dub-menu-hover; }
+	.bragi-demo-dubbing .bragi-demo-english { animation-name: bragi-demo-dub-english; }
+	.bragi-demo-dubbing .bragi-demo-french { animation-name: bragi-demo-dub-french; }
+	.bragi-demo-dubbing .bragi-demo-cta-hover { animation-name: bragi-demo-dub-cta-hover; }
+	.bragi-demo-dubbing .bragi-demo-cta { animation-name: bragi-demo-dub-cta-press; }
+	.bragi-demo-dubbing .bragi-demo-cursor { animation-name: bragi-demo-dub-cursor; }
+	.bragi-demo-dubbing .bragi-demo-cursor-x { animation-name: bragi-demo-dub-cursor-x; }
+	.bragi-demo-dubbing .bragi-demo-cursor-y { animation-name: bragi-demo-dub-cursor-y; }
+	.bragi-demo-dubbing .bragi-demo-pointer { animation-name: bragi-demo-dub-press; }
+	.bragi-demo-dubbing .bragi-demo-ripple { animation-name: bragi-demo-dub-ripple; }
+	.bragi-demo-dubbing .bragi-demo-out-1 .bragi-demo-edge { animation-name: bragi-demo-dub-edge-1; }
+	.bragi-demo-dubbing .bragi-demo-out-1 .bragi-demo-node { animation-name: bragi-demo-dub-node-1; }
+	.bragi-demo-dubbing .bragi-demo-out-1 .bragi-demo-node-label { animation-name: bragi-demo-dub-label-1; }
+	.bragi-demo-dubbing .bragi-demo-out-1 .bragi-demo-video-progress { animation-name: bragi-demo-dub-progress; }
+	.bragi-demo-dubbing .bragi-demo-out-2 { --bragi-demo-delay: 0s; }
+	.bragi-demo-dubbing .bragi-demo-out-2 .bragi-demo-edge { animation-name: bragi-demo-dub-edge-2; }
+	.bragi-demo-dubbing .bragi-demo-out-2 .bragi-demo-node { animation-name: bragi-demo-dub-node-2; }
+	.bragi-demo-dubbing .bragi-demo-out-2 .bragi-demo-wave { animation-name: bragi-demo-dub-wave-2; }
+	.bragi-demo-dubbing .bragi-demo-out-2 .bragi-demo-node-label { animation-name: bragi-demo-dub-label-2; }
+
+	.bragi-demo-separate .bragi-demo-camera { animation-name: bragi-demo-split-camera; }
+	.bragi-demo-separate .bragi-demo-toolbar { animation-name: bragi-demo-split-toolbar; }
+	.bragi-demo-separate .bragi-demo-selection { animation-name: bragi-demo-split-selection; }
+	.bragi-demo-separate .bragi-demo-tool-hover { animation-name: bragi-demo-split-tool-hover; }
+	.bragi-demo-separate .bragi-demo-tool { animation-name: bragi-demo-split-tool-press; }
+	.bragi-demo-separate .bragi-demo-cursor { animation-name: bragi-demo-split-cursor; }
+	.bragi-demo-separate .bragi-demo-cursor-x { animation-name: bragi-demo-split-cursor-x; }
+	.bragi-demo-separate .bragi-demo-cursor-y { animation-name: bragi-demo-split-cursor-y; }
+	.bragi-demo-separate .bragi-demo-pointer { animation-name: bragi-demo-split-press; }
+	.bragi-demo-separate .bragi-demo-ripple { animation-name: bragi-demo-split-ripple; }
+	.bragi-demo-separate .bragi-demo-edge { animation-name: bragi-demo-split-edge; }
+	.bragi-demo-separate .bragi-demo-node { animation-name: bragi-demo-split-node; }
+	.bragi-demo-separate .bragi-demo-wave { animation-name: bragi-demo-split-wave; }
+	.bragi-demo-separate .bragi-demo-node-label { animation-name: bragi-demo-split-label; }
+}
+
+/* Dubbing, 9.6s: toolbar appears (0.15s), click Dubbing (1.4s), open the language
+   menu (2.5s), choose French (3.35s), submit (4.4s), pan to the results (4.95s). */
+@keyframes bragi-demo-dub-camera {
+	0% { transform: translate(110px, 19px); }
+	51.56% { transform: translate(110px, 19px); animation-timing-function: cubic-bezier(.65, 0, .35, 1); }
+	60.94% { transform: none; }
+	92.19% { transform: none; animation-timing-function: cubic-bezier(.65, 0, .35, 1); }
+	100% { transform: translate(110px, 19px); }
+}
+@keyframes bragi-demo-dub-toolbar {
+	0%, 1.56% { opacity: 0; transform: translateY(6px); animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+	5.73% { opacity: 1; transform: none; }
+	49.17% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(.4, 0, .7, .2); }
+	51.56% { opacity: 0; transform: none; }
+	52.08%, 100% { opacity: 0; transform: translateY(6px); }
+}
+@keyframes bragi-demo-dub-selection {
+	0%, 1.56% { opacity: 0; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	4.69% { opacity: 1; }
+	49.17% { opacity: 1; animation-timing-function: cubic-bezier(.4, 0, .7, .2); }
+	51.56%, 100% { opacity: 0; }
+}
+@keyframes bragi-demo-dub-tool-hover {
+	0%, 10.42% { opacity: 0; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	11.98% { opacity: 1; }
+	17.92% { opacity: 1; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	20.31%, 100% { opacity: 0; }
+}
+@keyframes bragi-demo-dub-tool-press {
+	0% { transform: none; }
+	13.54% { transform: none; animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+	14.58% { transform: scale(.95); animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+	16.87% { transform: none; animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+	100% { transform: none; }
+}
+@keyframes bragi-demo-dub-scrim {
+	0%, 15.63% { opacity: 0; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	19.27% { opacity: 1; }
+	47.92% { opacity: 1; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	51.04%, 100% { opacity: 0; }
+}
+@keyframes bragi-demo-dub-dialog {
+	0%, 16.15% { opacity: 0; transform: translateY(8px) scale(.94); animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+	20.31% { opacity: 1; transform: none; }
+	47.92% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(.4, 0, .7, .2); }
+	50.21% { opacity: 0; transform: scale(.97); }
+	51.04%, 100% { opacity: 0; transform: translateY(8px) scale(.94); }
+}
+@keyframes bragi-demo-dub-field-focus {
+	0%, 22.92% { opacity: 0; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	24.48% { opacity: 1; }
+	35.94% { opacity: 1; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	38.54%, 100% { opacity: 0; }
+}
+@keyframes bragi-demo-dub-menu {
+	0%, 26.56% { opacity: 0; transform: translateY(-4px) scaleY(.94); animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+	28.96% { opacity: 1; transform: none; }
+	35.63% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(.4, 0, .7, .2); }
+	37.08% { opacity: 0; transform: none; }
+	37.5%, 100% { opacity: 0; transform: translateY(-4px) scaleY(.94); }
+}
+@keyframes bragi-demo-dub-menu-hover {
+	0%, 31.25% { opacity: 0; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	32.5%, 35.63% { opacity: 1; }
+	37.08%, 100% { opacity: 0; }
+}
+@keyframes bragi-demo-dub-english {
+	0%, 35.63% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(.4, 0, .7, .2); }
+	36.88%, 51.56% { opacity: 0; transform: translateY(-4px); }
+	52.08%, 100% { opacity: 1; transform: none; }
+}
+@keyframes bragi-demo-dub-french {
+	0%, 36.04% { opacity: 0; transform: translateY(4px); animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+	38.33%, 51.56% { opacity: 1; transform: none; }
+	52.08%, 100% { opacity: 0; transform: translateY(4px); }
+}
+@keyframes bragi-demo-dub-cta-hover {
+	0%, 41.67% { opacity: 0; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	43.23% { opacity: 1; }
+	47.92% { opacity: 1; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	50%, 100% { opacity: 0; }
+}
+@keyframes bragi-demo-dub-cta-press {
+	0% { transform: none; }
+	44.79% { transform: none; animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+	45.83% { transform: scale(.95); animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+	48.13% { transform: none; animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+	100% { transform: none; }
+}
+@keyframes bragi-demo-dub-cursor {
+	0%, 1.04% { opacity: 0; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	3.65% { opacity: 1; }
+	48.44% { opacity: 1; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	51.88%, 100% { opacity: 0; }
+}
+@keyframes bragi-demo-dub-cursor-x {
+	0% { transform: translateX(300px); }
+	3.65% { transform: translateX(300px); animation-timing-function: cubic-bezier(.45, 0, .25, 1); }
+	11.98% { transform: translateX(215px); }
+	17.71% { transform: translateX(215px); animation-timing-function: cubic-bezier(.45, 0, .25, 1); }
+	23.96% { transform: translateX(238px); }
+	28.65% { transform: translateX(238px); animation-timing-function: cubic-bezier(.45, 0, .25, 1); }
+	32.81% { transform: translateX(168px); }
+	37.5% { transform: translateX(168px); animation-timing-function: cubic-bezier(.45, 0, .25, 1); }
+	43.23% { transform: translateX(238px); }
+	48.13% { transform: translateX(238px); animation-timing-function: cubic-bezier(.45, 0, .25, 1); }
+	52.08% { transform: translateX(248px); }
+	52.6%, 100% { transform: translateX(300px); }
+}
+@keyframes bragi-demo-dub-cursor-y {
+	0% { transform: translateY(170px); }
+	3.65% { transform: translateY(170px); animation-timing-function: cubic-bezier(.6, 0, .3, 1); }
+	11.98% { transform: translateY(72px); }
+	17.71% { transform: translateY(72px); animation-timing-function: cubic-bezier(.6, 0, .3, 1); }
+	23.96% { transform: translateY(104px); }
+	28.65% { transform: translateY(104px); animation-timing-function: cubic-bezier(.6, 0, .3, 1); }
+	32.81% { transform: translateY(153px); }
+	37.5% { transform: translateY(153px); animation-timing-function: cubic-bezier(.6, 0, .3, 1); }
+	43.23% { transform: translateY(143px); }
+	48.13% { transform: translateY(143px); animation-timing-function: cubic-bezier(.6, 0, .3, 1); }
+	52.08% { transform: translateY(156px); }
+	52.6%, 100% { transform: translateY(170px); }
+}
+@keyframes bragi-demo-dub-press {
+	0% { transform: none; }
+	13.54% { transform: none; animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+	14.58% { transform: scale(.82); animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+	16.87%, 25% { transform: none; animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+	26.04% { transform: scale(.82); animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+	28.33%, 33.85% { transform: none; animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+	34.9% { transform: scale(.82); animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+	37.19%, 44.79% { transform: none; animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+	45.83% { transform: scale(.82); animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+	48.13% { transform: none; animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+	100% { transform: none; }
+}
+@keyframes bragi-demo-dub-ripple {
+	0%, 14.48% { opacity: 0; transform: scale(.3); }
+	14.58% { opacity: 0.5; transform: scale(.3); animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+	20.31% { opacity: 0; transform: scale(1.7); }
+	25.94% { opacity: 0; transform: scale(.3); }
+	26.04% { opacity: 0.5; transform: scale(.3); animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+	31.77% { opacity: 0; transform: scale(1.7); }
+	34.79% { opacity: 0; transform: scale(.3); }
+	34.9% { opacity: 0.5; transform: scale(.3); animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+	40.63% { opacity: 0; transform: scale(1.7); }
+	45.73% { opacity: 0; transform: scale(.3); }
+	45.83% { opacity: 0.5; transform: scale(.3); animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+	51.56%, 100% { opacity: 0; transform: scale(1.7); }
+}
+@keyframes bragi-demo-dub-edge-1 {
+	0%, 56.67% { opacity: 0; stroke-dashoffset: 1; }
+	56.77% { opacity: 1; stroke-dashoffset: 1; animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+	61.98% { opacity: 1; stroke-dashoffset: 0; }
+	89.58% { opacity: 1; stroke-dashoffset: 0; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	92.71% { opacity: 0; stroke-dashoffset: 0; }
+	93.23%, 100% { opacity: 0; stroke-dashoffset: 1; }
+}
+@keyframes bragi-demo-dub-edge-2 {
+	0%, 57.92% { opacity: 0; stroke-dashoffset: 1; }
+	58.02% { opacity: 1; stroke-dashoffset: 1; animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+	63.23% { opacity: 1; stroke-dashoffset: 0; }
+	89.58% { opacity: 1; stroke-dashoffset: 0; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	92.71% { opacity: 0; stroke-dashoffset: 0; }
+	93.23%, 100% { opacity: 0; stroke-dashoffset: 1; }
+}
+@keyframes bragi-demo-dub-node-1 {
+	0%, 58.33% { opacity: 0; transform: translateX(-10px) scale(.96); animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+	63.54% { opacity: 1; transform: none; }
+	89.58% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	92.71% { opacity: 0; transform: none; }
+	93.23%, 100% { opacity: 0; transform: translateX(-10px) scale(.96); }
+}
+@keyframes bragi-demo-dub-label-1 {
+	0%, 60.21% { opacity: 0; transform: translateX(-4px); animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+	64.38% { opacity: 1; transform: none; }
+	89.58% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	92.71% { opacity: 0; transform: none; }
+	93.23%, 100% { opacity: 0; transform: translateX(-4px); }
+}
+@keyframes bragi-demo-dub-progress {
+	0%, 63.02% { transform: scaleX(.06); animation-timing-function: linear; }
+	92.71% { transform: scaleX(.7); }
+	93.23%, 100% { transform: scaleX(.06); }
+}
+@keyframes bragi-demo-dub-node-2 {
+	0%, 59.79% { opacity: 0; transform: translateX(-10px) scale(.96); animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+	65% { opacity: 1; transform: none; }
+	89.58% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	92.71% { opacity: 0; transform: none; }
+	93.23%, 100% { opacity: 0; transform: translateX(-10px) scale(.96); }
+}
+@keyframes bragi-demo-dub-wave-2 {
+	0%, 61.04% { transform: scaleY(.2); animation-timing-function: cubic-bezier(.34, 1.45, .64, 1); }
+	66.88%, 92.71% { transform: none; }
+	93.23%, 100% { transform: scaleY(.2); }
+}
+@keyframes bragi-demo-dub-label-2 {
+	0%, 61.67% { opacity: 0; transform: translateX(-4px); animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+	65.83% { opacity: 1; transform: none; }
+	89.58% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	92.71% { opacity: 0; transform: none; }
+	93.23%, 100% { opacity: 0; transform: translateX(-4px); }
+}
+
+/* Separate tracks, 6.8s: toolbar appears (0.15s), click Separate tracks (1.4s), pan
+   (1.7s), then three tracks arrive 0.14s apart through --bragi-demo-delay. */
+@keyframes bragi-demo-split-camera {
+	0% { transform: translate(110px, 19px); }
+	25% { transform: translate(110px, 19px); animation-timing-function: cubic-bezier(.65, 0, .35, 1); }
+	38.24% { transform: none; }
+	86.03% { transform: none; animation-timing-function: cubic-bezier(.65, 0, .35, 1); }
+	97.06%, 100% { transform: translate(110px, 19px); }
+}
+@keyframes bragi-demo-split-toolbar {
+	0%, 2.21% { opacity: 0; transform: translateY(6px); animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+	8.09% { opacity: 1; transform: none; }
+	23.82% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(.4, 0, .7, .2); }
+	27.21% { opacity: 0; transform: none; }
+	27.94%, 100% { opacity: 0; transform: translateY(6px); }
+}
+@keyframes bragi-demo-split-selection {
+	0%, 2.21% { opacity: 0; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	6.62% { opacity: 1; }
+	23.82% { opacity: 1; animation-timing-function: cubic-bezier(.4, 0, .7, .2); }
+	27.21%, 100% { opacity: 0; }
+}
+@keyframes bragi-demo-split-tool-hover {
+	0%, 14.71% { opacity: 0; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	16.91% { opacity: 1; }
+	23.82% { opacity: 1; animation-timing-function: cubic-bezier(.4, 0, .7, .2); }
+	26.47%, 100% { opacity: 0; }
+}
+@keyframes bragi-demo-split-tool-press {
+	0% { transform: none; }
+	19.12% { transform: none; animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+	20.59% { transform: scale(.95); animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+	23.82% { transform: none; animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+	100% { transform: none; }
+}
+@keyframes bragi-demo-split-cursor {
+	0%, 1.47% { opacity: 0; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	5.15% { opacity: 1; }
+	23.53% { opacity: 1; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	28.24%, 100% { opacity: 0; }
+}
+@keyframes bragi-demo-split-cursor-x {
+	0% { transform: translateX(300px); }
+	5.15% { transform: translateX(300px); animation-timing-function: cubic-bezier(.45, 0, .25, 1); }
+	16.91% { transform: translateX(232px); }
+	23.82% { transform: translateX(232px); animation-timing-function: cubic-bezier(.45, 0, .25, 1); }
+	28.68% { transform: translateX(244px); }
+	29.41%, 100% { transform: translateX(300px); }
+}
+@keyframes bragi-demo-split-cursor-y {
+	0% { transform: translateY(170px); }
+	5.15% { transform: translateY(170px); animation-timing-function: cubic-bezier(.6, 0, .3, 1); }
+	16.91% { transform: translateY(72px); }
+	23.82% { transform: translateY(72px); animation-timing-function: cubic-bezier(.6, 0, .3, 1); }
+	28.68% { transform: translateY(98px); }
+	29.41%, 100% { transform: translateY(170px); }
+}
+@keyframes bragi-demo-split-press {
+	0% { transform: none; }
+	19.12% { transform: none; animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+	20.59% { transform: scale(.82); animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+	23.82% { transform: none; animation-timing-function: cubic-bezier(.3, 0, .2, 1); }
+	100% { transform: none; }
+}
+@keyframes bragi-demo-split-ripple {
+	0%, 20.44% { opacity: 0; transform: scale(.3); }
+	20.59% { opacity: 0.5; transform: scale(.3); animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+	28.68%, 100% { opacity: 0; transform: scale(1.7); }
+}
+@keyframes bragi-demo-split-edge {
+	0%, 32.35% { opacity: 0; stroke-dashoffset: 1; }
+	32.5% { opacity: 1; stroke-dashoffset: 1; animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+	39.71% { opacity: 1; stroke-dashoffset: 0; }
+	82.35% { opacity: 1; stroke-dashoffset: 0; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	86.47% { opacity: 0; stroke-dashoffset: 0; }
+	87.06%, 100% { opacity: 0; stroke-dashoffset: 1; }
+}
+@keyframes bragi-demo-split-node {
+	0%, 34.41% { opacity: 0; transform: translateX(-10px) scale(.96); animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+	41.76% { opacity: 1; transform: none; }
+	82.35% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	86.47% { opacity: 0; transform: none; }
+	87.06%, 100% { opacity: 0; transform: translateX(-10px) scale(.96); }
+}
+@keyframes bragi-demo-split-wave {
+	0%, 36.18% { transform: scaleY(.2); animation-timing-function: cubic-bezier(.34, 1.45, .64, 1); }
+	44.41%, 86.47% { transform: none; }
+	87.06%, 100% { transform: scaleY(.2); }
+}
+@keyframes bragi-demo-split-label {
+	0%, 37.06% { opacity: 0; transform: translateX(-4px); animation-timing-function: cubic-bezier(.16, 1, .3, 1); }
+	42.94% { opacity: 1; transform: none; }
+	82.35% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+	86.47% { opacity: 0; transform: none; }
+	87.06%, 100% { opacity: 0; transform: translateX(-4px); }
+}

@@ -77,6 +77,7 @@ const context = await esbuild.context({
 	minify: prod,
 	loader: {
 		".css": "text",
+		".svg": "dataurl",
 	},
 	plugins: [],
 });
