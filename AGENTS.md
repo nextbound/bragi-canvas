@@ -73,6 +73,10 @@ This repository is an Obsidian community plugin. Treat Obsidian Community review
 - Editing coordinates may use the node's displayed dimensions. When writing a media file, map annotations or edits back to the original asset dimensions so saved outputs preserve the source resolution.
 - New inline tools must run `npm run build`, `npm run lint:obsidian`, and `git diff --check`, and should be manually checked for enter/exit behavior, node-relative top/bottom toolbar placement (on wide vs tall nodes, with a sidebar open, and after window resize), topbar restoration, interaction lock, connection-point suppression, and cleanup after repeated open/close cycles.
 
+## Feature Intro Guides
+
+- First-use modals with an animated guide follow `docs/feature-intro-motion.md`: real UI words, final framing as the reduced-motion frame, flat violet grain backdrop, mosaic instead of real footage, and timelines written in seconds in `scripts/generate-seed-audio-motion.mjs` (never hand-edit the generated keyframes).
+
 ## Model / Provider Catalog Changes
 
 - Adding a model to the local catalogue or adding provider support for a model must not automatically enable that model for existing users.
