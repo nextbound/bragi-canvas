@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 
 const modelSource = readFileSync('src/models/flux.ts', 'utf8')
 const providerSource = readFileSync('src/providers/fal.ts', 'utf8')
-const mainSource = readFileSync('src/main.ts', 'utf8')
 const packageSource = readFileSync('package.json', 'utf8')
 
 assert.match(
@@ -66,16 +65,6 @@ assert.doesNotMatch(
 	providerSource,
 	/input\.seed\s*=/,
 	'fal FLUX Klein must omit seed so fal generates a fresh random value per output.',
-)
-assert.match(
-	providerSource,
-	/if \(enableColorMatch\) \{[\s\S]*colorMatchImage\(reference, outputBytes, mimeForOutputFormat\(ext\)\)/,
-	'fal denoise must preserve local upstream color matching.',
-)
-assert.match(
-	mainSource,
-	/Connect BFL, RunPod, or fal\.ai to FLUX\.2 Klein 9B/,
-	'The denoise setup notice must include fal.ai.',
 )
 assert.match(
 	packageSource,

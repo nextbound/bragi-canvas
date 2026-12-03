@@ -6,14 +6,7 @@ import type { App } from 'obsidian'
 import { requestUrl } from 'obsidian'
 import { uploadRef } from './upload'
 import { stringParam } from './params'
-import {
-	booleanParam,
-	colorMatchImage,
-	dimensionsFromParams,
-	mimeForOutputFormat,
-	positiveIntParam,
-	prepareReferenceImage,
-} from './bfl'
+import { dimensionsFromParams, positiveIntParam, prepareReferenceImage } from './bfl'
 
 const FAL_RUN = 'https://fal.run'
 const FAL_QUEUE = 'https://queue.fal.run'
@@ -61,7 +54,6 @@ export class FalImageProvider implements ImageProvider {
 
 		// Build input based on model
 		const input: Record<string, unknown> = { prompt }
-		let colorMatchReference: string | null = null
 
 		if (isFluxKlein) {
 			const targetLongEdge = positiveIntParam(params?.targetLongEdge, DEFAULT_FLUX_TARGET_LONG_EDGE)
@@ -76,7 +68,6 @@ export class FalImageProvider implements ImageProvider {
 				const preparedReference = await prepareReferenceImage(refImages[0], targetLongEdge)
 				input.image_urls = await Promise.all(refImages.slice(0, 4).map(uploadFalImageRef))
 				input.image_size = { width: preparedReference.width, height: preparedReference.height }
-				colorMatchReference = preparedReference.dataUri
 			} else {
 				modelId = FAL_FLUX_KLEIN_9B_BASE
 				input.image_size = dimensionsFromParams(params, targetLongEdge)
@@ -111,20 +102,9 @@ export class FalImageProvider implements ImageProvider {
 
 		// Download image to vault
 		const imgResponse = await requestUrl({ url: imageUrl })
-		let outputBytes = imgResponse.arrayBuffer
+		const outputBytes = imgResponse.arrayBuffer
 		const timestamp = Date.now()
-		let ext = isFluxKlein || imageUrl.includes('.png') ? 'png' : 'jpg'
-		const enableColorMatch = isFluxKlein && booleanParam(params?.enableColorMatch, false)
-		const explicitColorMatchRef = stringParam(params?.colorMatchRefImage, '')
-		if (enableColorMatch) {
-			const reference = explicitColorMatchRef
-				? (await prepareReferenceImage(explicitColorMatchRef, positiveIntParam(params?.targetLongEdge, DEFAULT_FLUX_TARGET_LONG_EDGE))).dataUri
-				: colorMatchReference
-			if (reference) {
-				outputBytes = await colorMatchImage(reference, outputBytes, mimeForOutputFormat(ext))
-				ext = 'png'
-			}
-		}
+		const ext = isFluxKlein || imageUrl.includes('.png') ? 'png' : 'jpg'
 		const fileName = `img_${timestamp}.${ext}`
 		const filePath = `${this.outputDir}/${fileName}`
 
