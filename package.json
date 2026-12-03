@@ -12,6 +12,7 @@
     "audit:theme": "node scripts/audit-theme-vars.mjs",
     "check:catalog": "node scripts/check-catalog.mjs",
     "audit:catalog": "node scripts/audit-catalog.mjs",
+    "generate:seed-audio-motion": "node scripts/generate-seed-audio-motion.mjs",
     "lint:obsidian": "eslint .",
     "test:update-check": "node scripts/verify-update-check.mjs",
     "test:gemini-video-text": "node scripts/verify-gemini-video-text.mjs",

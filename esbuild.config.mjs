@@ -78,7 +78,6 @@ const context = await esbuild.context({
 	loader: {
 		".css": "text",
 		".svg": "dataurl",
-		".webp": "dataurl",
 	},
 	plugins: [],
 });
