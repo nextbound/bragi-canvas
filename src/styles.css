@@ -2894,7 +2894,8 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	display: none;
 }
 
-.bragi-pano-modal .modal-close-button {
+/* Obsidian 1.15 renders the close control as .modal-header-button; older builds use .modal-close-button. */
+.bragi-pano-modal :is(.modal-close-button, .modal-header-button) {
 	z-index: 10;
 	color: var(--bragi-accent-text);
 	top: 14px;
@@ -2975,7 +2976,10 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	width: 100%;
 }
 
-.bragi-danger-button {
+/* Core's button.mod-destructive (0,1,1) tints the fill and sets the label through
+   --text-color, so the solid danger fill needs a selector that outranks it. */
+button.mod-destructive.bragi-danger-button {
+	--text-color: var(--bragi-danger-text);
 	background-color: var(--bragi-danger);
 	color: var(--bragi-danger-text);
 }
@@ -3364,7 +3368,8 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 .bragi-feature-intro .modal-header { display: contents; }
 .bragi-feature-intro .modal-title:empty { display: none; }
 .bragi-feature-intro .modal-content { margin: 0; padding: 0; min-height: 0; overflow: auto; }
-.bragi-feature-intro .modal-close-button {
+/* Obsidian 1.15 renders the close control as .modal-header-button; older builds use .modal-close-button. */
+.bragi-feature-intro :is(.modal-close-button, .modal-header-button) {
 	top: 10px;
 	inset-inline-end: 10px;
 	z-index: 2;

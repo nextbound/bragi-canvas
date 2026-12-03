@@ -5,6 +5,8 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 ## Unreleased
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
+- Fix destructive buttons (**Remove**, **Import settings**, **Delete**) so they show the intended solid red with white text. On Obsidian 1.15 they rendered as a pale red tint.
+- Fix the close button on the first-use video guides and the panorama viewer. Obsidian 1.15 renamed the button, so it had lost its intended position and color.
 
 ## 1.50.1 — 2026-12-03
 
