@@ -15,23 +15,14 @@ body:
     validations:
       required: true
   - type: input
-    id: provider
+    id: docs
     attributes:
-      label: Provider
-      description: The service where you want to use this model.
+      label: Public provider documentation
+      description: Link to the public provider page or API documentation for this exact model, not a homepage.
     validations:
       required: true
   - type: textarea
     id: use_case
     attributes:
       label: Canvas workflow
-      description: Describe the input, action, and output you need.
-    validations:
-      required: true
-  - type: input
-    id: docs
-    attributes:
-      label: Public provider documentation
-      description: Link to this exact model on the selected provider’s public catalog or API documentation, not its homepage.
-    validations:
-      required: true
+      description: Optional. Tell us what you want to do with the model in Canvas.
