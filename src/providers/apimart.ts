@@ -10,9 +10,13 @@ import { uploadRef } from './upload'
 import { buildApimartKlingOmniRequest, KLING_OMNI_MODEL_ID } from './kling-omni-payload'
 import { buildApimartKling4Request, KLING4_MODEL_ID } from './apimart-kling4-payload'
 import { buildApimartMinimaxH3Request, MINIMAX_H3_MODEL_ID } from './apimart-minimax-h3-payload'
+import { buildApimartMuseVideoRequest } from './apimart-muse-video-payload'
+import { MUSE_VIDEO_ID } from '../models/muse-video'
 import { buildApimartMidjourneyRequest, readApimartMidjourneyDetail, readApimartMidjourneyTaskImages } from './apimart-midjourney'
 import { sniffImageMime } from './image-upload-prep'
 import { recordValue } from '../runtime-values'
+import { KLING_LONG_IMAGE_ID } from '../models/kling-long-image'
+import { buildApimartKlingLongImageRequest } from './apimart-kling-long-image-payload'
 
 /**
  * APIMart provider.
@@ -38,6 +42,7 @@ const FIRST_POLL_DELAY_MS = 10000
 const MAX_WAIT_MS = 300000
 const VIDEO_DURATIONS = new Set([4, 6, 8, 10])
 const BRAGI_RELAY_BASE = BUILTIN_BRAGI_RELAY.endpoint.replace(/\/+$/, '')
+const BRAGI_RELAY_PUBLIC_ORIGIN = 'https://cdn.bragi.now'
 type RelayAssetKind = 'image' | 'video' | 'audio'
 
 async function sleep(ms: number): Promise<void> {
@@ -157,6 +162,11 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 
 	async generateImage(prompt: string, params?: Record<string, unknown>): Promise<GenerateImageResult> {
 		const modelId = resolveApimartImageModelId(stringParam(params?.modelId, DEFAULT_MODEL), params?.variant)
+		if (modelId === KLING_LONG_IMAGE_ID) {
+			const body = buildApimartKlingLongImageRequest(prompt, params)
+			body.image_urls = await Promise.all(body.image_urls.map(ref => this.ensureRelayUrl(ref, 'image')))
+			return this.submitImage(body)
+		}
 		const refImages = arrayParam(params?.refImages)
 		if (modelId === 'midjourney') return this.generateMidjourney(prompt, params ?? {}, refImages)
 		if (GPT_IMAGE_26_MODELS.has(modelId) && refImages.length > 16) {
@@ -180,8 +190,10 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 		if (refImages.length > 0) {
 			body.image_urls = await Promise.all(refImages.slice(0, 16).map(ref => this.ensureRelayUrl(ref, 'image')))
 		}
+		return this.submitImage(body)
+	}
 
-		// Submit
+	private async submitImage(body: Record<string, unknown>): Promise<GenerateImageResult> {
 		const submitResp = await requestUrl({
 			url: `${API_BASE}/images/generations`,
 			method: 'POST',
@@ -271,6 +283,7 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 		const modelId = stringParam(params?.modelId, DEFAULT_VIDEO_MODEL)
 
 		const genMode = stringParam(params?.genMode, '')
+		if (modelId === MUSE_VIDEO_ID) return this.generateMuseVideo(prompt, params)
 		if (modelId === VIDU_Q4_API_MODEL) return this.generateVidu(prompt, params)
 		if (modelId === KLING4_MODEL_ID) return this.generateKling4(prompt, params)
 		if (modelId === MINIMAX_H3_MODEL_ID) {
@@ -336,6 +349,25 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 		if (!taskId) {
 			throw new Error(`APIMart: no task_id in video submit response — ${JSON.stringify(submitData).substring(0, 200)}`)
 		}
+		return { done: false, taskId }
+	}
+
+	private async generateMuseVideo(prompt: string, params?: Record<string, unknown>): Promise<GenerateVideoResult> {
+		const body = buildApimartMuseVideoRequest(prompt, params)
+		// Relay uploads and public downloads use distinct, trusted origins.
+		if (body.image_urls?.some(url => !isBragiRelayUrl(url) && !url.startsWith(`${BRAGI_RELAY_PUBLIC_ORIGIN}/`))) {
+			throw new Error('Muse Video references must use Bragi Relay URLs.')
+		}
+		const resp = await requestUrl({
+			url: `${API_BASE}/videos/generations`, method: 'POST',
+			headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.apiKey}` },
+			body: JSON.stringify(body), throw: false,
+		})
+		if (resp.status === 401 || resp.status === 403) throw new Error('APIMart: invalid API key')
+		if (resp.status >= 400) throw new Error(`APIMart Muse Video: ${parseApimartError(resp)}`)
+		const data = recordValue(resp.json).data
+		const taskId = Array.isArray(data) ? recordValue(data[0]).task_id : undefined
+		if (typeof taskId !== 'string' || !taskId.trim()) throw new Error('APIMart Muse Video: no task_id in submit response.')
 		return { done: false, taskId }
 	}
 

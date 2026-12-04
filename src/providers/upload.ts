@@ -1,5 +1,5 @@
 import { uploadToBragiRelay, BUILTIN_BRAGI_RELAY } from './bragi-relay'
-import { prepareReferenceUpload } from './image-upload-prep'
+import { prepareReferenceUpload, type PreparedUpload } from './image-upload-prep'
 
 /**
  * Upload a reference asset via the built-in Bragi temporary storage worker and return its public URL.
@@ -15,5 +15,9 @@ export async function uploadRef(
 	contentType: string,
 ): Promise<string> {
 	const prepared = await prepareReferenceUpload(fileData, fileName, contentType, 'Bragi temporary storage upload')
+	return uploadPreparedRef(prepared)
+}
+
+export function uploadPreparedRef(prepared: PreparedUpload): Promise<string> {
 	return uploadToBragiRelay(BUILTIN_BRAGI_RELAY, prepared.bytes, prepared.fileName, prepared.contentType)
 }

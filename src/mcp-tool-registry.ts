@@ -10,6 +10,7 @@ import type { PanelResult } from './panel'
 import { getModelById, getActiveProvider, getEnabledModels, getProviderModes } from './models/index'
 import { applyProviderOverride, applyVersionOptions, getModelVersionParam, paramSupportsVersion } from './models/params'
 import { legacyMidjourneyVersion, MIDJOURNEY_ID } from './models/midjourney'
+import { MUSE_VIDEO_ID } from './models/muse-video'
 import { getTextInputCapability, listSupportedInputLabels, listUnsupportedInputLabels } from './models/text-input-capabilities'
 import { getConnectedConfiguredProviderIds, resolveApiModelId } from './provider-model-prefs'
 import type { GenerationType, Mode, ModelParam } from './models/types'
@@ -592,7 +593,9 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 				if (mode && !providerModes.includes(mode as Mode)) {
 					throw new Error(`Mode "${mode}" is not supported by ${provider} for ${modelId}. Supported modes: ${providerModes.join(', ')}`)
 				}
-				const promptInputs = model.id === 'vidu-q4-preview' || model.id === 'magi-2' || model.id === 'seed-audio-1.5' ? getUpstreamInputs(canvas, node) : null
+				const isMuseVideo = model.id === MUSE_VIDEO_ID
+				const inferFromUpstream = isMuseVideo || model.id === 'vidu-q4-preview' || model.id === 'magi-2' || model.id === 'seed-audio-1.5'
+				const promptInputs = inferFromUpstream ? getUpstreamInputs(canvas, node) : null
 				const selectedMode = (mode as Mode) || (promptInputs
 					? inferMode(providerModes, getOrderedImages(canvas, node).length, promptInputs.videos.length, promptInputs.audios.length)
 					: providerModes[0]) || null
@@ -629,7 +632,7 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 						throw new Error(`Value "${value}" is not supported for ${p.label} in ${model.name} ${version}.`)
 					}
 					resolvedParams[p.id] = (p.type === 'range' || p.type === 'number')
-						? model.id === 'kling-4.0' ? value : normalizeNumericParamValue(p, value)
+						? model.id === 'kling-4.0' || isMuseVideo ? value : normalizeNumericParamValue(p, value)
 						: value
 				}
 

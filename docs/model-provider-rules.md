@@ -72,6 +72,15 @@ References: [Text](https://open.higgsfield.ai/models/sand/magi-2/text-to-video/a
 - Explicit user-authored Midjourney flags win. Detect long and short aliases as complete tokens so `--s` does not collide with `--seed` and `--c` does not collide with `--cref`.
 - Completed image tasks prefer the first non-empty URL in `output.image_urls`; use `output.image_url` only as a backward-compatible grid fallback.
 
+## Kling 4.0 long image (APIMart, unreleased)
+
+- `kling-v4-long-image` is the Bragi and APIMart ID. The pairing is opt-in and uses the existing `image-ref-to-image` mode for ecommerce product detail images.
+- Require a nonempty trimmed prompt and one to three product images. Preserve the canvas reference order in `image_urls` and use the existing temporary Bragi Relay. Validate the prompt, references, and controls before uploading from the canvas.
+- Send `model`, `skill: "ecommerce"`, `prompt`, `image_urls`, `length` (`short`, `medium`, or `long`, default `medium`), and `resolution` (`1K` or `2K`, default `1K`) to `POST /v1/images/generations`. These are the complete request fields.
+- Read `data[0].task_id` from submission and `data.result.images[0].url[0]` from the completed `/v1/tasks/{task_id}` response. Save one PNG per request. Resolution sets the width tier and length controls the variable height.
+
+Reference [APIMart Kling 4.0 long image](https://docs.apimart.ai/en/api-reference/images/kling-v4-long-image/generation).
+
 ## GPT Image 2.6 (APIMart)
 
 - One opt-in Bragi model, `gpt-image-2.6`. Its APIMart pairing is aggregated: `variant` selects `gpt-image-2.6-flare` (default) or `gpt-image-2.6-sunburst`.
@@ -122,6 +131,16 @@ References: [Text](https://open.higgsfield.ai/models/sand/magi-2/text-to-video/a
 - Reference video count must be 0 or 1. When `video_urls` is present, omit `duration`.
 - Supported duration values are 4, 6, 8, and 10 seconds.
 - Supported resolution values are `720p`, `1080p`, and `4k`.
+
+## APIMart Muse Video
+
+- Enable `muse-video-ext` explicitly and connect it to APIMart. The Bragi and APIMart model IDs are both `muse-video-ext`.
+- `text-to-video` takes a prompt with zero media inputs. `image-ref` takes a prompt and 1–9 ordered images. The single-node Canvas generator and MCP default to `image-ref` when images are connected, including one or two images. The payload uses `image_urls` for every image. Video, audio and PDF references fail before upload.
+- Check the sum of the original image bytes against 11 MiB before any upload. Prepare the entire set through the shared PNG/JPEG normalization helper and send only the ordered public URLs returned by Bragi Relay.
+- Send a trimmed, required `prompt`, a whole-number `duration` from 2 to 10 seconds (default 10), and `resolution: "720p"`. Output always includes audio. The request omits any audio setting. `aspect_ratio` supports `1:1`, `16:9`, `9:16`, `4:3`, `3:4`, `3:2`, and `2:3`. Auto omits the field.
+- Submit once to `POST /v1/videos/generations` and read `data[0].task_id`. Use the existing APIMart status check, video attachment and task recovery flow for the accepted task.
+
+[APIMart Muse Video generation](https://docs.apimart.ai/en/api-reference/videos/muse-video-ext/generation)
 
 ## APIMart MiniMax-H3
 

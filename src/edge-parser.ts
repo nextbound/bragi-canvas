@@ -8,6 +8,7 @@ export interface UpstreamInputs {
 	videos: string[]         // vault-relative file paths of upstream videos
 	audios: string[]         // vault-relative file paths of upstream audio files
 	pdfs: string[]           // vault-relative file paths of upstream PDF files
+	otherFiles?: string[]    // connected files outside the recognized input formats
 }
 
 /**
@@ -61,6 +62,8 @@ export function getUpstreamInputs(canvas: Canvas, node: CanvasNode): UpstreamInp
 				result.videos.push(filePath)
 			} else if (/\.(mp3|wav|m4a|mp4|aac|flac|ogg|opus)$/i.test(filePath)) {
 				result.audios.push(filePath)
+			} else {
+				(result.otherFiles ??= []).push(filePath)
 			}
 		}
 	}
