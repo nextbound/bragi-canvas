@@ -1,5 +1,5 @@
 import type { ModelConfig, GenerationType, Mode } from './types'
-import { gptImage, gptImageOfficial, gptImage25 } from './gpt-image'
+import { gptImage, gptImageOfficial, gptImage25, gptImage26 } from './gpt-image'
 import { flux2Klein9b } from './flux'
 import { nanoBananaPro, nanoBanana2 } from './nano-banana'
 import { seedream55, seedream5Pro, seedream5Flash, seedream5, seedream5Lite, seedream45 } from './seedream'
@@ -42,6 +42,7 @@ export const ALL_MODELS: ModelConfig[] = [
 	gptImage,
 	gptImageOfficial,
 	gptImage25,
+	gptImage26,
 	grokImagine,
 	midjourney,
 	lumaUni1,

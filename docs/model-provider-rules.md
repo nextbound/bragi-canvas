@@ -72,6 +72,12 @@ References: [Text](https://open.higgsfield.ai/models/sand/magi-2/text-to-video/a
 - Explicit user-authored Midjourney flags win. Detect long and short aliases as complete tokens so `--s` does not collide with `--seed` and `--c` does not collide with `--cref`.
 - Completed image tasks prefer the first non-empty URL in `output.image_urls`; use `output.image_url` only as a backward-compatible grid fallback.
 
+## GPT Image 2.6 (APIMart)
+
+- One opt-in Bragi model, `gpt-image-2.6`. Its APIMart pairing is aggregated: `variant` selects `gpt-image-2.6-flare` (default) or `gpt-image-2.6-sunburst`.
+- Both variants submit via `POST /v1/images/generations` and use the shared `GET /v1/tasks/{task_id}` result flow. Send ratio as `size`, resolution as `1k` / `2k` / `4k`, and forward explicit `quality` for both variants.
+- Up to 16 ordered reference images use the existing Relay flow. GIF, SVG, masks, markup, and complexity controls are not exposed by this integration.
+
 ## GPT Image 2.5 (APIMart and SVRouter)
 
 - Bragi model ID: `gpt-image-2.5`, aggregated on APIMart. The upstream ids are `gpt-image-2.5-flare` (faster; everyday generation) and `gpt-image-2.5-sunburst` (editing precision), and the `variant` param picks one — `resolveApimartImageModelId` appends it, defaulting to `flare` for anything unrecognized. The bare `gpt-image-2.5` id is NOT callable, which is exactly why the entry is aggregated and the id editor stays locked.
