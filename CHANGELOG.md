@@ -4,8 +4,11 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 ## Unreleased
 
-- Add opt-in Muse Image on APIMart. Generate one WebP from a prompt and up to nine ordered image references, with Auto or seven aspect ratios.
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
+
+## 1.54.0 — 2026-12-05
+
+- Add opt-in Muse Image on APIMart. Generate one WebP from a prompt and up to nine ordered image references, with Auto or seven aspect ratios.
 
 ## 1.53.0 — 2026-12-05
 
