@@ -25,6 +25,7 @@ export const seedream55: ModelConfig = {
 	type: 'image',
 	supportedProviders: {
 		byteplus: { apiModelId: 'dola-seedream-5-5-261028', editableApiModelId: true, refDelivery: { image: 'inline' } },
+		svnewapi: { apiModelId: 'sv-seedream-5.5' },
 	},
 	modes: ['text-to-image'],
 	params: [

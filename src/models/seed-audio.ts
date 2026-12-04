@@ -16,6 +16,7 @@ export const seedAudio15: ModelConfig = {
 	type: 'audio',
 	supportedProviders: {
 		byteplus: { apiModelId: 'dola-seed-audio-1-5-261128', editableApiModelId: true },
+		svnewapi: { apiModelId: 'sv-seed-audio-1.5' },
 	},
 	modes: ['tts', 'video-dubbing', 'stem-separation'],
 	params: [

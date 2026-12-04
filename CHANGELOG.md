@@ -4,6 +4,7 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 ## Unreleased
 
+- Add SVRouter as an opt-in provider for Seedream 5.5 (`sv-seedream-5.5`) and Seed Audio 1.5 (`sv-seed-audio-1.5`). Seedream 5.5 keeps UHD sizes, transparent backgrounds, and PNG or JPEG output. Seed Audio runs as a gateway task for audio creation, dubbing, and stem separation, and the video toolbar's Dubbing and Separate actions follow the model's active provider. Neither model is enabled automatically.
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
 ## 1.51.0 — 2026-12-04

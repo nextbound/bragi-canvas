@@ -1,14 +1,17 @@
 import { writeTaskResult, pollRequest, TaskPollingError, assertPendingStatus, withTimeout } from '../task-errors'
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access -- Obsidian Canvas internals and gateway payloads are runtime-shaped data that this plugin narrows at use sites. */
 import type { App } from 'obsidian'
+import type { AudioMode } from '../models/types'
 import { requestUrl } from 'obsidian'
 import type {
 	ImageProvider, VideoProvider, AudioProvider,
 	GenerateImageResult, GenerateVideoResult, GenerateAudioResult, VideoGenerationContext,
 } from './types'
 import { uploadRef } from './upload'
+import { stringArray } from '../runtime-values'
 import { resolveOpenAIImageSize } from './openai-image-size'
-import { resolveSeedreamImageSize } from './seedream'
+import { resolveSeedreamImageSize, seedream55Options } from './seedream'
+import { buildSeedAudioRequest, saveSeedAudioOutputs, seedAudioErrorMessage } from './seed-audio'
 import { decodeSeedanceDraft, type SeedanceDraftMetadata } from '../seedance-draft'
 
 // Fixed SVRouter gateway root (OpenAI-compatible; requests append `/v1/...`).
@@ -22,6 +25,7 @@ export const SVROUTER_BASE_URL = 'https://gateway.one-take-ai.com'
  *   - image  → POST /v1/images/tasks        (async APIMart tasks; fallback to /images/generations)
  *   - video  → POST /v1/videos             (async task; poll GET /v1/videos/{id})
  *   - audio  → POST /v1/audio/speech       (synchronous binary stream)
+ *   - Seed Audio → POST /v1/audio/tasks    (gateway-run task; poll GET /v1/audio/tasks/{id})
  * Auth is a single bearer token. Reference media is delivered as public relay URLs.
  * Contract source: the gateway's client API reference (new-api / One-API).
  */
@@ -42,6 +46,15 @@ const SV_VIDEO_SEEDANCE_25 = 'sv-seedance-2.5'
 // from the Seedream-specific map, not the smaller generic OpenAI table (kept as a fallback for
 // other OpenAI-compatible image models).
 const SV_IMAGE_SEEDREAM_RE = /seedream/i
+// Seedream 5.5 adds UHD sizes, `background` and `output_format`, which the gateway forwards.
+const SV_IMAGE_SEEDREAM_55 = 'sv-seedream-5.5'
+// BytePlus Seed Audio 1.5 only has a blocking upstream call (dubbing takes minutes), so the
+// gateway runs it as a task: submit the BytePlus body, poll until completed or failed.
+const SV_AUDIO_SEED_AUDIO = 'sv-seed-audio-1.5'
+const SEED_AUDIO_SUBMIT_TIMEOUT_MS = 90000
+const SEED_AUDIO_POLL_INTERVAL_MS = 5000
+// Gateway queue wait plus its 20-minute upstream timeout, with margin.
+const SEED_AUDIO_MAX_WAIT_MS = 40 * 60000
 
 const DONE_STATUSES = new Set(['SUCCESS', 'SUCCEEDED', 'COMPLETED'])
 const FAILED_STATUSES = new Set(['FAILURE', 'FAILED', 'ERROR', 'CANCELLED', 'CANCELED'])
@@ -332,7 +345,7 @@ export class SvNewApiImageProvider implements ImageProvider {
 		this.baseUrl = baseUrl.replace(/\/$/, '')
 	}
 
-	async generateImage(prompt: string, params?: Record<string, unknown>): Promise<GenerateImageResult> {
+	async generateImage(prompt: string, params?: Record<string, unknown>, catalogModelId?: string): Promise<GenerateImageResult> {
 		const modelId = resolveSvImageModelId(stringParam(params?.modelId), params?.variant)
 		if (!modelId) throw new Error('SV NewAPI image: modelId required')
 		const gpt25 = isGptImage25(modelId)
@@ -359,6 +372,8 @@ export class SvNewApiImageProvider implements ImageProvider {
 		} else if (gpt25) {
 			body.size = stringParam(params?.size ?? params?.aspectRatio, '1:1')
 			body.resolution = stringParam(params?.resolution ?? params?.imageSize, '2k').toLowerCase()
+		} else if (catalogModelId === 'seedream-5.5' || modelId === SV_IMAGE_SEEDREAM_55) {
+			Object.assign(body, seedream55Options(params, refImages.length))
 		} else if (SV_IMAGE_SEEDREAM_RE.test(modelId)) {
 			body.size = resolveSeedreamImageSize(
 				stringParam(params?.resolution ?? params?.imageSize, '2K'),
@@ -676,9 +691,10 @@ export class SvNewApiAudioProvider implements AudioProvider {
 		this.baseUrl = baseUrl.replace(/\/$/, '')
 	}
 
-	async generateAudio(prompt: string, options: { mode: 'tts' | 'music' | 'sound-effect', modelId?: string, [k: string]: unknown }): Promise<GenerateAudioResult> {
+	async generateAudio(prompt: string, options: { mode: AudioMode, modelId?: string, [k: string]: unknown }): Promise<GenerateAudioResult> {
 		const modelId = options.modelId
 		if (!modelId) throw new Error('SV NewAPI audio: modelId required')
+		if (modelId === SV_AUDIO_SEED_AUDIO) return this.generateSeedAudio(prompt, options)
 
 		const body: JsonRecord = { model: modelId, input: prompt }
 		const metadata: JsonRecord = {}
@@ -727,6 +743,60 @@ export class SvNewApiAudioProvider implements AudioProvider {
 		const filePath = `${this.outputDir}/svnewapi_audio_${Date.now()}.${ext === 'bin' ? 'mp3' : ext}`
 		await adapter.writeBinary(filePath, audioResp.arrayBuffer)
 		return { filePath }
+	}
+
+	/**
+	 * Seed Audio 1.5 through the gateway: the request body is the BytePlus body with the `sv-*`
+	 * model, and a completed task's `result` is the BytePlus response, so both ends reuse the
+	 * direct provider's builder and saver. Polling stays inside this call because a result can
+	 * be several files (tracks, dubbed video), which the task queue cannot apply.
+	 */
+	private async generateSeedAudio(prompt: string, options: { mode: AudioMode, modelId?: string, [k: string]: unknown }): Promise<GenerateAudioResult> {
+		const [refImages, refAudios, refVideos] = await Promise.all(['refImages', 'refAudios', 'refVideos'].map(key =>
+			Promise.all(stringArray(options[key]).map(ref => uploadRefMedia('SVRouter Seed Audio', ref)))))
+		const requestOptions = { ...options, refImages, refAudios, refVideos }
+		const { body, format } = buildSeedAudioRequest(prompt, requestOptions)
+		for (const url of [...refImages, ...refAudios, ...refVideos]) requirePublicMediaUrl(url)
+
+		const resp = await withTimeout(requestUrl({
+			url: `${this.baseUrl}/v1/audio/tasks`,
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.apiKey}` },
+			throw: false,
+			body: JSON.stringify(body),
+		}), SEED_AUDIO_SUBMIT_TIMEOUT_MS, new Error('Seed Audio 1.5: The gateway did not accept the task within 90 seconds.'))
+		if (resp.status >= 400) throw new Error(parseProviderError('SVRouter Seed Audio', resp))
+		const taskId = extractTaskId(resp.json)
+		if (!taskId) throw new Error('Seed Audio 1.5: The gateway did not return a task ID.')
+
+		const deadline = Date.now() + SEED_AUDIO_MAX_WAIT_MS
+		while (Date.now() < deadline) {
+			await sleep(SEED_AUDIO_POLL_INTERVAL_MS)
+			let poll
+			try {
+				poll = await pollRequest({
+					url: `${this.baseUrl}/v1/audio/tasks/${encodeURIComponent(taskId)}`,
+					headers: { 'Authorization': `Bearer ${this.apiKey}` },
+					throw: false,
+				}, 60000)
+			} catch (error) {
+				// Network blips and 5xx: keep checking the same task, never resubmit.
+				if (error instanceof TaskPollingError && error.kind === 'retryable') continue
+				throw error
+			}
+			if (poll.status >= 400) throw new Error(parseProviderError('SVRouter Seed Audio task', poll))
+			const task = asRecord(poll.json) ?? {}
+			const status = stringParam(task.status).toUpperCase()
+			if (DONE_STATUSES.has(status)) {
+				const result = asRecord(task.result)
+				if (!result) throw new Error(`Seed Audio 1.5: Task ${taskId} completed without a result.`)
+				return saveSeedAudioOutputs(this.app, this.outputDir, result, body, requestOptions, format)
+			}
+			if (FAILED_STATUSES.has(status)) {
+				throw new Error(seedAudioErrorMessage(asRecord(task.error) ?? {}, `Task ${taskId} failed.`, { secret: this.apiKey }))
+			}
+		}
+		throw new Error(`Seed Audio 1.5: Task ${taskId} did not finish within ${SEED_AUDIO_MAX_WAIT_MS / 60000} minutes.`)
 	}
 
 	private async resolveAudioResponse(resp: { status: number; headers?: Record<string, string>; json?: unknown; arrayBuffer: ArrayBuffer }): Promise<{ headers?: Record<string, string>; arrayBuffer: ArrayBuffer }> {

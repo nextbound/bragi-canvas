@@ -41,6 +41,7 @@
     "test:midjourney-versions": "node scripts/verify-midjourney-versions.mjs",
     "test:svnewapi-video-params": "node scripts/verify-svnewapi-video-params.mjs",
     "test:svnewapi-gpt25-reactor": "node scripts/verify-svnewapi-gpt25-reactor.mjs",
+    "test:svnewapi-seed-models": "node scripts/verify-svnewapi-seed-models.mjs",
     "test:tokenrouter-modelark-assets": "node scripts/verify-tokenrouter-modelark-assets.mjs",
     "test:text-multimodal": "node scripts/verify-text-multimodal.mjs",
     "test:pika-provider": "node scripts/verify-pika-provider.mjs",
