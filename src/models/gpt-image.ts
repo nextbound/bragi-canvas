@@ -153,3 +153,15 @@ export const gptImage25: ModelConfig = {
 		},
 	],
 }
+
+/** APIMart GPT Image 2.6 reuses the still-image interaction and variant controls. */
+export const gptImage26: ModelConfig = {
+	id: 'gpt-image-2.6',
+	name: 'GPT Image 2.6',
+	type: 'image',
+	supportedProviders: {
+		apimart: { apiModelId: 'gpt-image-2.6', aggregated: true },
+	},
+	modes: gptImage25.modes,
+	params: gptImage25.params,
+}

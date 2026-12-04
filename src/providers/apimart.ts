@@ -27,7 +27,9 @@ import { recordValue } from '../runtime-values'
  */
 const DEFAULT_MODEL = 'gpt-image-2'
 const GPT_IMAGE_25_UMBRELLA = 'gpt-image-2.5'
-const GPT_IMAGE_25_VARIANTS = new Set(['flare', 'sunburst'])
+const GPT_IMAGE_26_UMBRELLA = 'gpt-image-2.6'
+const GPT_IMAGE_VARIANTS = new Set(['flare', 'sunburst'])
+const GPT_IMAGE_26_MODELS = new Set(['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'])
 const DEFAULT_VIDEO_MODEL = 'Omni-Flash-Ext'
 
 const API_BASE = 'https://api.apimart.ai/v1'
@@ -117,21 +119,22 @@ function isGenericContentType(contentType: string): boolean {
 
 /**
  * Only some APIMart image channels honor `quality`: the official GPT Image 2
- * channel, and every GPT Image 2.5 build (which adds the `xhigh` / `max` tiers).
+ * channel and both builds of GPT Image 2.5 and 2.6.
  */
 function honorsQuality(modelId: string): boolean {
 	return modelId === 'gpt-image-2-official' || modelId.startsWith(GPT_IMAGE_25_UMBRELLA)
+		|| GPT_IMAGE_26_MODELS.has(modelId)
 }
 
 /**
- * GPT Image 2.5 ships as two upstream builds of one model. The catalog carries
+ * Each GPT Image 2.5 and 2.6 model ships as two upstream builds. The catalog carries
  * the umbrella id (which is not callable on its own) and the `variant` param
  * picks the build; anything unrecognized falls back to the faster one.
  */
 function resolveApimartImageModelId(modelId: string, variant: unknown): string {
-	if (modelId !== GPT_IMAGE_25_UMBRELLA) return modelId
+	if (modelId !== GPT_IMAGE_25_UMBRELLA && modelId !== GPT_IMAGE_26_UMBRELLA) return modelId
 	const picked = stringParam(variant, '').trim().toLowerCase()
-	return `${GPT_IMAGE_25_UMBRELLA}-${GPT_IMAGE_25_VARIANTS.has(picked) ? picked : 'flare'}`
+	return modelId + '-' + (GPT_IMAGE_VARIANTS.has(picked) ? picked : 'flare')
 }
 
 function fallbackMime(kind: RelayAssetKind, ext: string): string {
@@ -156,6 +159,9 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 		const modelId = resolveApimartImageModelId(stringParam(params?.modelId, DEFAULT_MODEL), params?.variant)
 		const refImages = arrayParam(params?.refImages)
 		if (modelId === 'midjourney') return this.generateMidjourney(prompt, params ?? {}, refImages)
+		if (GPT_IMAGE_26_MODELS.has(modelId) && refImages.length > 16) {
+			throw new Error('APIMart GPT Image 2.6 accepts up to 16 reference images.')
+		}
 
 		const size = stringParam(params?.aspectRatio, '1:1')
 		const tier = stringParam(params?.imageSize, '2K')
