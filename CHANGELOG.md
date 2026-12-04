@@ -4,9 +4,12 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 ## Unreleased
 
+- Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
+
+## 1.51.0 — 2026-12-04
+
 - Add opt-in GPT Image 2.6 on APIMart. Pick Flare or Sunburst for still image generation and reference editing.
 - Rename the video toolbar's **Edit video** button to **Trim video**, so it no longer shares a name with the Edit Video generation mode. The trimmer and frame capture work as before.
-- Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 - Remove the **Denoise** image action. Both its local NLM 35 method, which needed a separate local service, and its FLUX.2 Klein 9B refine with upstream color matching are gone, along with the **Denoise** settings section. Saved settings drop the old service URL on the next load. FLUX.2 Klein 9B image generation is unchanged.
 
 ## 1.50.1 — 2026-12-03
