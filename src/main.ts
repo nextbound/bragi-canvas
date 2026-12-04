@@ -1,6 +1,8 @@
 import { validateMagi2Inputs, validateMagi2Media, type Magi2References } from './providers/higgsfield'
 import { allowsEmptyPrompt } from './generation-prompt'
 import { buildApimartViduRequest } from './providers/apimart-vidu-payload'
+import { buildApimartMuseVideoRequest } from './providers/apimart-muse-video-payload'
+import { prepareMuseVideoImages } from './muse-video-references'
 import { resolveWan30ApiModelId } from './providers/wan30-variant'
 import type { AllCanvasNodeData, CanvasEdgeData } from 'obsidian/canvas'
 import { errorMessage, withTimeout } from './task-errors'
@@ -25,6 +27,8 @@ import { getUpstreamInputs } from './edge-parser'
 import { readKling4MediaDuration, validateKling4Durations } from './kling4-media'
 import { assertKeyframeBindings, kling4PromptOptional } from './kling-keyframes'
 import { buildApimartKling4Request } from './providers/apimart-kling4-payload'
+import { buildApimartKlingLongImageRequest } from './providers/apimart-kling-long-image-payload'
+import { KLING_LONG_IMAGE_ID } from './models/kling-long-image'
 import { refreshAllThumbnails, removeAllThumbnails, getOrderedImages, getAssetIds } from './ref-thumbnails'
 import { refreshAllTextRefs, removeAllTextRefs, getOrderedPrompts } from './text-refs'
 import { getOrderedAudios, refreshAllAudioRefs, removeAllAudioRefs } from './audio-refs'
@@ -574,15 +578,24 @@ export default class BragiCanvas extends Plugin {
 		} : undefined
 		if (magiRefs) validateMagi2Inputs(finalPrompt, result.mode ?? 'text-to-video', magiRefs)
 
+		let capturedImages: string[] | undefined
+		const isKlingLongImage = result.activeProvider === 'apimart' && model.id === KLING_LONG_IMAGE_ID
+		if (isKlingLongImage) {
+			capturedImages = getOrderedImages(canvas, node)
+			buildApimartKlingLongImageRequest(finalPrompt, {
+				...result.params, refImages: capturedImages, refVideos: upstream.videos,
+				refAudios: upstream.audios, refPdfs: upstream.pdfs,
+			})
+		}
+
 		if (!magiRefs && !finalPrompt.trim() && !kling4PromptOptional(model.id, result.mode) && !allowsEmptyPrompt(model.id, result.mode, upstream.images.length, upstream.videos.length + upstream.audios.length, upstream.pdfs.length)) {
 			new Notice('No prompt to generate from')
 			return null
 		}
 
-		let capturedKlingImages: string[] | undefined
 		if (model.id === 'kling-4.0' && result.activeProvider === 'apimart') {
 			const images = getOrderedImages(canvas, node)
-			capturedKlingImages = [...images]
+			capturedImages = [...images]
 			if (result.mode === 'keyframes') assertKeyframeBindings(finalPrompt, images, node.getData().bragiKeyframeImages)
 			buildApimartKling4Request(finalPrompt, { ...result.params, genMode: result.mode, refImages: images, refVideos: [...new Set(upstream.videos)], refAudios: [...new Set(getOrderedAudios(canvas, node))], refPdfs: upstream.pdfs })
 			if (result.mode === 'keyframes' && !node.getData().bragiKeyframeImages) {
@@ -594,7 +607,7 @@ export default class BragiCanvas extends Plugin {
 		if (this.getCanvasPath(canvas) !== canvasPath) throw new Error('Source canvas closed before generation started.')
 		const ratioParams = model.id === 'fast-h3-omni' ? { ...result.params, aspectRatio: result.params.canvas } : result.params
 		const outputType = model.id === 'seed-audio-1.5' && upstream.videos.length && result.mode !== 'stem-separation' ? 'video' : model.type
-		const targetSize = computeOutputSize(outputType, readAspectRatio(ratioParams))
+		const targetSize = computeOutputSize(outputType, isKlingLongImage ? undefined : readAspectRatio(ratioParams))
 		const placeholder = createPlaceholderNode(canvas, model.name, node, targetSize)
 		// Register as in-flight so the ghost sweeper doesn't flag it on reloads.
 		this.syncGenerating.add(placeholder.id)
@@ -605,7 +618,7 @@ export default class BragiCanvas extends Plugin {
 		new Notice(`Generating ${model.name}${inputInfo}…`)
 
 		// Fire the provider call in the background — placeholder id is returned immediately.
-		void this.runSingleGeneration(node, result, canvas, placeholder, finalPrompt, upstream, upstreamPrompts, canvasPath, outputDir, capturedKlingImages, magiRefs, videoAction)
+		void this.runSingleGeneration(node, result, canvas, placeholder, finalPrompt, upstream, upstreamPrompts, canvasPath, outputDir, capturedImages, magiRefs, videoAction)
 			.catch((err: unknown) => {
 				console.error('Bragi Canvas generation error:', err)
 				if (this.getCanvasPath(canvas) === canvasPath) markNodeFailed(placeholder, errorMessage(err))
@@ -670,7 +683,7 @@ export default class BragiCanvas extends Plugin {
 		upstreamPrompts: string[],
 		canvasPath: string,
 		outputDir: string,
-		capturedKlingImages?: string[],
+		capturedImages?: string[],
 		magiRefs?: Magi2References,
 		videoAction?: { path: string; subtitles?: File },
 	): Promise<void> {
@@ -685,7 +698,7 @@ export default class BragiCanvas extends Plugin {
 				if (this.getCanvasPath(canvas) === canvasPath) setGeneratingStatus(placeholder, { label })
 			}
 			showStage('Preparing inputs')
-			const uniqueImages = videoAction ? [] : capturedKlingImages || getOrderedImages(canvas, node)
+			const uniqueImages = videoAction ? [] : capturedImages || getOrderedImages(canvas, node)
 			const uniqueVideos = [...new Set(upstream.videos)]
 			const isReactorModel = activeProvider === 'svnewapi' && model.id === 'fast-h3-omni'
 			const uniqueAudios = videoAction ? [] : [...new Set(getOrderedAudios(canvas, node))]
@@ -725,6 +738,10 @@ export default class BragiCanvas extends Plugin {
 				for (const path of magiRefs.images) refImages.push(await this.prepareReferenceMedia(activeProvider, model, 'image', path))
 				for (const path of magiRefs.videos) refVideos.push(await this.prepareReferenceMedia(activeProvider, model, 'video', path))
 				for (const path of magiRefs.audios) refAudios.push(await this.prepareReferenceMedia(activeProvider, model, 'audio', path))
+			} else if (model.id === 'muse-video-ext' && activeProvider === 'apimart') {
+				if (upstream.otherFiles?.length) throw new Error('Muse Video accepts only image references. Remove any unsupported connected files.')
+				buildApimartMuseVideoRequest(finalPrompt, { ...params, genMode: mode, refImages: uniqueImages, refAudios: uniqueAudios, refVideos: uniqueVideos, refPdfs: uniquePdfs })
+				refImages = await prepareMuseVideoImages(this.app, uniqueImages)
 			} else if (model.id === 'seed-audio-1.5') {
 				const splitVideo = mode === 'stem-separation' && uniqueVideos.length === 1 && !uniqueAudios.length
 				if (mode === 'stem-separation' && uniqueVideos.length && !splitVideo) throw new Error('Connect one video or one audio file for stem separation.')

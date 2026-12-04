@@ -6,6 +6,7 @@ import { seedream55, seedream5Pro, seedream5Flash, seedream5, seedream5Lite, see
 import { seedAudio15 } from './seed-audio'
 import { seedance25, seedance2, seedance2Fast } from './seedance'
 import { kling4, kling3, klingOmni3, kling26 } from './kling'
+import { klingLongImage } from './kling-long-image'
 import { happyHorse11 } from './happyhorse'
 import { veo31, veo31Lite } from './veo'
 import { zImageSpicy, qwenImageEditSpicy, wan30, wan27 } from './wan'
@@ -18,6 +19,7 @@ import { minimaxH3 } from './minimax-h3'
 import { viduQ4 } from './vidu'
 import { fastH3Omni } from './fast-h3-omni'
 import { magi2 } from './magi-2'
+import { museVideo } from './muse-video'
 import {
 	elevenLabsTTS,
 	minimaxTTS,
@@ -43,6 +45,7 @@ export const ALL_MODELS: ModelConfig[] = [
 	gptImageOfficial,
 	gptImage25,
 	gptImage26,
+	klingLongImage,
 	grokImagine,
 	midjourney,
 	lumaUni1,
@@ -73,6 +76,7 @@ export const ALL_MODELS: ModelConfig[] = [
 	fastH3Omni,
 	magi2,
 	omniFlashExt,
+	museVideo,
 	// Text
 	claudeOpus47,
 	claudeSonnet46,
