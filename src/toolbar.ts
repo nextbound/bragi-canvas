@@ -886,7 +886,7 @@ export function patchCanvasMenu(
 					}))
 				}
 				if (onEditVideo) {
-					const editBtn = createMenuButton('bragi-video-edit-open', 'bragi-video-edit', 'Edit video', () => {
+					const editBtn = createMenuButton('bragi-video-edit-open', 'bragi-video-edit', 'Trim video', () => {
 						fadeOutNativeToolbar(menuEl, () => onEditVideo(selectedNode, canvas))
 					})
 					menuEl.appendChild(editBtn)
