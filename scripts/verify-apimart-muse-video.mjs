@@ -9,7 +9,7 @@ export { MUSE_VIDEO_ID } from './src/models/muse-video';
 export { getModelById, getProviderModes } from './src/models';
 export { getProvider } from './src/providers/registry';
 export { inferMode } from './src/generation-mode';
-export { prepareMuseVideoImages } from './src/muse-video-references';
+export { prepareMuseReferenceImages } from './src/muse-references';
 export { getUpstreamInputs } from './src/edge-parser';
 export { getOrderedImages } from './src/ref-thumbnails';
 export { getOrderedAudios } from './src/audio-refs';
@@ -20,7 +20,7 @@ export { errorMessage } from './src/task-errors';
 try {
 	const {
 		buildApimartMuseVideoRequest: buildRequest, MUSE_VIDEO_ID, getModelById, getProviderModes, getProvider, inferMode,
-		prepareMuseVideoImages, getUpstreamInputs, getOrderedImages, getOrderedAudios, createMcpToolRegistry, errorMessage,
+		prepareMuseReferenceImages, getUpstreamInputs, getOrderedImages, getOrderedAudios, createMcpToolRegistry, errorMessage,
 	} = runtime.module
 	assert.equal(MUSE_VIDEO_ID, 'muse-video-ext')
 	const model = getModelById(MUSE_VIDEO_ID)
@@ -108,7 +108,7 @@ try {
 	const dispatch = pluginClass.members.find(member => member.name?.getText(main) === 'runSingleGeneration').getText(main)
 	const { outputText } = ts.transpileModule(`class Subject { ${dispatch} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } })
 	const deps = {
-		buildApimartMuseVideoRequest: buildRequest, prepareMuseVideoImages, getProvider, getOrderedImages, getOrderedAudios, errorMessage,
+		buildApimartMuseVideoRequest: buildRequest, prepareMuseReferenceImages, getProvider, getOrderedImages, getOrderedAudios, errorMessage,
 		setGeneratingStatus: () => {}, markNodeFailed: (node, message) => { node.error = message }, Notice: class {}, console: { error() {} },
 	}
 	const Subject = new Function(...Object.keys(deps), `${outputText}\nreturn Subject`)(...Object.values(deps))

@@ -19,6 +19,7 @@ import { minimaxH3 } from './minimax-h3'
 import { viduQ4 } from './vidu'
 import { fastH3Omni } from './fast-h3-omni'
 import { magi2 } from './magi-2'
+import { museImage } from './muse-image'
 import { museVideo } from './muse-video'
 import {
 	elevenLabsTTS,
@@ -46,6 +47,7 @@ export const ALL_MODELS: ModelConfig[] = [
 	gptImage25,
 	gptImage26,
 	klingLongImage,
+	museImage,
 	grokImagine,
 	midjourney,
 	lumaUni1,

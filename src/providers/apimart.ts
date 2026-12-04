@@ -1,5 +1,5 @@
 import { buildApimartViduRequest, VIDU_Q4_API_MODEL } from './apimart-vidu-payload'
-import { writeTaskResult, pollRequest, TaskPollingError, assertPendingStatus } from '../task-errors'
+import { writeTaskResult, pollRequest, TaskPollingError, assertPendingStatus, errorMessage } from '../task-errors'
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return -- Obsidian Canvas internals and provider payloads are runtime-shaped data that this plugin narrows at use sites. */
 import type { ImageProvider, GenerateImageResult, GenerateVideoResult, VideoProvider } from './types'
 import type { App } from 'obsidian'
@@ -11,6 +11,8 @@ import { buildApimartKlingOmniRequest, KLING_OMNI_MODEL_ID } from './kling-omni-
 import { buildApimartKling4Request, KLING4_MODEL_ID } from './apimart-kling4-payload'
 import { buildApimartMinimaxH3Request, MINIMAX_H3_MODEL_ID } from './apimart-minimax-h3-payload'
 import { buildApimartMuseVideoRequest } from './apimart-muse-video-payload'
+import { buildApimartMuseImageRequest } from './apimart-muse-image-payload'
+import { MUSE_IMAGE_ID } from '../models/muse-image'
 import { MUSE_VIDEO_ID } from '../models/muse-video'
 import { buildApimartMidjourneyRequest, readApimartMidjourneyDetail, readApimartMidjourneyTaskImages } from './apimart-midjourney'
 import { sniffImageMime } from './image-upload-prep'
@@ -86,6 +88,16 @@ function videoExtension(url: string): string {
 
 function isBragiRelayUrl(url: string): boolean {
 	return url === BRAGI_RELAY_BASE || url.startsWith(`${BRAGI_RELAY_BASE}/`)
+}
+
+function isBragiRelayAssetUrl(ref: string): boolean {
+	try {
+		const url = new URL(ref)
+		if (url.pathname === '/' || /^\/upload(?:\/|$)/i.test(url.pathname)) return false
+		return ref.startsWith(`${BRAGI_RELAY_PUBLIC_ORIGIN}/`) || isBragiRelayUrl(ref)
+	} catch {
+		return false
+	}
 }
 
 function extensionFromMime(mimeType: string, kind: RelayAssetKind): string {
@@ -167,6 +179,13 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 			body.image_urls = await Promise.all(body.image_urls.map(ref => this.ensureRelayUrl(ref, 'image')))
 			return this.submitImage(body)
 		}
+		if (modelId === MUSE_IMAGE_ID) {
+			const body = buildApimartMuseImageRequest(prompt, params)
+			if (body.image_urls?.some(url => !isBragiRelayAssetUrl(url))) {
+				throw new Error('Muse Image references must use Bragi Relay asset URLs.')
+			}
+			return this.submitImage(body)
+		}
 		const refImages = arrayParam(params?.refImages)
 		if (modelId === 'midjourney') return this.generateMidjourney(prompt, params ?? {}, refImages)
 		if (GPT_IMAGE_26_MODELS.has(modelId) && refImages.length > 16) {
@@ -194,6 +213,7 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 	}
 
 	private async submitImage(body: Record<string, unknown>): Promise<GenerateImageResult> {
+		const isMuseImage = body.model === MUSE_IMAGE_ID
 		const submitResp = await requestUrl({
 			url: `${API_BASE}/images/generations`,
 			method: 'POST',
@@ -202,8 +222,16 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 				'Authorization': `Bearer ${this.apiKey}`,
 			},
 			body: JSON.stringify(body),
+			...(isMuseImage ? { throw: false } : {}),
 		})
 		const submitData = submitResp.json
+		if (isMuseImage) {
+			if (submitResp.status >= 400) throw new Error(`APIMart Muse Image: ${parseApimartError(submitResp)}`)
+			const { data } = recordValue(submitData)
+			const taskId = Array.isArray(data) ? recordValue(data[0]).task_id : undefined
+			if (typeof taskId !== 'string' || !taskId.trim()) throw new Error('APIMart Muse Image: no task_id in submit response.')
+			return this.finishMuseImageTask(taskId)
+		}
 		const first = submitData?.data?.[0]
 		if (!first) {
 			throw new Error(`APIMart: unexpected submit response — ${JSON.stringify(submitData).substring(0, 200)}`)
@@ -220,11 +248,27 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 			throw new Error(`APIMart: no task_id/url/b64_json in submit response`)
 		}
 
-		// Poll
-		const result = await this.pollImageTask(first.task_id)
+		return this.downloadAndWrite(await this.readImageTaskUrl(first.task_id))
+	}
+
+	private async readImageTaskUrl(taskId: string, retryTransientErrors = false): Promise<string> {
+		const result = await this.pollImageTask(taskId, MAX_WAIT_MS, retryTransientErrors)
 		const imageUrl = firstUrl(result?.images?.[0]?.url)
 		if (!imageUrl) throw new Error('APIMart: completed task has no image URL')
-		return this.downloadAndWrite(imageUrl)
+		return imageUrl
+	}
+
+	private async finishMuseImageTask(taskId: string): Promise<GenerateImageResult> {
+		try {
+			const url = await this.readImageTaskUrl(taskId, true)
+			const { arrayBuffer } = await pollRequest({ url })
+			const mime = sniffImageMime(arrayBuffer)
+			if (!mime) throw new Error('The result could not be recognized as an image.')
+			const fileName = `apimart_muse_${encodeURIComponent(taskId)}.${extensionFromMime(mime, 'image')}`
+			return await this.writeBytes(new Uint8Array(arrayBuffer), fileName)
+		} catch (error) {
+			throw new Error(`APIMart Muse Image task ${taskId}: ${errorMessage(error)}`)
+		}
 	}
 
 	private async generateMidjourney(prompt: string, params: Record<string, unknown>, refImages: string[]): Promise<GenerateImageResult> {
@@ -591,9 +635,7 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 		return this.writeBytes(bytes)
 	}
 
-	private async writeBytes(bytes: Uint8Array): Promise<GenerateImageResult> {
-		const timestamp = Date.now()
-		const fileName = `img_${timestamp}.png`
+	private async writeBytes(bytes: Uint8Array, fileName = `img_${Date.now()}.png`): Promise<GenerateImageResult> {
 		const filePath = `${this.outputDir}/${fileName}`
 		const adapter = this.app.vault.adapter
 		if (!await adapter.exists(this.outputDir)) {
