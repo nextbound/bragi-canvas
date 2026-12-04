@@ -23,9 +23,30 @@ export function resolveSeedreamImageSize(resolution: string, aspectRatio: string
 }
 
 // Seedream 5.5 allows up to 8,294,400 pixels, including 3840x2160 and its portrait equivalent.
-const SEEDREAM_UHD_SIZES: Record<string, string> = {
+export const SEEDREAM_UHD_SIZES: Record<string, string> = {
 	'1:1': '2880x2880', '4:3': '3328x2492', '3:4': '2492x3328', '16:9': '3840x2160', '9:16': '2160x3840',
 	'3:2': '3528x2350', '2:3': '2350x3528', '21:9': '4396x1884',
+}
+
+/**
+ * Validate the Seedream 5.5 options and return its size and output fields. Shared by the direct
+ * BytePlus provider and the SVRouter gateway, which forwards `size`, `output_format` and
+ * `background` unchanged.
+ */
+export function seedream55Options(params: Record<string, unknown> | undefined, refCount: number): { size: string; output_format: string; background: string } {
+	const aspectRatio = typeof params?.aspectRatio === 'string' ? params.aspectRatio : '1:1'
+	const resolution = typeof params?.resolution === 'string' ? params.resolution : '2K'
+	const outputFormat = params?.output_format ?? 'png'
+	const background = params?.background ?? 'auto'
+	if (!['1K', '1.5K', '2K', 'UHD'].includes(resolution) || !Object.prototype.hasOwnProperty.call(SEEDREAM_UHD_SIZES, aspectRatio)) {
+		throw new Error('Seedream 5.5: Select a supported resolution and aspect ratio.')
+	}
+	if (outputFormat !== 'png' && outputFormat !== 'jpeg') throw new Error('Seedream 5.5: Select PNG or JPEG.')
+	if (background !== 'auto' && background !== 'transparent' && background !== 'opaque') throw new Error('Seedream 5.5: Select a supported background.')
+	if (background === 'transparent' && outputFormat !== 'png') throw new Error('Seedream 5.5: Transparent backgrounds require PNG.')
+	if (refCount > 10) throw new Error('Seedream 5.5 supports up to 10 reference images.')
+	const size = resolution === 'UHD' ? SEEDREAM_UHD_SIZES[aspectRatio] : resolveSeedreamImageSize(resolution, aspectRatio)
+	return { size, output_format: outputFormat, background }
 }
 
 const DEFAULT_BASE_URL = 'https://ark.cn-beijing.volces.com/api/v3/images/generations'
@@ -50,36 +71,25 @@ export class SeedreamProvider implements ImageProvider {
 		const resolution = typeof params?.resolution === 'string' ? params.resolution : '2K'
 		const refImages: string[] = stringArray(params?.refImages)
 
-		// Look up pixel size
+		// Seedream 5.5 validates its own options and sizes (UHD included).
 		const isSeedream55 = catalogModelId === 'seedream-5.5'
-		const size = isSeedream55 && resolution === 'UHD'
-			? SEEDREAM_UHD_SIZES[aspectRatio]
-			: resolveSeedreamImageSize(resolution, aspectRatio)
+		const seedream55 = isSeedream55 ? seedream55Options(params, refImages.length) : null
 
 		// Build request body. `sequential_image_generation` is left out: it already defaults to
 		// `disabled`, and Seedream 5.0 Pro / Flash reject the field outright.
 		const body: Record<string, unknown> = {
 			model: modelId,
 			prompt,
-			size,
+			size: seedream55?.size ?? resolveSeedreamImageSize(resolution, aspectRatio),
 			response_format: 'b64_json',
 			watermark: false,
 		}
 
 		// Only Seedream 5.0 Pro offers the `fast` prompt-optimization mode; `standard` is the
 		// upstream default, so it is never sent.
-		if (isSeedream55) {
-			const outputFormat = params?.output_format ?? 'png'
-			const background = params?.background ?? 'auto'
-			if (!['1K', '1.5K', '2K', 'UHD'].includes(resolution) || !Object.prototype.hasOwnProperty.call(SEEDREAM_UHD_SIZES, aspectRatio)) {
-				throw new Error('Seedream 5.5: Select a supported resolution and aspect ratio.')
-			}
-			if (outputFormat !== 'png' && outputFormat !== 'jpeg') throw new Error('Seedream 5.5: Select PNG or JPEG.')
-			if (background !== 'auto' && background !== 'transparent' && background !== 'opaque') throw new Error('Seedream 5.5: Select a supported background.')
-			if (background === 'transparent' && outputFormat !== 'png') throw new Error('Seedream 5.5: Transparent backgrounds require PNG.')
-			if (refImages.length > 10) throw new Error('Seedream 5.5 supports up to 10 reference images.')
-			body.output_format = outputFormat
-			body.background = background
+		if (seedream55) {
+			body.output_format = seedream55.output_format
+			body.background = seedream55.background
 		} else if (params?.optimizeMode === 'fast') {
 			body.optimize_prompt_options = { mode: 'fast' }
 		}

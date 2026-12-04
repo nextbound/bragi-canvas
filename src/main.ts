@@ -1121,19 +1121,27 @@ export default class BragiCanvas extends Plugin {
 		}
 	}
 
-	private seedAudioAvailable(): boolean {
+	/** The provider the video audio actions use: the model's active provider, when it is a Seed Audio route. */
+	private seedAudioProvider(): string | null {
 		const model = getModelById('seed-audio-1.5')
-		return !!model && this.settings.modelPrefs[model.id]?.enabled === true
-			&& getConnectedConfiguredProviderIds(this.settings, model).includes('byteplus')
+		const pref = model ? this.settings.modelPrefs[model.id] : undefined
+		if (!model || pref?.enabled !== true) return null
+		const provider = getActiveProvider(model, pref.selectedProvider, getConnectedConfiguredProviderIds(this.settings, model))
+		return provider === 'byteplus' || provider === 'svnewapi' ? provider : null
+	}
+
+	private seedAudioAvailable(): boolean {
+		return this.seedAudioProvider() !== null
 	}
 
 	private openVideoAudioAction(action: VideoAudioAction, node: CanvasNode): void {
 		const model = getModelById('seed-audio-1.5')
 		const path = node.getData().file
-		if (!model || !path || !this.seedAudioAvailable()) return
+		const provider = this.seedAudioProvider()
+		if (!model || !path || !provider) return
 		const run = (language?: string, subtitles?: File) => {
 			const result: PanelResult = {
-				model, activeProvider: 'byteplus', apiModelId: resolveApiModelId(this.settings, 'byteplus', model),
+				model, activeProvider: provider, apiModelId: resolveApiModelId(this.settings, provider, model),
 				mode: action === 'dubbing' ? 'video-dubbing' : 'stem-separation',
 				prompt: action === 'dubbing' ? '' : THREE_STEM_PROMPT,
 				params: language ? { target_language: language } : {}, batchCount: 1,

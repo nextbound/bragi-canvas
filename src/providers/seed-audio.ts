@@ -21,7 +21,10 @@ export function validateSeedAudioReferences(mode: Mode | null, refs: AudioRefere
 	}
 }
 
-function buildSeedAudioRequest(prompt: string, options: Parameters<AudioProvider['generateAudio']>[1]) {
+type SeedAudioOptions = Parameters<AudioProvider['generateAudio']>[1]
+
+/** Build the BytePlus `contents/generations` body. SVRouter sends the same body with its `sv-*` model. */
+export function buildSeedAudioRequest(prompt: string, options: SeedAudioOptions) {
 	const { mode, modelId } = options
 	if (!modelId) throw new Error('Seed Audio 1.5: Missing model ID.')
 	const images = stringArray(options.refImages)
@@ -68,6 +71,22 @@ function buildSeedAudioRequest(prompt: string, options: Parameters<AudioProvider
 	return { body, format }
 }
 
+/**
+ * Format a Seed Audio error (`{ code, message }` from BytePlus or an SVRouter audio task) as
+ * `Seed Audio 1.5: code — message`, with the API key and media URLs removed.
+ */
+export function seedAudioErrorMessage(
+	error: Record<string, unknown>,
+	fallback: string,
+	{ secret, requestId }: { secret?: string; requestId?: string } = {},
+): string {
+	const detail = [error.code, error.message].filter(value => typeof value === 'string' && value).join(' — ')
+	const safeDetail = secret ? detail.split(secret).join('[redacted]') : detail
+	const message = safeDetail.replace(/(?:https?:\/\/|data:|tos:\/\/)\S+/g, '[media reference]')
+	const requestSuffix = requestId && !message.includes(requestId) ? ` (request ${requestId})` : ''
+	return `Seed Audio 1.5: ${message || fallback}${requestSuffix}`
+}
+
 export class SeedAudioProvider implements AudioProvider {
 	name = 'Seed Audio 1.5'
 
@@ -85,56 +104,68 @@ export class SeedAudioProvider implements AudioProvider {
 		const error = recordValue(data.error)
 		const requestId = response.headers['x-request-id'] || response.headers['x-tt-logid']
 		if (response.status >= 400 || data.error) {
-			const detail = [error.code, error.message].filter(value => typeof value === 'string').join(' — ')
-			const safeDetail = this.apiKey ? detail.split(this.apiKey).join('[redacted]') : detail
-			const message = safeDetail.replace(/(?:https?:\/\/|data:|tos:\/\/)\S+/g, '[media reference]')
-			const requestSuffix = requestId && !message.includes(requestId) ? ` (request ${requestId})` : ''
-			throw new Error(`Seed Audio 1.5: ${message || `HTTP ${response.status}`}${requestSuffix}`)
+			throw new Error(seedAudioErrorMessage(error, `HTTP ${response.status}`, { secret: this.apiKey, requestId }))
 		}
-		const { audios, video_url: videoUrl } = recordValue(data.content)
-		const generation = typeof data.id === 'string' ? ` (generation ${data.id})` : ''
-		const artifacts: { url: unknown; name: string; ext: string }[] = []
-		const needsVideo = Boolean(body.include)
-		if (needsVideo) {
-			const [source] = stringArray(options.refVideos)
-			const ext = /\.mov(?:[?#]|$)/i.test(source) ? 'mov' : 'mp4'
-			artifacts.push({ url: videoUrl, name: 'dubbed', ext })
-		}
-		const names = new Map([['speaker', 'voices'], ['bgm', 'music'], ['sfx', 'effects'], ['composite', 'combined']])
-		const trackTypes = new Set<string>()
-		for (const [index, entry] of (Array.isArray(audios) ? audios : []).entries()) {
-			const { url, type } = recordValue(entry)
-			const label = typeof type === 'string' ? names.get(type) : undefined
-			if (typeof type === 'string') trackTypes.add(type)
-			artifacts.push({ url, name: `${label || 'audio'}_${index + 1}`, ext: format })
-		}
-		if (!artifacts.length) throw new Error(`Seed Audio 1.5 returned no audio tracks${generation}.`)
-		const adapter = this.app.vault.adapter
-		if (!await adapter.exists(this.outputDir)) await adapter.mkdir(this.outputDir)
-		const batchId = crypto.randomUUID()
-		const filePaths: string[] = []
-		const missing: string[] = []
-		for (const { url, name, ext } of artifacts) {
-			if (typeof url === 'string' && url.startsWith('https://')) {
-				try {
-					const output = await requestUrl({ url })
-					if (!output.arrayBuffer.byteLength) throw new Error('Empty download.')
-					const filePath = `${this.outputDir}/${name}_${batchId}.${ext}`
-					await adapter.writeBinary(filePath, output.arrayBuffer)
-					filePaths.push(filePath)
-					continue
-				} catch { /* Report each missing artifact after saving the rest. */ }
-			}
-			missing.push(name)
-		}
-		if (!filePaths.length) throw new Error(`Seed Audio 1.5 could not save any returned files${generation}.`)
-		const warnings: string[] = []
-		if (missing.length) warnings.push(`Saved ${filePaths.length} of ${artifacts.length} files. Missing: ${missing.join(', ')}.`)
-		if (options.threeStems) {
-			const absent = ['speaker', 'bgm', 'sfx'].filter(type => !trackTypes.has(type))
-			if (absent.length) warnings.push(`BytePlus did not identify these tracks: ${absent.map(type => names.get(type)).join(', ')}.`)
-		}
-		const warning = warnings.length ? warnings.join(' ') + generation : undefined
-		return { filePaths, warning }
+		return saveSeedAudioOutputs(this.app, this.outputDir, data, body, options, format)
 	}
+}
+
+/**
+ * Download the files of a finished Seed Audio generation (the BytePlus response body, or the
+ * `result` of an SVRouter audio task) into the vault: the dubbed video first when the request
+ * asked for it, then each returned audio track.
+ */
+export async function saveSeedAudioOutputs(
+	app: App,
+	outputDir: string,
+	data: Record<string, unknown>,
+	body: Record<string, unknown>,
+	options: SeedAudioOptions,
+	format: string,
+): Promise<GenerateAudioResult> {
+	const { audios, video_url: videoUrl } = recordValue(data.content)
+	const generation = typeof data.id === 'string' ? ` (generation ${data.id})` : ''
+	const artifacts: { url: unknown; name: string; ext: string }[] = []
+	const needsVideo = Boolean(body.include)
+	if (needsVideo) {
+		const [source] = stringArray(options.refVideos)
+		const ext = /\.mov(?:[?#]|$)/i.test(source) ? 'mov' : 'mp4'
+		artifacts.push({ url: videoUrl, name: 'dubbed', ext })
+	}
+	const names = new Map([['speaker', 'voices'], ['bgm', 'music'], ['sfx', 'effects'], ['composite', 'combined']])
+	const trackTypes = new Set<string>()
+	for (const [index, entry] of (Array.isArray(audios) ? audios : []).entries()) {
+		const { url, type } = recordValue(entry)
+		const label = typeof type === 'string' ? names.get(type) : undefined
+		if (typeof type === 'string') trackTypes.add(type)
+		artifacts.push({ url, name: `${label || 'audio'}_${index + 1}`, ext: format })
+	}
+	if (!artifacts.length) throw new Error(`Seed Audio 1.5 returned no audio tracks${generation}.`)
+	const adapter = app.vault.adapter
+	if (!await adapter.exists(outputDir)) await adapter.mkdir(outputDir)
+	const batchId = crypto.randomUUID()
+	const filePaths: string[] = []
+	const missing: string[] = []
+	for (const { url, name, ext } of artifacts) {
+		if (typeof url === 'string' && url.startsWith('https://')) {
+			try {
+				const output = await requestUrl({ url })
+				if (!output.arrayBuffer.byteLength) throw new Error('Empty download.')
+				const filePath = `${outputDir}/${name}_${batchId}.${ext}`
+				await adapter.writeBinary(filePath, output.arrayBuffer)
+				filePaths.push(filePath)
+				continue
+			} catch { /* Report each missing artifact after saving the rest. */ }
+		}
+		missing.push(name)
+	}
+	if (!filePaths.length) throw new Error(`Seed Audio 1.5 could not save any returned files${generation}.`)
+	const warnings: string[] = []
+	if (missing.length) warnings.push(`Saved ${filePaths.length} of ${artifacts.length} files. Missing: ${missing.join(', ')}.`)
+	if (options.threeStems) {
+		const absent = ['speaker', 'bgm', 'sfx'].filter(type => !trackTypes.has(type))
+		if (absent.length) warnings.push(`BytePlus did not identify these tracks: ${absent.map(type => names.get(type)).join(', ')}.`)
+	}
+	const warning = warnings.length ? warnings.join(' ') + generation : undefined
+	return { filePaths, warning }
 }

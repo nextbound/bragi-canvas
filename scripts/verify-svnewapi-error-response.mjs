@@ -37,7 +37,7 @@ const providerStub = {
 		}))
 		build.onLoad({ filter: /^seedream$/, namespace: 'provider-stub' }, () => ({
 			loader: 'js',
-			contents: 'export const resolveSeedreamImageSize = () => "2048x2048";',
+			contents: 'export const resolveSeedreamImageSize = () => "2048x2048"; export const seedream55Options = () => ({ size: "2048x2048", output_format: "png", background: "auto" });',
 		}))
 	},
 }
