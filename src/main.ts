@@ -1,8 +1,10 @@
 import { validateMagi2Inputs, validateMagi2Media, type Magi2References } from './providers/higgsfield'
 import { allowsEmptyPrompt } from './generation-prompt'
 import { buildApimartViduRequest } from './providers/apimart-vidu-payload'
+import { buildApimartMuseImageRequest } from './providers/apimart-muse-image-payload'
 import { buildApimartMuseVideoRequest } from './providers/apimart-muse-video-payload'
-import { prepareMuseVideoImages } from './muse-video-references'
+import { prepareMuseReferenceImages } from './muse-references'
+import { MUSE_IMAGE_ID } from './models/muse-image'
 import { resolveWan30ApiModelId } from './providers/wan30-variant'
 import type { AllCanvasNodeData, CanvasEdgeData } from 'obsidian/canvas'
 import { errorMessage, withTimeout } from './task-errors'
@@ -580,9 +582,12 @@ export default class BragiCanvas extends Plugin {
 
 		let capturedImages: string[] | undefined
 		const isKlingLongImage = result.activeProvider === 'apimart' && model.id === KLING_LONG_IMAGE_ID
-		if (isKlingLongImage) {
+		const isMuseImage = result.activeProvider === 'apimart' && model.id === MUSE_IMAGE_ID
+		if (isKlingLongImage || isMuseImage) {
 			capturedImages = getOrderedImages(canvas, node)
-			buildApimartKlingLongImageRequest(finalPrompt, {
+			if (isMuseImage && upstream.otherFiles?.length) throw new Error('Muse Image accepts only image references. Remove any unsupported connected files.')
+			const validateImageRequest = isMuseImage ? buildApimartMuseImageRequest : buildApimartKlingLongImageRequest
+			validateImageRequest(finalPrompt, {
 				...result.params, refImages: capturedImages, refVideos: upstream.videos,
 				refAudios: upstream.audios, refPdfs: upstream.pdfs,
 			})
@@ -738,10 +743,12 @@ export default class BragiCanvas extends Plugin {
 				for (const path of magiRefs.images) refImages.push(await this.prepareReferenceMedia(activeProvider, model, 'image', path))
 				for (const path of magiRefs.videos) refVideos.push(await this.prepareReferenceMedia(activeProvider, model, 'video', path))
 				for (const path of magiRefs.audios) refAudios.push(await this.prepareReferenceMedia(activeProvider, model, 'audio', path))
+			} else if (model.type === 'image' && activeProvider === 'apimart' && model.id === MUSE_IMAGE_ID) {
+				refImages = await prepareMuseReferenceImages(this.app, uniqueImages, 'Muse Image')
 			} else if (model.id === 'muse-video-ext' && activeProvider === 'apimart') {
 				if (upstream.otherFiles?.length) throw new Error('Muse Video accepts only image references. Remove any unsupported connected files.')
 				buildApimartMuseVideoRequest(finalPrompt, { ...params, genMode: mode, refImages: uniqueImages, refAudios: uniqueAudios, refVideos: uniqueVideos, refPdfs: uniquePdfs })
-				refImages = await prepareMuseVideoImages(this.app, uniqueImages)
+				refImages = await prepareMuseReferenceImages(this.app, uniqueImages, 'Muse Video')
 			} else if (model.id === 'seed-audio-1.5') {
 				const splitVideo = mode === 'stem-separation' && uniqueVideos.length === 1 && !uniqueAudios.length
 				if (mode === 'stem-separation' && uniqueVideos.length && !splitVideo) throw new Error('Connect one video or one audio file for stem separation.')

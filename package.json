@@ -27,6 +27,7 @@
     "test:kling-omni": "node scripts/verify-kling-omni.mjs",
     "test:apimart-minimax-h3": "node scripts/verify-apimart-minimax-h3.mjs",
     "test:apimart-muse-video": "node scripts/verify-apimart-muse-video.mjs",
+    "test:apimart-muse-image": "node scripts/verify-apimart-muse-image.mjs",
     "test:suchuang-gemini-omni": "node scripts/verify-suchuang-gemini-omni.mjs",
     "test:svnewapi-audio-params": "node scripts/verify-svnewapi-audio-params.mjs",
     "test:elevenlabs-voice-changer": "node scripts/verify-elevenlabs-voice-changer.mjs",

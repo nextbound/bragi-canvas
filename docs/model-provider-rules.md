@@ -72,6 +72,15 @@ References: [Text](https://open.higgsfield.ai/models/sand/magi-2/text-to-video/a
 - Explicit user-authored Midjourney flags win. Detect long and short aliases as complete tokens so `--s` does not collide with `--seed` and `--c` does not collide with `--cref`.
 - Completed image tasks prefer the first non-empty URL in `output.image_urls`; use `output.image_url` only as a backward-compatible grid fallback.
 
+## Muse Image (APIMart, unreleased)
+
+- Register `muse-image-ext` as an opt-in APIMart image model. Use the existing `text-to-image` mode for prompt-only generation and for generation with up to nine ordered upstream images.
+- Require a trimmed, nonempty prompt and reject non-image media. Share Muse Video's 11 MiB combined original-byte limit and validate the complete reference set before uploading. Use Bragi Relay's returned public asset URLs in canvas order.
+- Send only `model`, `prompt`, `n: 1`, optional `image_urls`, and optional `aspect_ratio` to `POST /v1/images/generations`. The existing `aspectRatio` control offers Auto (omit the field), 1:1, 16:9, 9:16, 4:3, 3:4, 3:2, and 2:3. APIMart chooses the pixel dimensions.
+- Read `data[0].task_id` and poll `GET /v1/tasks/{task_id}` for the URL in `data.result.images`. Retry transient status errors against that ID. Save one result using the detected image format, normally WebP, even when the URL lacks an extension.
+
+[APIMart Muse Image API contract](https://docs.apimart.ai/en/api-reference/images/muse-image-ext/generation)
+
 ## Kling 4.0 long image (APIMart, unreleased)
 
 - `kling-v4-long-image` is the Bragi and APIMart ID. The pairing is opt-in and uses the existing `image-ref-to-image` mode for ecommerce product detail images.
