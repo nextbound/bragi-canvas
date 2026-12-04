@@ -1,0 +1,37 @@
+name: Request model support
+description: Suggest a model and provider for Bragi Canvas.
+title: "[Model request]: "
+labels:
+  - model-request
+body:
+  - type: markdown
+    attributes:
+      value: This issue is public. Do not include an email address, API key, private link, or confidential media.
+  - type: input
+    id: model
+    attributes:
+      label: Model
+      description: The exact model name and version, or the public model identifier.
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: Provider
+      description: The service where you want to use this model.
+    validations:
+      required: true
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Canvas workflow
+      description: Describe the input, action, and output you need.
+    validations:
+      required: true
+  - type: input
+    id: docs
+    attributes:
+      label: Public provider documentation
+      description: Link to this exact model on the selected provider’s public catalog or API documentation, not its homepage.
+    validations:
+      required: true
