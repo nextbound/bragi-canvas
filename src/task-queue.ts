@@ -316,6 +316,7 @@ export class TaskQueue {
 		data.nodes[index] = {
 			id: previous.id, type: 'file', file: snapshot.filePath!,
 			x: previous.x, y: previous.y, width: previous.width, height: previous.height,
+			bragiGenerationProvider: snapshot.providerName,
 			...(snapshot.seedanceDraft ? { bragiSeedanceDraft: snapshot.seedanceDraft } : {}),
 		}
 		const existing = canvas.nodes.get(snapshot.placeholderNodeId)

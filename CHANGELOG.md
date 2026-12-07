@@ -4,6 +4,9 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 ## Unreleased
 
+- Add models from a searchable catalog, choose their default provider in **Models**, and manage saved credentials in **API keys**.
+- Pick a provider for a single canvas node in the generate bar, or for a single MCP generation request. The generate bar uses Obsidian menus.
+
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
 ## 1.54.0 — 2026-12-05

@@ -47,6 +47,7 @@ export interface ProviderField {
 	label: string
 	placeholder: string
 	type?: 'password' | 'text' | 'select'
+	optionalGroup?: string
 	options?: Array<{ label: string; value: string }>
 }
 
@@ -153,7 +154,7 @@ export const PROVIDERS: ProviderSpec[] = [
 		id: 'openai',
 		name: 'OpenAI',
 		docUrl: 'https://platform.openai.com/api-keys',
-		fields: [{ key: 'openai', label: 'API Key', placeholder: 'sk-proj-...', type: 'password' }],
+		fields: [{ key: 'openai', label: 'API key', placeholder: 'sk-proj-...', type: 'password' }],
 		// GPT Image edits upload raw bytes as multipart; reference images stay inline.
 		defaultRefDelivery: { image: 'inline' },
 		isConfigured: (s) => !!s.providers.openai,
@@ -167,7 +168,7 @@ export const PROVIDERS: ProviderSpec[] = [
 		id: 'anthropic',
 		name: 'Anthropic',
 		docUrl: 'https://console.anthropic.com/settings/keys',
-		fields: [{ key: 'anthropic', label: 'API Key', placeholder: 'sk-ant-...', type: 'password' }],
+		fields: [{ key: 'anthropic', label: 'API key', placeholder: 'sk-ant-...', type: 'password' }],
 		isConfigured: (s) => !!s.providers.anthropic,
 		makeText: ({ settings }) =>
 			new AnthropicTextProvider(settings.providers.anthropic),
@@ -201,8 +202,8 @@ export const PROVIDERS: ProviderSpec[] = [
 		name: 'AWS Bedrock',
 		docUrl: 'https://console.aws.amazon.com/bedrock/',
 		fields: [
-			{ key: 'bedrockAccessKeyId', label: 'Access Key ID', placeholder: 'Access Key ID', type: 'password' },
-			{ key: 'bedrockSecretAccessKey', label: 'Secret Access Key', placeholder: 'Secret Access Key', type: 'password' },
+			{ key: 'bedrockAccessKeyId', label: 'Access key ID', placeholder: 'Access Key ID', type: 'password' },
+			{ key: 'bedrockSecretAccessKey', label: 'Secret access key', placeholder: 'Secret Access Key', type: 'password' },
 			{ key: 'bedrockRegion', label: 'Region', placeholder: 'us-east-1', type: 'select', options: [
 				{ label: 'us-east-1', value: 'us-east-1' },
 				{ label: 'us-west-2', value: 'us-west-2' },
@@ -217,7 +218,7 @@ export const PROVIDERS: ProviderSpec[] = [
 		id: 'gemini',
 		name: 'Google Gemini',
 		docUrl: 'https://aistudio.google.com/apikey',
-		fields: [{ key: 'gemini', label: 'API Key', placeholder: 'AIza...', type: 'password' }],
+		fields: [{ key: 'gemini', label: 'API key', placeholder: 'AIza...', type: 'password' }],
 		// Gemini image (nano-banana inlineData) and Veo (bytesBase64) require inline bytes.
 		defaultRefDelivery: { image: 'inline' },
 		isConfigured: (s) => !!s.providers.gemini,
@@ -253,7 +254,7 @@ export const PROVIDERS: ProviderSpec[] = [
 		id: 'bytedance',
 		name: 'Volcengine',
 		docUrl: 'https://console.volcengine.com/ark',
-		fields: [{ key: 'bytedance', label: 'ARK API Key', placeholder: '...', type: 'password' }],
+		fields: [{ key: 'bytedance', label: 'ARK API key', placeholder: '...', type: 'password' }],
 		// Seedream/Seedance on Volcengine accept public URLs.
 		defaultRefDelivery: { image: 'relay', video: 'relay', audio: 'relay' },
 		isConfigured: (s) => !!s.providers.bytedance,
@@ -268,11 +269,11 @@ export const PROVIDERS: ProviderSpec[] = [
 		name: 'BytePlus',
 		docUrl: 'https://console.byteplus.com/ark',
 		fields: [
-			{ key: 'byteplus', label: 'ARK API Key', placeholder: '...', type: 'password' },
-			{ key: 'byteplusSeedanceEndpoint', label: 'Seedance endpoint', placeholder: BYTEPLUS_SEEDANCE_ENDPOINT, type: 'text' },
-			{ key: 'byteplusAccessKey', label: 'Access Key (optional)', placeholder: 'AK...', type: 'password' },
-			{ key: 'byteplusSecretKey', label: 'Secret Key (optional)', placeholder: 'SK...', type: 'password' },
-			{ key: 'byteplusAssetGroupId', label: 'Asset group ID (optional)', placeholder: 'group-2026...-xxxxx', type: 'text' },
+			{ key: 'byteplus', label: 'ARK API key', placeholder: '...', type: 'password' },
+			{ key: 'byteplusAccessKey', label: 'Access key', placeholder: 'AK...', type: 'password', optionalGroup: 'Real-person references' },
+			{ key: 'byteplusSecretKey', label: 'Secret key', placeholder: 'SK...', type: 'password', optionalGroup: 'Real-person references' },
+			{ key: 'byteplusAssetGroupId', label: 'Asset group ID', placeholder: 'group-2026...-xxxxx', type: 'text', optionalGroup: 'Real-person references' },
+			{ key: 'byteplusSeedanceEndpoint', label: 'Seedance endpoint', placeholder: BYTEPLUS_SEEDANCE_ENDPOINT, type: 'text', optionalGroup: 'Advanced' },
 		],
 		// Default to relay; Seedance overrides to native_asset when AK/SK are set (see seedance models).
 		defaultRefDelivery: { image: 'relay', video: 'relay', audio: 'relay' },
@@ -292,8 +293,8 @@ export const PROVIDERS: ProviderSpec[] = [
 		name: 'Kling',
 		docUrl: 'https://klingai.com/document-api/api/video/3-0-omni/video-omni',
 		fields: [
-			{ key: 'klingAk', label: 'Access Key', placeholder: 'AK', type: 'password' },
-			{ key: 'klingSk', label: 'Secret Key', placeholder: 'SK', type: 'password' },
+			{ key: 'klingAk', label: 'Access key', placeholder: 'AK', type: 'password' },
+			{ key: 'klingSk', label: 'Secret key', placeholder: 'SK', type: 'password' },
 		],
 		isConfigured: (s) => !!(s.providers.klingAk && s.providers.klingSk),
 		// Kling image2video accepts a public image URL (verified live) — relay avoids
@@ -330,7 +331,7 @@ export const PROVIDERS: ProviderSpec[] = [
 		id: 'fal',
 		name: 'fal.ai',
 		docUrl: 'https://fal.ai/dashboard/keys',
-		fields: [{ key: 'fal', label: 'API Key', placeholder: 'key-id:secret', type: 'password' }],
+		fields: [{ key: 'fal', label: 'API key', placeholder: 'key-id:secret', type: 'password' }],
 		defaultRefDelivery: { image: 'relay', video: 'relay', audio: 'relay' },
 		isConfigured: (s) => !!s.providers.fal,
 		makeImage: ({ settings, app, outputDir }) =>
@@ -362,7 +363,7 @@ export const PROVIDERS: ProviderSpec[] = [
 		id: 'elevenlabs',
 		name: 'ElevenLabs',
 		docUrl: 'https://elevenlabs.io/app/settings/api-keys',
-		fields: [{ key: 'elevenlabs', label: 'API Key', placeholder: 'sk_...', type: 'password' }],
+		fields: [{ key: 'elevenlabs', label: 'API key', placeholder: 'sk_...', type: 'password' }],
 		isConfigured: (s) => !!s.providers.elevenlabs,
 		makeAudio: ({ settings, app, outputDir }) =>
 			new ElevenLabsProvider(settings.providers.elevenlabs, app, outputDir),
@@ -397,7 +398,7 @@ export const PROVIDERS: ProviderSpec[] = [
 		id: 'bfl',
 		name: 'BFL',
 		docUrl: 'https://docs.bfl.ai/',
-		fields: [{ key: 'bfl', label: 'API Key', placeholder: 'bfl_...', type: 'password' }],
+		fields: [{ key: 'bfl', label: 'API key', placeholder: 'bfl_...', type: 'password' }],
 		defaultRefDelivery: { image: 'inline' },
 		isConfigured: (s) => !!s.providers.bfl,
 		makeImage: ({ settings, app, outputDir }) =>
@@ -408,7 +409,7 @@ export const PROVIDERS: ProviderSpec[] = [
 		id: 'runpod',
 		name: 'RunPod',
 		docUrl: 'https://www.runpod.io/serverless',
-		fields: [{ key: 'runpod', label: 'API Key', placeholder: 'rpa_...', type: 'password' }],
+		fields: [{ key: 'runpod', label: 'API key', placeholder: 'rpa_...', type: 'password' }],
 		defaultRefDelivery: { image: 'inline' },
 		isConfigured: (s) => !!s.providers.runpod,
 		makeImage: ({ settings, app, outputDir }) =>
@@ -419,7 +420,7 @@ export const PROVIDERS: ProviderSpec[] = [
 		id: 'minimax',
 		name: 'MiniMax',
 		docUrl: 'https://platform.minimaxi.com/',
-		fields: [{ key: 'minimax', label: 'Bearer Token', placeholder: 'eyJ...', type: 'password' }],
+		fields: [{ key: 'minimax', label: 'Bearer token', placeholder: 'eyJ...', type: 'password' }],
 		isConfigured: (s) => !!s.providers.minimax,
 		makeAudio: ({ settings, app, outputDir }) =>
 			new MiniMaxProvider(settings.providers.minimax, app, outputDir),
@@ -448,7 +449,7 @@ export const PROVIDERS: ProviderSpec[] = [
 		id: 'mureka',
 		name: 'Mureka',
 		docUrl: 'https://platform.mureka.ai/docs/en/quickstart.html',
-		fields: [{ key: 'mureka', label: 'API Key', placeholder: 'Mureka API key', type: 'password' }],
+		fields: [{ key: 'mureka', label: 'API key', placeholder: 'Mureka API key', type: 'password' }],
 		isConfigured: (s) => !!s.providers.mureka,
 		makeAudio: ({ settings, app, outputDir }) =>
 			new MurekaProvider(settings.providers.mureka, app, outputDir),
@@ -478,8 +479,8 @@ export const PROVIDERS: ProviderSpec[] = [
 		name: 'DashScope',
 		docUrl: 'https://dashscope.console.aliyun.com/',
 		fields: [
-			{ key: 'dashscope', label: 'API Key', placeholder: 'sk-...', type: 'password' },
-			{ key: 'dashscopeBaseUrl', label: 'Base URL', placeholder: 'https://dashscope.aliyuncs.com/api/v1', type: 'text' },
+			{ key: 'dashscope', label: 'API key', placeholder: 'sk-...', type: 'password' },
+			{ key: 'dashscopeBaseUrl', label: 'Base URL', placeholder: 'https://dashscope.aliyuncs.com/api/v1', type: 'text', optionalGroup: 'Advanced' },
 		],
 		isConfigured: (s) => !!s.providers.dashscope,
 		defaultRefDelivery: { image: 'relay', video: 'relay', audio: 'relay' },
@@ -516,7 +517,7 @@ export const PROVIDERS: ProviderSpec[] = [
 		id: 'legnext',
 		name: 'Legnext',
 		docUrl: 'https://legnext.ai',
-		fields: [{ key: 'legnext', label: 'API Key', placeholder: 'key...', type: 'password' }],
+		fields: [{ key: 'legnext', label: 'API key', placeholder: 'key...', type: 'password' }],
 		isConfigured: (s) => !!s.providers.legnext,
 		makeImage: ({ settings, app, outputDir }) =>
 			new LegnextProvider(settings.providers.legnext, app, outputDir),
@@ -531,8 +532,8 @@ export const PROVIDERS: ProviderSpec[] = [
 		name: 'TokenRouter',
 		docUrl: 'https://www.tokenrouter.com',
 		fields: [
-			{ key: 'tokenrouter', label: 'API Key', placeholder: 'sk-...', type: 'password' },
-			{ key: 'tokenrouterModelArkAssetGroupId', label: 'Asset group ID (optional)', placeholder: 'asset_group_id', type: 'text' },
+			{ key: 'tokenrouter', label: 'API key', placeholder: 'sk-...', type: 'password' },
+			{ key: 'tokenrouterModelArkAssetGroupId', label: 'Asset group ID', placeholder: 'asset_group_id', type: 'text', optionalGroup: 'Advanced' },
 		],
 		// Relay by default; Seedance overrides to native_asset when ModelArk creds are set.
 		defaultRefDelivery: { image: 'relay', video: 'relay', audio: 'relay' },
@@ -550,8 +551,8 @@ export const PROVIDERS: ProviderSpec[] = [
 		name: 'Token360',
 		docUrl: 'https://www.token360.ai/en-US/docs/api-reference/video-generation/submit-video-generation-request',
 		fields: [
-			{ key: 'token360', label: 'API Key', placeholder: 'sk-token360-...', type: 'password' },
-			{ key: 'token360AssetGroupId', label: 'Asset group ID (optional)', placeholder: 'legacy_rf_9032', type: 'text' },
+			{ key: 'token360', label: 'API key', placeholder: 'sk-token360-...', type: 'password' },
+			{ key: 'token360AssetGroupId', label: 'Asset group ID', placeholder: 'legacy_rf_9032', type: 'text', optionalGroup: 'Advanced' },
 		],
 		// Relay by default; Seedance overrides to native_asset when an asset group is set.
 		defaultRefDelivery: { image: 'relay', video: 'relay', audio: 'relay' },
@@ -568,7 +569,7 @@ export const PROVIDERS: ProviderSpec[] = [
 		id: 'mulerouter',
 		name: 'MuleRouter',
 		docUrl: 'https://www.mulerouter.ai/docs/api-reference/endpoint/carrothub/z-image-spicy/generation',
-		fields: [{ key: 'mulerouter', label: 'API Key', placeholder: 'sk-mr-...', type: 'password' }],
+		fields: [{ key: 'mulerouter', label: 'API key', placeholder: 'sk-mr-...', type: 'password' }],
 		defaultRefDelivery: { image: 'relay', video: 'relay', audio: 'relay' },
 		isConfigured: (s) => !!s.providers.mulerouter,
 		makeImage: ({ settings, app, outputDir }) =>
@@ -581,7 +582,7 @@ export const PROVIDERS: ProviderSpec[] = [
 		id: 'apimart',
 		name: 'APIMart',
 		docUrl: 'https://docs.apimart.ai/en/api-reference/videos/kling-v3-omni/generation',
-		fields: [{ key: 'apimart', label: 'API Key', placeholder: 'sk-...', type: 'password' }],
+		fields: [{ key: 'apimart', label: 'API key', placeholder: 'sk-...', type: 'password' }],
 		defaultRefDelivery: { image: 'relay', video: 'relay', audio: 'relay' },
 		isConfigured: (s) => !!s.providers.apimart,
 		makeImage: ({ settings, app, outputDir }) =>
@@ -596,7 +597,7 @@ export const PROVIDERS: ProviderSpec[] = [
 		id: 'suchuang',
 		name: 'SuChuang',
 		docUrl: 'https://api.wuyinkeji.com/doc/72',
-		fields: [{ key: 'suchuang', label: 'API Key', placeholder: 'API key', type: 'password' }],
+		fields: [{ key: 'suchuang', label: 'API key', placeholder: 'API key', type: 'password' }],
 		defaultRefDelivery: { image: 'relay' },
 		isConfigured: (s) => !!s.providers.suchuang,
 		makeVideo: ({ settings, app, outputDir }) =>
@@ -607,7 +608,7 @@ export const PROVIDERS: ProviderSpec[] = [
 		id: 'xai',
 		name: 'xAI',
 		docUrl: 'https://console.x.ai',
-		fields: [{ key: 'xai', label: 'API Key', placeholder: 'xai-...', type: 'password' }],
+		fields: [{ key: 'xai', label: 'API key', placeholder: 'xai-...', type: 'password' }],
 		defaultRefDelivery: { image: 'relay', video: 'relay' },
 		isConfigured: (s) => !!s.providers.xai,
 		makeImage: ({ settings, app, outputDir }) =>
@@ -624,7 +625,7 @@ export const PROVIDERS: ProviderSpec[] = [
 		id: 'luma',
 		name: 'Luma',
 		fields: [
-			{ key: 'lumaToken', label: 'API Key', placeholder: 'API Key', type: 'password' },
+			{ key: 'lumaToken', label: 'API key', placeholder: 'API Key', type: 'password' },
 		],
 		defaultRefDelivery: { image: 'relay' },
 		isConfigured: (s) => !!s.providers.lumaToken,
@@ -665,7 +666,7 @@ export const PROVIDERS: ProviderSpec[] = [
 		name: 'SVRouter',
 		// Self-hosted new-api / One-API gateway behind a fixed domain; the gateway root has no `/v1` suffix.
 		fields: [
-			{ key: 'svnewapi', label: 'API Key', placeholder: 'sk-...', type: 'password' },
+			{ key: 'svnewapi', label: 'API key', placeholder: 'sk-...', type: 'password' },
 		],
 		// The gateway forwards reference media as public relay URLs (fal/byteplus upstreams accept URLs).
 		defaultRefDelivery: { image: 'relay', video: 'relay' },

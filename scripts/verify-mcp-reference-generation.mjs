@@ -113,9 +113,10 @@ try {
 	}
 	const generationCanvas = makeCanvas([image, prompt], [pendingEdge])
 	let capturedImages = []
+	const capturedProviders = []
 	const settings = {
-		providers: { openai: 'test-key' },
-		providerModelPrefs: { openai: { 'gpt-image-2': true } },
+		providers: { openai: 'test-key', apimart: 'alternate-test-key', fal: 'unconnected-test-key' },
+		providerModelPrefs: { openai: { 'gpt-image-2': true }, apimart: { 'gpt-image-2': true } },
 		modelPrefs: { 'gpt-image-2': { enabled: true, selectedProvider: 'openai' } },
 		modelOrder: { image: [], video: [], text: [], audio: [] },
 		apiModelIdOverrides: {},
@@ -124,7 +125,8 @@ try {
 		getCanvas: () => generationCanvas,
 		app,
 		getSettings: () => settings,
-		runGeneration: async node => {
+		runGeneration: async (node, result) => {
+			capturedProviders.push(result.activeProvider)
 			const upstream = generationCanvas.getEdgesForNode(node)
 			capturedImages = upstream
 				.filter(edge => edge.to.node.id === node.id && edge.getData().toEnd === 'arrow')
@@ -138,7 +140,25 @@ try {
 	assert.equal(generationCanvas.frameCount, 1)
 	assert.deepEqual(capturedImages, ['refs/style.png'])
 
-	console.log('MCP GPT Image 2 reference-generation checks passed.')
+	const listModels = generationTools.find(tool => tool.name === 'list_models')
+	assert.ok(listModels)
+	const defaultModels = await listModels.handler({ type: 'image' })
+	const [listed] = JSON.parse(defaultModels.content[0].text)
+	assert.equal(listed.provider, 'openai')
+	assert.deepEqual(new Set(listed.providers), new Set(['openai', 'apimart']))
+	const alternateModels = await listModels.handler({ type: 'image', provider: 'apimart' })
+	assert.equal(JSON.parse(alternateModels.content[0].text)[0].provider, 'apimart')
+
+	const args = { nodeId: prompt.id, modelId: 'gpt-image-2', batchCount: 1 }
+	const alternate = await generate.handler({ ...args, provider: 'apimart' })
+	assert.equal(JSON.parse(alternate.content[0].text).provider, 'apimart')
+	await assert.rejects(() => generate.handler({ ...args, provider: 'fal' }), /not connected and configured/)
+	assert.equal(settings.modelPrefs['gpt-image-2'].selectedProvider, 'openai')
+	settings.providers.openai = ''
+	await assert.rejects(() => generate.handler(args), /Set a connected default provider/)
+	assert.deepEqual(capturedProviders, ['openai', 'apimart'])
+
+	console.log('MCP reference generation, provider discovery, overrides, and no fallback passed.')
 } finally {
 	await rm(tempDir, { recursive: true, force: true })
 }

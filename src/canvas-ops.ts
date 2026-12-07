@@ -453,6 +453,7 @@ export function createPlaceholderNode(
 	modelName: string,
 	sourceNode: CanvasNode,
 	targetSize?: { w: number; h: number },
+	providerId?: string,
 ): CanvasNode {
 	const sourceData = sourceNode.getData()
 	const w = targetSize?.w ?? 400
@@ -492,7 +493,10 @@ export function createPlaceholderNode(
 	// looks for on reload. They MUST land in the .canvas file, so we force an
 	// immediate save — requestSave is debounced and would otherwise miss the
 	// write if the user reloads within ~1s of starting generation.
-	node.setData({ ...node.getData(), color: '', bragiGenerating: true, bragiGenModelName: modelName, bragiGenStartedAt: startedAt })
+	node.setData({
+		...node.getData(), color: '', bragiGenerating: true, bragiGenModelName: modelName, bragiGenStartedAt: startedAt,
+		...(providerId ? { bragiGenerationProvider: providerId } : {}),
+	})
 	// Fire-and-forget: the caller stays synchronous.
 	flushCanvasSave(canvas)
 
@@ -548,7 +552,10 @@ export function replacePlaceholderWithFiles(
 			{ getData: () => ({ ...currentData, nodes: [...currentData.nodes, ...newNodes] }) },
 			x, y + index * (height + PLACEMENT_GAP), width, height,
 		)
-		newNodes.push({ id: nodeId, type: 'file', file: filePath, ...position, width, height, color: '' })
+		newNodes.push({
+			id: nodeId, type: 'file', file: filePath, ...position, width, height, color: '',
+			...(typeof pd.bragiGenerationProvider === 'string' ? { bragiGenerationProvider: pd.bragiGenerationProvider } : {}),
+		})
 		newEdges.push({ id: generateId(), fromNode: sourceNode.id, fromSide: 'right' as const, toNode: nodeId, toSide: 'left' as const, toEnd: 'none' as const })
 	}
 

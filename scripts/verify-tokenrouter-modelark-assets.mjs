@@ -34,19 +34,19 @@ assert.match(
 
 assert.match(
 	registrySource,
-	/key: 'tokenrouterModelArkAssetGroupId', label: 'Asset group ID \(optional\)'/,
+	/key: 'tokenrouterModelArkAssetGroupId', label: 'Asset group ID'.*optionalGroup:/,
 	'TokenRouter provider settings must expose the shared ModelArk asset group field with the unified label',
 )
 
 assert.match(
 	registrySource,
-	/key: 'byteplusAssetGroupId', label: 'Asset group ID \(optional\)'/,
+	/key: 'byteplusAssetGroupId', label: 'Asset group ID'.*optionalGroup:/,
 	'BytePlus provider settings must use the unified asset group label',
 )
 
 assert.match(
 	registrySource,
-	/key: 'token360AssetGroupId', label: 'Asset group ID \(optional\)'/,
+	/key: 'token360AssetGroupId', label: 'Asset group ID'.*optionalGroup:/,
 	'Token360 provider settings must use the unified asset group label',
 )
 

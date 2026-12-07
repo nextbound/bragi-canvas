@@ -1,55 +1,37 @@
-/* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access -- Obsidian Canvas internals and provider payloads are runtime-shaped data that this plugin narrows at use sites. */
 import { Modal, Notice } from 'obsidian'
 import type BragiCanvas from '../main'
 import { getProvider } from '../providers/registry'
-import { ALL_MODELS, getActiveProvider, type ModelConfig } from '../models'
-import { disableModel, getConnectedConfiguredProviderIds } from '../provider-model-prefs'
+import { ALL_MODELS, type ModelConfig } from '../models'
+import { applyProviderCredentialDraft, disableModel, getConnectedProviderIds, getReplacementProvider } from '../provider-model-prefs'
+import { errorMessage } from '../task-errors'
 
 type Impact = {
 	disappearing: ModelConfig[]
-	switching: Array<{ model: ModelConfig; from: string; to: string }>
+	switching: Array<{ model: ModelConfig; to: string }>
+	disconnecting: ModelConfig[]
 }
 
 /** Compute what happens to enabled models if we remove this provider. */
 export function computeRemovalImpact(plugin: BragiCanvas, providerId: string): Impact {
-	const spec = getProvider(providerId)
-	if (!spec) return { disappearing: [], switching: [] }
-
-	// Hypothetical settings: clear this provider's fields
-	const fakeSettings = JSON.parse(JSON.stringify(plugin.settings))
-	for (const f of spec.fields) {
-		fakeSettings.providers[f.key] = ''
-	}
-
-	const impact: Impact = { disappearing: [], switching: [] }
+	const settings = plugin.settings
+	const impact: Impact = { disappearing: [], switching: [], disconnecting: [] }
 	for (const model of ALL_MODELS) {
-		const pref = plugin.settings.modelPrefs[model.id]
-		if (!pref?.enabled) continue
-
-		const currentProvider = getActiveProvider(model, pref.selectedProvider, getConnectedConfiguredProviderIds(plugin.settings, model))
-
-		if (!currentProvider || currentProvider !== providerId) continue
-
-		// This model was using the provider we're removing — find a replacement
-		const replacement = getConnectedConfiguredProviderIds(fakeSettings, model)
-			.find(p => p !== providerId)
-		if (replacement) {
-			impact.switching.push({ model, from: providerId, to: replacement })
-		} else {
-			impact.disappearing.push(model)
+		const pref = settings.modelPrefs[model.id]
+		if (!pref?.enabled || !getConnectedProviderIds(settings, model).includes(providerId)) continue
+		if (pref.selectedProvider !== providerId) {
+			impact.disconnecting.push(model)
+			continue
 		}
+		const replacement = getReplacementProvider(settings, model, providerId)
+		if (replacement) impact.switching.push({ model, to: replacement })
+		else impact.disappearing.push(model)
 	}
 	return impact
 }
 
 /** Apply the removal: blank the fields, then update modelPrefs for affected models. */
 export async function applyRemoval(plugin: BragiCanvas, providerId: string, impact: Impact) {
-	const spec = getProvider(providerId)
-	if (!spec) return
-	const providers = plugin.settings.providers as Record<string, string>
-	for (const f of spec.fields) {
-		providers[f.key] = ''
-	}
+	applyProviderCredentialDraft(plugin.settings, providerId, {})
 	delete plugin.settings.providerModelPrefs[providerId]
 	for (const { model, to } of impact.switching) {
 		const pref = plugin.settings.modelPrefs[model.id] || { enabled: true, selectedProvider: to }
@@ -88,9 +70,9 @@ class RemoveProviderConfirmModal extends Modal {
 	onOpen() {
 		const { contentEl, titleEl, modalEl } = this
 		modalEl.classList.add('bragi-modal')
-		titleEl.setText(`Remove ${this.providerName}?`)
+		titleEl.setText(`Remove ${this.providerName} key?`)
 
-		if (this.impact.disappearing.length === 0 && this.impact.switching.length === 0) {
+		if (this.impact.disappearing.length === 0 && this.impact.switching.length === 0 && this.impact.disconnecting.length === 0) {
 			contentEl.createEl('p', { text: `This clears ${this.providerName}'s saved credentials. You can add it again anytime.` })
 		}
 
@@ -112,18 +94,23 @@ class RemoveProviderConfirmModal extends Modal {
 			}
 		}
 
+		if (this.impact.disconnecting.length > 0) {
+			contentEl.createEl('p', { text: `These models will lose ${this.providerName} as a provider option:` })
+			const ul = contentEl.createEl('ul')
+			for (const model of this.impact.disconnecting) ul.createEl('li', { text: model.name })
+		}
+
 		const row = contentEl.createDiv({ cls: 'modal-button-container' })
 		const cancel = row.createEl('button', { text: 'Cancel' })
 		cancel.addEventListener('click', () => this.close())
-		const confirm = row.createEl('button', { text: 'Remove', cls: 'mod-destructive' })
-		confirm.classList.add('bragi-danger-button')
+		const confirm = row.createEl('button', { text: 'Remove key', cls: 'mod-warning' })
 		confirm.addEventListener('click', () => {
-			void (async () => {
-				await applyRemoval(this.plugin, this.providerId, this.impact)
+			confirm.disabled = true
+			void applyRemoval(this.plugin, this.providerId, this.impact).then(() => {
 				this.close()
 				new Notice(`${this.providerName} removed`)
 				this.onDone()
-			})()
+			}).catch((error: unknown) => new Notice(errorMessage(error))).finally(() => { confirm.disabled = false })
 		})
 	}
 
@@ -131,5 +118,3 @@ class RemoveProviderConfirmModal extends Modal {
 		this.contentEl.empty()
 	}
 }
-
-/* eslint-enable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access -- Resume strict linting after the runtime-shaped data boundary. */
