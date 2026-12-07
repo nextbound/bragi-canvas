@@ -1,3 +1,4 @@
+import { HAPPYWAN_ID } from './models/happywan'
 import { allowsEmptyPrompt } from './generation-prompt'
 import { keyframeTemplate, kling4PromptOptional } from './kling-keyframes'
 import { getOrderedImages } from './ref-thumbnails'
@@ -904,6 +905,7 @@ export function showGenerateBar(
 		if (m.type === 'text') return textUpstreamIssue(m) === null
 		// Image and audio models — always compatible for now
 		if (m.type !== 'video') return true
+		if (m.id === HAPPYWAN_ID) return upstreamImageCount + upstreamVideoCount + upstreamAudioCount > 0
 		// No special inputs — only text-to-video models can run without refs.
 		if (upstreamImageCount === 0 && upstreamVideoCount === 0) return m.modes.includes('text-to-video')
 		// Has video input — needs a video-input mode. Motion Control also qualifies,

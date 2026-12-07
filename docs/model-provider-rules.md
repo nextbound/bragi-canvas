@@ -224,6 +224,14 @@ Reference [APIMart Kling 4.0 long image](https://docs.apimart.ai/en/api-referenc
 - Pika accepts up to 9 images, 3 videos, 3 audio clips, and 12 files total. Reference videos may total at most 15 seconds; Pika validates their durations. Prompt citations use `@Image1`, `@Video1`, and `@Audio1`. Bragi relays every local reference image/video/audio to HTTPS before submission.
 - Duration is 4–15 whole seconds; resolution is `768P` or `2K`; reference ratio also allows Adaptive. Map Bragi `watermark` to Pika `aigc_watermark`. Optional advanced `seed` is -1 through 4294967295. Use Pika's existing job polling and MP4 download path.
 
+## Pika Happywan and MAGI-2
+
+- Happywan is a new opt-in model (`happywan`), not an alias for HappyHorse. Pika's `alibaba/happywan/reference-to-video` endpoint accepts an ordered per-type list in `reference_image_urls`, `reference_video_urls`, and `reference_audio_urls`. Use `Image 1`, `Video 1`, and `Audio 1` for prompt references. Bragi requires a prompt and at least one reference for this canvas mode.
+- Happywan allows up to 50 images, 10 videos, and 10 audio files; video and audio each total up to 45 seconds, with a two-second minimum per clip. Output length is 2–45 whole seconds or Auto, resolution is 480p/720p/1080p, and ratio defaults to Adaptive. Map audio to `audio`; watermark is an advanced parameter.
+- MAGI-2 retains `magi-2` and its existing Higgsfield route. Pika's opt-in `sand-ai/magi-2` maps text, frames, and references to `text-to-video`, `image-to-video`, and `reference-to-video`. Frames use `image_url` and optional `end_image_url`; ordered references use `image_urls`, `video_urls`, and `audio_urls` with `@Image1`, `@Video1`, and `@Audio1` citations. Keep one and two explicitly selected reference images as references, not frame controls.
+- Pika MAGI-2 uses `ratio` and `generate_audio` in all modes; output duration is 4–30 whole seconds, and output is 1080p. The prompt is optional for frames and references. Limit references to 10 images, 5 videos, and 5 audio clips; video and audio each total up to 30 seconds, with a two-second minimum per clip. Use MP4/MOV for video, WAV/MP3 for audio. Neither model accepts PDF generation inputs.
+- Use configured Pika credentials, existing temporary Relay for media, and the shared Pika submit, poll, and download path. Never infer account availability from catalog metadata alone. Source: Pika API PDFs attached to [#185](https://github.com/nextbound/bragi-canvas/issues/185) and [#186](https://github.com/nextbound/bragi-canvas/issues/186).
+
 ## SuChuang Gemini Omni
 
 - Endpoint: `POST https://api.wuyinkeji.com/api/async/video_google_omni`.

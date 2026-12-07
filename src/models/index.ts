@@ -8,6 +8,7 @@ import { seedance25, seedance2, seedance2Fast } from './seedance'
 import { kling4, kling3, klingOmni3, kling26 } from './kling'
 import { klingLongImage } from './kling-long-image'
 import { happyHorse11 } from './happyhorse'
+import { happywan } from './happywan'
 import { veo31, veo31Lite } from './veo'
 import { zImageSpicy, qwenImageEditSpicy, wan30, wan27 } from './wan'
 import { gpt55, gpt55Pro, gemini31Pro, gemini35Flash, gemini3Flash, claudeOpus47, claudeSonnet46, qwen36Plus, grok43, grok4Fast } from './text-gen'
@@ -68,6 +69,7 @@ export const ALL_MODELS: ModelConfig[] = [
 	klingOmni3,
 	kling26,
 	happyHorse11,
+	happywan,
 	wan30,
 	wan27,
 	veo31,
