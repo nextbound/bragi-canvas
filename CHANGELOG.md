@@ -4,6 +4,9 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 ## Unreleased
 
+- Add opt-in Happywan reference-to-video on Pika, with ordered image, video, and audio references.
+- Add Pika as an opt-in provider for MAGI-2, preserving existing Higgsfield settings and canvas modes.
+
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
 ## 1.54.0 — 2026-12-05

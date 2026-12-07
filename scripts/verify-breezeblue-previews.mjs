@@ -120,6 +120,7 @@ try {
 	const generated = []
 	let previewCalls = 0
 	const deps = {
+		HAPPYWAN_ID: 'happywan',
 		getProvider: () => ({ makeAudio: () => ({ generateVoicePreviews: async input => { previewCalls++; assert.equal(input.voicePrompt, description); assert.equal(input.previewText, script); assert.equal(input.previewCount, '3'); return { filePaths: ['one.wav', 'two.wav', 'three.wav'] } }, generateAudio: () => assert.fail('Preview mode must not call TTS'), designVoice: () => assert.fail('Preview mode must not create a saved voice') }) }),
 		getOrderedImages: () => [], getOrderedAudios: () => [], setGeneratingStatus: () => {}, replacePlaceholderWithFiles: (...args) => { applied = args },
 		Notice: class {}, errorMessage: String, markNodeFailed: () => assert.fail('Candidate generation should succeed'),

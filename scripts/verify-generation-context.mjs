@@ -10,7 +10,7 @@ const methods=cls.members.filter(m=>m.name&&names.has(m.name.getText(ast))).map(
 const code=ts.transpileModule(`class Subject { settingsWrite=Promise.resolve(); syncGenerating=new Set(); ${methods} }`,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText
 let resolveUpstream
 const deferred=new Promise(r=>{resolveUpstream=r})
-const deps={selectedVoiceMode:()=>'builtin',getCanvasFromNode:n=>n.canvas,getUpstreamInputs:()=>({prompts:[],images:[],videos:[],audios:[],pdfs:[]}),getOrderedPrompts:()=>deferred,computeOutputSize:()=>({w:100,h:100}),readAspectRatio:()=>undefined,createPlaceholderNode:()=>({id:'result'}),Notice:class{},markNodeFailed:()=>{},errorMessage:String}
+const deps={HAPPYWAN_ID:'happywan',selectedVoiceMode:()=>'builtin',getCanvasFromNode:n=>n.canvas,getUpstreamInputs:()=>({prompts:[],images:[],videos:[],audios:[],pdfs:[]}),getOrderedPrompts:()=>deferred,computeOutputSize:()=>({w:100,h:100}),readAspectRatio:()=>undefined,createPlaceholderNode:()=>({id:'result'}),Notice:class{},markNodeFailed:()=>{},errorMessage:String}
 const Subject=new Function(...Object.keys(deps),code+';return Subject')(...Object.values(deps))
 const subject=new Subject(),a={},b={}
 subject.app={workspace:{getLeavesOfType:()=>[{view:{canvas:a,file:{path:'A.canvas'}}},{view:{canvas:b,file:{path:'B.canvas'}}}]}}
