@@ -3,6 +3,7 @@ import { allowsEmptyPrompt } from './generation-prompt'
 import { keyframeTemplate, kling4PromptOptional } from './kling-keyframes'
 import { getOrderedImages } from './ref-thumbnails'
 import { inferMode } from './generation-mode'
+import { isSeedance25ModelId } from './seedance-capabilities'
 import type { LastSelection } from './settings'
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return -- Obsidian Canvas internals and provider payloads are runtime-shaped data that this plugin narrows at use sites. */
 import { Notice, App, setIcon } from 'obsidian'
@@ -581,6 +582,7 @@ export function showGenerateBar(
 		const { provider } = selectedModel ? resolveProvider(selectedModel, settings) : { provider: null }
 		const modes = selectedModel ? getProviderModes(selectedModel, provider ?? undefined) : []
 		const audioOnlyVideoRef = selectedModel?.id === 'kling-4.0' || (selectedModel?.id === 'minimax-h3' && provider === 'pika')
+			|| (provider === 'apimart' && !!selectedModel && isSeedance25ModelId(selectedModel.id))
 		if (!selectedModel || modes.length <= 1 || selectedModel.inferModeFromInputs) {
 			modeSelect.classList.add('bragi-hidden')
 			selectedMode = selectedModel?.inferModeFromInputs

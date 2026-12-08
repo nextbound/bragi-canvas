@@ -4,7 +4,7 @@ import { flux2Klein9b } from './flux'
 import { nanoBananaPro, nanoBanana2 } from './nano-banana'
 import { seedream55, seedream5Pro, seedream5Flash, seedream5, seedream5Lite, seedream45 } from './seedream'
 import { seedAudio15 } from './seed-audio'
-import { seedance25, seedance2, seedance2Fast } from './seedance'
+import { seedance25, seedance25Flash, seedance2, seedance2Fast, seedance2Mini } from './seedance'
 import { kling4, kling3, klingOmni3, kling26 } from './kling'
 import { klingLongImage } from './kling-long-image'
 import { happyHorse11 } from './happyhorse'
@@ -62,8 +62,10 @@ export const ALL_MODELS: ModelConfig[] = [
 	qwenImageEditSpicy,
 	// Video
 	seedance25,
+	seedance25Flash,
 	seedance2,
 	seedance2Fast,
+	seedance2Mini,
 	kling4,
 	kling3,
 	klingOmni3,

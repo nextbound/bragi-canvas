@@ -3,6 +3,7 @@ import { HAPPYWAN_ID } from './models/happywan'
 import { validateHappywanInputs, validateHappywanMedia, validatePikaReferenceDurations } from './providers/pika-additional-video'
 import { validateMagi2Inputs, validateMagi2Media, type Magi2References } from './providers/higgsfield'
 import { allowsEmptyPrompt } from './generation-prompt'
+import { buildApimartSeedanceRequest, getApimartSeedanceModel } from './providers/apimart-seedance-payload'
 import { buildApimartViduRequest } from './providers/apimart-vidu-payload'
 import { buildApimartMuseImageRequest } from './providers/apimart-muse-image-payload'
 import { buildApimartMuseVideoRequest } from './providers/apimart-muse-video-payload'
@@ -13,11 +14,11 @@ import type { AllCanvasNodeData, CanvasEdgeData } from 'obsidian/canvas'
 import { errorMessage, withTimeout } from './task-errors'
 import type { CanvasView } from './types/canvas-internal'
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access -- Obsidian Canvas internals and provider payloads are runtime-shaped data that this plugin narrows at use sites. */
-import { Plugin, Notice, requestUrl, Menu, Modal, Setting } from 'obsidian'
+import { Plugin, Notice, requestUrl, Menu, Modal, Setting, normalizePath } from 'obsidian'
 import { BragiSettings, DEFAULT_SETTINGS, BragiSettingTab, type GeneratedAssetRecord } from './settings'
 import { migrateSettings } from './settings-migrations'
-import { uploadRef } from './providers/upload'
-import { prepareReferenceUpload } from './providers/image-upload-prep'
+import { uploadPreparedRef, uploadRef } from './providers/upload'
+import { prepareReferenceUpload, sniffImageMime } from './providers/image-upload-prep'
 import { getProvider } from './providers/registry'
 import { getConnectedConfiguredProviderIds, getRefDelivery, resolveApiModelId } from './provider-model-prefs'
 import { TaskQueue, type TaskSnapshot } from './task-queue'
@@ -767,6 +768,34 @@ export default class BragiCanvas extends Plugin {
 				if (upstream.otherFiles?.length) throw new Error('Muse Video accepts only image references. Remove any unsupported connected files.')
 				buildApimartMuseVideoRequest(finalPrompt, { ...params, genMode: mode, refImages: uniqueImages, refAudios: uniqueAudios, refVideos: uniqueVideos, refPdfs: uniquePdfs })
 				refImages = await prepareMuseReferenceImages(this.app, uniqueImages, 'Muse Video')
+			} else if (activeProvider === 'apimart' && model.id.startsWith('seedance-')) {
+				const apimartSeedance = getApimartSeedanceModel(apiModelId)
+				if (apimartSeedance?.id !== model.id) throw new Error('APIMart Seedance model does not match the selected catalog model.')
+				if (upstream.otherFiles?.length) throw new Error('APIMart Seedance accepts only image, video, and audio references.')
+				buildApimartSeedanceRequest(apimartSeedance, finalPrompt, {
+					...params, genMode: mode, refImages: uniqueImages, refVideos: uniqueVideos, refAudios: uniqueAudios, refPdfs: uniquePdfs,
+				})
+				const uploads = []
+				for (const [paths, urls, kind, mimeType] of [
+					[uniqueImages, refImages, 'image', imageMimeType],
+					[uniqueVideos, refVideos, 'video', videoMimeType],
+					[uniqueAudios, refAudios, 'audio', audioMimeType],
+				] as const) {
+					for (const path of paths) {
+						const bytes = await this.app.vault.adapter.readBinary(normalizePath(path))
+						const imageMime = sniffImageMime(bytes)
+						const header = new TextDecoder().decode(bytes.slice(0, 12))
+						const knownAudio = header.startsWith('ID3') || (header.startsWith('RIFF') && header.endsWith('WAVE'))
+						if (!bytes.byteLength || header.startsWith('%PDF-') || (kind === 'image' ? !imageMime : imageMime || (kind === 'video' && knownAudio))) {
+							throw new Error(`An APIMart Seedance reference could not be recognized as ${kind} media.`)
+						}
+						const extension = getFileExtension(path, kind === 'image' ? 'png' : kind === 'video' ? 'mp4' : 'mp3')
+						const upload = await prepareReferenceUpload(bytes, `ref.${extension}`, imageMime ?? mimeType(path), 'APIMart Seedance reference')
+						uploads.push({ upload, urls })
+					}
+				}
+				// Prepare the complete set before uploading so invalid local media cannot trigger a partial upload.
+				for (const { upload, urls } of uploads) urls.push(await uploadPreparedRef(upload))
 			} else if (model.id === 'seed-audio-1.5') {
 				const splitVideo = mode === 'stem-separation' && uniqueVideos.length === 1 && !uniqueAudios.length
 				if (mode === 'stem-separation' && uniqueVideos.length && !splitVideo) throw new Error('Connect one video or one audio file for stem separation.')
