@@ -6,6 +6,10 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.56.0 — 2026-12-08
+
+- Add Alibaba Cloud Model Studio (DashScope) as an opt-in Happywan provider for text, first frame, first and last frames, and mixed image, video, and audio references. Keep the existing Pika connection and reference-only mode unchanged.
+
 ## 1.55.0 — 2026-12-07
 
 - Add opt-in Happywan reference-to-video on Pika, with ordered image, video, and audio references.
