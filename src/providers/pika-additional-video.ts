@@ -61,13 +61,13 @@ export function validatePikaReferenceDurations(limit: 30 | 45, videos: number[],
 	}
 }
 
-export async function validateHappywanMedia(app: App, { images, videos, audios }: Magi2References): Promise<void> {
+export async function validateHappywanMedia(app: App, { images, videos, audios }: Magi2References, videoLimitMb = 100): Promise<void> {
 	if (videos.some(path => !/\.(mp4|mov)$/i.test(path)) || audios.some(path => !/\.(wav|mp3)$/i.test(path))) {
 		throw new Error('Happywan references must use MP4 or MOV for video and WAV or MP3 for audio.')
 	}
 	for (const [paths, maxBytes, label] of [
 		[images, 30_000_000, 'images up to 30 MB'],
-		[videos, 100_000_000, 'videos up to 100 MB'],
+		[videos, videoLimitMb * 1_000_000, `videos up to ${videoLimitMb} MB`],
 		[audios, 15_000_000, 'audio clips up to 15 MB'],
 	] as const) {
 		for (const path of paths) {

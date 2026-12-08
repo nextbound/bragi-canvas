@@ -46,6 +46,15 @@ Example: Wan 2.7 (`src/models/wan.ts`) is one model with DashScope (aggregated, 
 
 When you add a model/provider, run the check; if it fails, fix the catalog rather than the script.
 
+## Happywan (DashScope)
+
+- Keep a single Happywan model. Pika stays reference-only and keeps its existing behavior. DashScope is an opt-in pairing on the existing Model Studio workspace connection.
+- The standard `happywan` API reuses DashScope async submit and polling. Text and frame modes send `reference_task_type: auto`; mixed media sends `reference`. Require exactly one image for first frame and exactly two ordered images for first/last frames, with no other media in either frame mode.
+- Send Adaptive ratio for frame inputs. For text and references, use the documented ratios, 480P/720P/1080P, 2–45 seconds or Auto (`-1`), and the existing audio control. Reference counts are limited to 50 images, 10 videos and 10 audio clips, with each timed modality totaling up to 45 seconds.
+- Prime, tail-only, editing and extension are not exposed in this pairing.
+
+Reference: [Model Studio API](https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference).
+
 ## MAGI-2 (Higgsfield)
 
 - Keep the stable Bragi model ID `magi-2`. The aggregated Higgsfield ID `sand/magi-2` routes to `text-to-video`, `image-to-video`, or `reference-to-video` under the same prefix. Use the existing request-ID status and MP4 download path for all modes.

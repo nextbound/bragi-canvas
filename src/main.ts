@@ -1,3 +1,4 @@
+import { validateDashScopeHappywanDurations, validateDashScopeHappywanInputs } from './providers/dashscope-happywan'
 import { HAPPYWAN_ID } from './models/happywan'
 import { validateHappywanInputs, validateHappywanMedia, validatePikaReferenceDurations } from './providers/pika-additional-video'
 import { validateMagi2Inputs, validateMagi2Media, type Magi2References } from './providers/higgsfield'
@@ -515,7 +516,7 @@ export default class BragiCanvas extends Plugin {
 			}
 			if (!prompt && !kling4PromptOptional(result.model.id, result.mode)) {
 				const upstream = getUpstreamInputs(getCanvasFromNode(node), node)
-				if (!allowsEmptyPrompt(result.model.id, result.mode, upstream.images.length, upstream.videos.length + upstream.audios.length, upstream.pdfs.length)) return
+				if (!allowsEmptyPrompt(result.model.id, result.mode, upstream.images.length, upstream.videos.length + upstream.audios.length, upstream.pdfs.length, result.activeProvider)) return
 			}
 			await this.executeGeneration(node, { ...result, prompt })
 		})
@@ -574,7 +575,8 @@ export default class BragiCanvas extends Plugin {
 			: [...upstreamPrompts, prompt].filter(Boolean)
 		const finalPrompt = allPrompts.join('\n')
 
-		const isHappywan = model.id === HAPPYWAN_ID && result.activeProvider === 'pika'
+		const isHappywan = model.id === HAPPYWAN_ID
+		const happywanDashScope = isHappywan && result.activeProvider === 'dashscope'
 		const specialVideoRefs = model.id === 'magi-2' || isHappywan ? {
 			images: getOrderedImages(canvas, node),
 			videos: [...new Set(upstream.videos)],
@@ -584,7 +586,8 @@ export default class BragiCanvas extends Plugin {
 		if (specialVideoRefs) {
 			if (isHappywan) {
 				if (upstream.otherFiles?.length) throw new Error('Happywan accepts only image, video, and audio references.')
-				validateHappywanInputs(finalPrompt, result.mode ?? 'reference-to-video', specialVideoRefs)
+				if (happywanDashScope) validateDashScopeHappywanInputs(finalPrompt, result.mode ?? 'text-to-video', specialVideoRefs)
+				else validateHappywanInputs(finalPrompt, result.mode ?? 'reference-to-video', specialVideoRefs)
 			} else validateMagi2Inputs(finalPrompt, result.mode ?? 'text-to-video', specialVideoRefs)
 		}
 
@@ -601,7 +604,7 @@ export default class BragiCanvas extends Plugin {
 			})
 		}
 
-		if (!specialVideoRefs && !finalPrompt.trim() && !kling4PromptOptional(model.id, result.mode) && !allowsEmptyPrompt(model.id, result.mode, upstream.images.length, upstream.videos.length + upstream.audios.length, upstream.pdfs.length)) {
+		if (!specialVideoRefs && !finalPrompt.trim() && !kling4PromptOptional(model.id, result.mode) && !allowsEmptyPrompt(model.id, result.mode, upstream.images.length, upstream.videos.length + upstream.audios.length, upstream.pdfs.length, result.activeProvider)) {
 			new Notice('No prompt to generate from')
 			return null
 		}
@@ -747,12 +750,13 @@ export default class BragiCanvas extends Plugin {
 				refAudios = prepared.refAudios
 				refPdfs = prepared.refPdfs
 			} else if (specialVideoRefs) {
-				if (model.id === HAPPYWAN_ID) await validateHappywanMedia(this.app, specialVideoRefs)
+				if (model.id === HAPPYWAN_ID) await validateHappywanMedia(this.app, specialVideoRefs, activeProvider === 'dashscope' ? 200 : 100)
 				else await validateMagi2Media(this.app, specialVideoRefs)
-				if (activeProvider === 'pika' && (specialVideoRefs.videos.length || specialVideoRefs.audios.length)) {
+				if ((activeProvider === 'pika' || (activeProvider === 'dashscope' && model.id === HAPPYWAN_ID)) && (specialVideoRefs.videos.length || specialVideoRefs.audios.length)) {
 					const videos = await Promise.all(specialVideoRefs.videos.map(path => readKling4MediaDuration(this.app, path, 'video')))
 					const audios = await Promise.all(specialVideoRefs.audios.map(path => readKling4MediaDuration(this.app, path, 'audio')))
-					validatePikaReferenceDurations(model.id === HAPPYWAN_ID ? 45 : 30, videos, audios)
+					if (activeProvider === 'dashscope') validateDashScopeHappywanDurations(videos, audios)
+					else validatePikaReferenceDurations(model.id === HAPPYWAN_ID ? 45 : 30, videos, audios)
 				}
 				for (const path of specialVideoRefs.images) refImages.push(await this.prepareReferenceMedia(activeProvider, model, 'image', path))
 				for (const path of specialVideoRefs.videos) refVideos.push(await this.prepareReferenceMedia(activeProvider, model, 'video', path))
