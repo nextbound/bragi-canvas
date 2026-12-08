@@ -99,6 +99,12 @@ try {
 			watermark: false, reference_image_urls: [image, image2], reference_video_urls: [video], reference_audio_urls: [audio] },
 	})
 	assert.equal(happy({ duration: 'auto' }).body.duration, 'auto')
+	assert.deepEqual(happy({ refImages: [], refVideos: [], duration: 'auto' }, 'Follow Audio 1'), {
+		path: '/v1/media/alibaba/happywan/reference-to-video',
+		body: { prompt: 'Follow Audio 1', duration: 'auto', resolution: '480p', ratio: 'adaptive', audio: false,
+			watermark: false, reference_audio_urls: [audio] },
+	})
+	assert.throws(() => happy({ genMode: 'first-frame' }), /only supports reference-to-video/)
 	assert.throws(() => happy({ duration: 46 }), /2 to 45/)
 	assert.throws(() => happy({ refImages: Array(51).fill(image) }), /50 images/)
 	assert.throws(() => happy({ refPdfs: [image] }), /PDF references/)

@@ -905,7 +905,12 @@ export function showGenerateBar(
 		if (m.type === 'text') return textUpstreamIssue(m) === null
 		// Image and audio models — always compatible for now
 		if (m.type !== 'video') return true
-		if (m.id === HAPPYWAN_ID) return upstreamImageCount + upstreamVideoCount + upstreamAudioCount > 0
+		if (m.id === HAPPYWAN_ID) {
+			const { provider } = resolveProvider(m, settings)
+			const modes = getProviderModes(m, provider)
+			const hasMedia = upstreamImageCount + upstreamVideoCount + upstreamAudioCount > 0
+			return modes.includes(hasMedia ? 'reference-to-video' : 'text-to-video')
+		}
 		// No special inputs — only text-to-video models can run without refs.
 		if (upstreamImageCount === 0 && upstreamVideoCount === 0) return m.modes.includes('text-to-video')
 		// Has video input — needs a video-input mode. Motion Control also qualifies,
@@ -1137,7 +1142,7 @@ export function showGenerateBar(
 				}
 			}
 
-			if (!prompt && !kling4PromptOptional(selectedModel?.id || '', selectedMode) && !allowsEmptyPrompt(selectedModel?.id, selectedMode, upstreamImageCount, upstreamVideoCount + upstreamAudioCount, upstreamPdfCount) && !(canvas && (await getOrderedPrompts(canvas, node, app)).some(text => text.trim()))) {
+			if (!prompt && !kling4PromptOptional(selectedModel?.id || '', selectedMode) && !allowsEmptyPrompt(selectedModel?.id, selectedMode, upstreamImageCount, upstreamVideoCount + upstreamAudioCount, upstreamPdfCount, selectedModel ? resolveProvider(selectedModel, settings).provider : undefined) && !(canvas && (await getOrderedPrompts(canvas, node, app)).some(text => text.trim()))) {
 				new Notice('Bragi canvas: no prompt found in this node')
 				return
 			}
