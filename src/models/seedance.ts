@@ -1,23 +1,49 @@
-import type { ModelConfig } from './types'
+import type { ModelConfig, ModelParam, VideoMode } from './types'
 
-const seedance25DurationOptions = [
-	{ label: 'Auto', value: '-1' },
-	...Array.from({ length: 27 }, (_, index) => {
+const seedance2Modes: VideoMode[] = ['text-to-video', 'first-frame', 'image-ref', 'video-ref']
+const apimartModes: VideoMode[] = ['text-to-video', 'first-frame', 'first-last-frame', 'image-ref', 'video-ref']
+
+function durationOptions(maximum: number) {
+	return Array.from({ length: maximum - 3 }, (_, index) => {
 		const seconds = index + 4
 		return { label: `${seconds}s`, value: String(seconds) }
-	}),
+	})
+}
+
+const autoDuration = { label: 'Auto', value: '-1' }
+const shortDurations = durationOptions(15)
+const longDurations = durationOptions(30)
+const adaptiveOnly = [{ label: 'Adaptive', value: 'adaptive' }]
+const seedance2FastRatios = ['16:9', '9:16', '1:1'].map(value => ({ label: value, value }))
+const seedance2Ratios = [...seedance2FastRatios, ...['4:3', '3:4'].map(value => ({ label: value, value }))]
+const seedance25Ratios = [
+	...adaptiveOnly,
+	...['16:9', '4:3', '1:1', '3:4', '9:16', '21:9'].map(value => ({ label: value, value })),
 ]
+const seedance25FrameRatios = {
+	'first-frame': adaptiveOnly,
+	'first-last-frame': adaptiveOnly,
+}
 
-const seedance25AdaptiveOnly = [{ label: 'Adaptive', value: 'adaptive' }]
-
-const seedance25ResolutionOptions = [
+const fastResolutions = [
 	{ label: '480p', value: '480p' },
 	{ label: '720p', value: '720p' },
-	{ label: '1080p', value: '1080p' },
 ]
+const seedance25Resolutions = [...fastResolutions, { label: '1080p', value: '1080p' }]
+const resolutions4k = [...seedance25Resolutions, { label: '4K', value: '4k' }]
+// Draft is offered only by providers that implement the draft-to-final flow.
+const draftResolutions = [{ label: 'Draft', value: 'draft' }, ...seedance25Resolutions]
 
-// Draft is offered only by providers that implement the draft -> final flow (see seedance-draft.ts).
-const seedance25DraftResolutionOptions = [{ label: 'Draft', value: 'draft' }, ...seedance25ResolutionOptions]
+const generateAudio: ModelParam = {
+	id: 'generate_audio',
+	label: 'Audio',
+	type: 'select',
+	options: [
+		{ label: 'On', value: 'true' },
+		{ label: 'Off', value: 'false' },
+	],
+	default: 'true',
+}
 
 export const seedance25: ModelConfig = {
 	id: 'seedance-2.5',
@@ -31,38 +57,25 @@ export const seedance25: ModelConfig = {
 			refDelivery: { image: 'native_asset', video: 'native_asset', audio: 'native_asset', nativeAssetProvider: 'byteplus' },
 		},
 		svnewapi: { apiModelId: 'sv-seedance-2.5' },
+		apimart: { apiModelId: 'seedance-2.5', modes: apimartModes },
 	},
-	modes: ['text-to-video', 'first-frame', 'first-last-frame', 'image-ref', 'video-ref', 'video-extend', 'video-edit'],
+	modes: [...apimartModes, 'video-extend', 'video-edit'],
 	params: [
 		{
 			id: 'duration',
 			label: 'Duration',
 			type: 'select',
-			options: seedance25DurationOptions,
-			optionsByMode: {
-				'video-edit': [{ label: 'Auto', value: '-1' }],
-			},
+			options: [autoDuration, ...longDurations],
+			optionsByMode: { 'video-edit': [autoDuration] },
 			default: '-1',
+			providerOverrides: { apimart: { options: longDurations, optionsByMode: {}, default: '5' } },
 		},
 		{
 			id: 'ratio',
 			label: 'Ratio',
 			type: 'select',
-			options: [
-				...seedance25AdaptiveOnly,
-				{ label: '16:9', value: '16:9' },
-				{ label: '4:3', value: '4:3' },
-				{ label: '1:1', value: '1:1' },
-				{ label: '3:4', value: '3:4' },
-				{ label: '9:16', value: '9:16' },
-				{ label: '21:9', value: '21:9' },
-			],
-			optionsByMode: {
-				'first-frame': seedance25AdaptiveOnly,
-				'first-last-frame': seedance25AdaptiveOnly,
-				'video-extend': seedance25AdaptiveOnly,
-				'video-edit': seedance25AdaptiveOnly,
-			},
+			options: seedance25Ratios,
+			optionsByMode: { ...seedance25FrameRatios, 'video-extend': adaptiveOnly, 'video-edit': adaptiveOnly },
 			default: 'adaptive',
 		},
 		{
@@ -70,22 +83,14 @@ export const seedance25: ModelConfig = {
 			label: 'Resolution',
 			type: 'select',
 			providerOverrides: {
-				byteplus: { options: seedance25DraftResolutionOptions },
-				svnewapi: { options: seedance25DraftResolutionOptions },
+				byteplus: { options: draftResolutions },
+				svnewapi: { options: draftResolutions },
+				apimart: { options: resolutions4k },
 			},
-			options: seedance25ResolutionOptions,
+			options: seedance25Resolutions,
 			default: '720p',
 		},
-		{
-			id: 'generate_audio',
-			label: 'Audio',
-			type: 'select',
-			options: [
-				{ label: 'On', value: 'true' },
-				{ label: 'Off', value: 'false' },
-			],
-			default: 'true',
-		},
+		generateAudio,
 		{
 			id: 'output_format',
 			label: 'Format',
@@ -95,8 +100,37 @@ export const seedance25: ModelConfig = {
 				{ label: 'MOV', value: 'mov' },
 			],
 			default: 'mp4',
+			providerOverrides: { apimart: { hidden: true } },
 		},
 	],
+}
+
+function seedance2Params(fast: boolean, apimartOnly = false): ModelParam[] {
+	return [
+		{
+			id: 'duration',
+			label: 'Duration',
+			type: 'select',
+			options: apimartOnly ? shortDurations : [autoDuration, ...shortDurations],
+			default: '5',
+			...(apimartOnly ? {} : { providerOverrides: { apimart: { options: shortDurations } } }),
+		},
+		{
+			id: 'ratio',
+			label: 'Ratio',
+			type: 'select',
+			options: fast ? seedance2FastRatios : seedance2Ratios,
+			default: '16:9',
+		},
+		{
+			id: 'resolution',
+			label: 'Resolution',
+			type: 'select',
+			options: fast ? fastResolutions : resolutions4k,
+			default: '720p',
+		},
+		generateAudio,
+	]
 }
 
 export const seedance2: ModelConfig = {
@@ -104,74 +138,16 @@ export const seedance2: ModelConfig = {
 	name: 'Seedance 2.0',
 	type: 'video',
 	supportedProviders: {
-		bytedance: { apiModelId: 'doubao-seedance-2-0-260128', editableApiModelId: true },
-		byteplus: { apiModelId: 'dreamina-seedance-2-0-260128', editableApiModelId: true, refDelivery: { image: 'native_asset', video: 'native_asset', audio: 'native_asset', nativeAssetProvider: 'byteplus' } },
-		fal: { apiModelId: 'bytedance/seedance-2.0' },
-		tokenrouter: { apiModelId: 'dreamina-seedance-2-0-260128', refDelivery: { image: 'native_asset', video: 'native_asset', audio: 'native_asset', nativeAssetProvider: 'tokenrouter' } },
-		token360: { apiModelId: 'seedance-2.0', refDelivery: { image: 'native_asset', nativeAssetProvider: 'token360' } },
-		// Gateway (byteplus-seedance-2 / Ark) builds content[] with reference roles from
-		// top-level images/audios/videos — full ref support including audio-driven + video-ref.
-		svnewapi: { apiModelId: 'sv-seedance-2.0', modes: ['text-to-video', 'first-frame', 'image-ref', 'video-ref'] },
+		bytedance: { apiModelId: 'doubao-seedance-2-0-260128', editableApiModelId: true, modes: seedance2Modes },
+		byteplus: { apiModelId: 'dreamina-seedance-2-0-260128', editableApiModelId: true, modes: seedance2Modes, refDelivery: { image: 'native_asset', video: 'native_asset', audio: 'native_asset', nativeAssetProvider: 'byteplus' } },
+		fal: { apiModelId: 'bytedance/seedance-2.0', modes: seedance2Modes },
+		tokenrouter: { apiModelId: 'dreamina-seedance-2-0-260128', refDelivery: { image: 'native_asset', video: 'native_asset', audio: 'native_asset', nativeAssetProvider: 'tokenrouter' }, modes: seedance2Modes },
+		token360: { apiModelId: 'seedance-2.0', modes: seedance2Modes, refDelivery: { image: 'native_asset', nativeAssetProvider: 'token360' } },
+		svnewapi: { apiModelId: 'sv-seedance-2.0', modes: seedance2Modes },
+		apimart: { apiModelId: 'seedance-2.0' },
 	},
-	modes: ['text-to-video', 'first-frame', 'image-ref', 'video-ref'],
-	params: [
-		{
-			id: 'duration',
-			label: 'Duration',
-			type: 'select',
-			options: [
-				{ label: 'Auto', value: '-1' },
-				{ label: '4s', value: '4' },
-				{ label: '5s', value: '5' },
-				{ label: '6s', value: '6' },
-				{ label: '7s', value: '7' },
-				{ label: '8s', value: '8' },
-				{ label: '9s', value: '9' },
-				{ label: '10s', value: '10' },
-				{ label: '11s', value: '11' },
-				{ label: '12s', value: '12' },
-				{ label: '13s', value: '13' },
-				{ label: '14s', value: '14' },
-				{ label: '15s', value: '15' },
-			],
-			default: '5',
-		},
-		{
-			id: 'ratio',
-			label: 'Ratio',
-			type: 'select',
-			options: [
-				{ label: '16:9', value: '16:9' },
-				{ label: '9:16', value: '9:16' },
-				{ label: '1:1', value: '1:1' },
-				{ label: '4:3', value: '4:3' },
-				{ label: '3:4', value: '3:4' },
-			],
-			default: '16:9',
-		},
-		{
-			id: 'resolution',
-			label: 'Resolution',
-			type: 'select',
-			options: [
-				{ label: '480p', value: '480p' },
-				{ label: '720p', value: '720p' },
-				{ label: '1080p', value: '1080p' },
-				{ label: '4K', value: '4k' },
-			],
-			default: '720p',
-		},
-		{
-			id: 'generate_audio',
-			label: 'Audio',
-			type: 'select',
-			options: [
-				{ label: 'On', value: 'true' },
-				{ label: 'Off', value: 'false' },
-			],
-			default: 'true',
-		},
-	],
+	modes: apimartModes,
+	params: seedance2Params(false),
 }
 
 export const seedance2Fast: ModelConfig = {
@@ -179,64 +155,37 @@ export const seedance2Fast: ModelConfig = {
 	name: 'Seedance 2.0 Fast',
 	type: 'video',
 	supportedProviders: {
-		bytedance: { apiModelId: 'doubao-seedance-2-0-fast-260128', editableApiModelId: true },
-		byteplus: { apiModelId: 'dreamina-seedance-2-0-fast-260128', editableApiModelId: true, refDelivery: { image: 'native_asset', video: 'native_asset', audio: 'native_asset', nativeAssetProvider: 'byteplus' } },
-		tokenrouter: { apiModelId: 'dreamina-seedance-2-0-fast-260128', refDelivery: { image: 'native_asset', video: 'native_asset', audio: 'native_asset', nativeAssetProvider: 'tokenrouter' } },
-		token360: { apiModelId: 'seedance-2.0-fast', refDelivery: { image: 'native_asset', nativeAssetProvider: 'token360' } },
+		bytedance: { apiModelId: 'doubao-seedance-2-0-fast-260128', editableApiModelId: true, modes: seedance2Modes },
+		byteplus: { apiModelId: 'dreamina-seedance-2-0-fast-260128', editableApiModelId: true, modes: seedance2Modes, refDelivery: { image: 'native_asset', video: 'native_asset', audio: 'native_asset', nativeAssetProvider: 'byteplus' } },
+		tokenrouter: { apiModelId: 'dreamina-seedance-2-0-fast-260128', refDelivery: { image: 'native_asset', video: 'native_asset', audio: 'native_asset', nativeAssetProvider: 'tokenrouter' }, modes: seedance2Modes },
+		token360: { apiModelId: 'seedance-2.0-fast', modes: seedance2Modes, refDelivery: { image: 'native_asset', nativeAssetProvider: 'token360' } },
+		apimart: { apiModelId: 'seedance-2.0-fast' },
 	},
-	modes: ['text-to-video', 'first-frame', 'image-ref', 'video-ref'],
+	modes: apimartModes,
+	params: seedance2Params(true),
+}
+
+export const seedance2Mini: ModelConfig = {
+	id: 'seedance-2.0-mini',
+	name: 'Seedance 2.0 Mini',
+	type: 'video',
+	supportedProviders: { apimart: { apiModelId: 'seedance-2.0-mini' } },
+	modes: apimartModes,
+	params: seedance2Params(true, true),
+}
+
+export const seedance25Flash: ModelConfig = {
+	id: 'seedance-2.5-flash',
+	name: 'Seedance 2.5 Flash',
+	type: 'video',
+	supportedProviders: { apimart: { apiModelId: 'seedance-2-5-flash' } },
+	modes: apimartModes,
 	params: [
-		{
-			id: 'duration',
-			label: 'Duration',
-			type: 'select',
-			options: [
-				{ label: 'Auto', value: '-1' },
-				{ label: '4s', value: '4' },
-				{ label: '5s', value: '5' },
-				{ label: '6s', value: '6' },
-				{ label: '7s', value: '7' },
-				{ label: '8s', value: '8' },
-				{ label: '9s', value: '9' },
-				{ label: '10s', value: '10' },
-				{ label: '11s', value: '11' },
-				{ label: '12s', value: '12' },
-				{ label: '13s', value: '13' },
-				{ label: '14s', value: '14' },
-				{ label: '15s', value: '15' },
-			],
-			default: '5',
-		},
-		{
-			id: 'ratio',
-			label: 'Ratio',
-			type: 'select',
-			options: [
-				{ label: '16:9', value: '16:9' },
-				{ label: '9:16', value: '9:16' },
-				{ label: '1:1', value: '1:1' },
-			],
-			default: '16:9',
-		},
-		{
-			id: 'resolution',
-			label: 'Resolution',
-			type: 'select',
-			options: [
-				{ label: '480p', value: '480p' },
-				{ label: '720p', value: '720p' },
-			],
-			default: '720p',
-		},
-		{
-			id: 'generate_audio',
-			label: 'Audio',
-			type: 'select',
-			options: [
-				{ label: 'On', value: 'true' },
-				{ label: 'Off', value: 'false' },
-			],
-			default: 'true',
-		},
+		{ id: 'duration', label: 'Duration', type: 'select', options: longDurations, default: '5' },
+		{ id: 'ratio', label: 'Ratio', type: 'select', options: seedance25Ratios, optionsByMode: seedance25FrameRatios, default: 'adaptive' },
+		{ id: 'resolution', label: 'Resolution', type: 'select', options: fastResolutions, default: '720p' },
+		generateAudio,
 	],
 }
+
+export const apimartSeedanceModels = [seedance25, seedance2, seedance2Fast, seedance2Mini, seedance25Flash]
