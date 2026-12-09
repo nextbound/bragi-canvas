@@ -21,6 +21,17 @@ function isReferenceFile(file: { path: string }): boolean {
 	return /\.(?:canvas|md)$/i.test(file.path)
 }
 
+// Obsidian indexes saved Markdown. Use a lightweight link scan for Canvas text,
+// unindexed notes, and unsaved editors, where index data may be missing.
+const INLINE_LINK = /\[\[([^\]\n]+)\]\]|\]\(\s*(<[^>\n]+>|(?:\\.|[^\s()\\]|\([^()\n]*\))+)|\b(?:src|href)\s*=\s*["']([^"']+)["']/gi
+
+function linkFileName(link: string): string {
+	const path = getLinkpath(link.trim().replace(/^<|>$/g, '').split('|', 1)[0]).replace(/\\([ ()])/g, '$1')
+	if (/^[a-z][a-z0-9+.-]*:\/\//i.test(path)) return ''
+	const base = path.slice(path.lastIndexOf('/') + 1)
+	try { return decodeURIComponent(base).toLowerCase() } catch { return base.toLowerCase() }
+}
+
 export async function findUnusedAssets(app: App, outputDir: string, getProtectedPaths: () => string[]): Promise<UnusedAsset[]> {
 	const { vault, metadataCache, workspace } = app
 	const files = vault.getFiles()
@@ -28,42 +39,51 @@ export async function findUnusedAssets(app: App, outputDir: string, getProtected
 	const candidates = files.filter(file => file.path.startsWith(prefix))
 		.map(file => ({ path: file.path, ...file.stat }))
 	if (!candidates.length) return []
-	const fileNames = candidates.map(file => file.path.slice(file.path.lastIndexOf('/') + 1).toLowerCase())
+	const candidatesByName = new Map<string, string[]>()
+	for (const { path } of candidates) {
+		const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase()
+		const stem = name.replace(/\.[^.]+$/, '')
+		for (const key of new Set([name, stem])) {
+			const paths = candidatesByName.get(key) ?? []
+			paths.push(path)
+			candidatesByName.set(key, paths)
+		}
+	}
 
 	const referenced = new Set<string>()
 	const protect = (path: string) => referenced.add(normalizePath(path))
-	const protectText = (text: string) => {
-		// Live and unindexed text can contain links that the cache has not resolved yet.
-		const plain = text.toLowerCase()
-		let decoded = plain
-		try { decoded = decodeURIComponent(plain) } catch { /* Keep checking literal text. */ }
-		for (const [index, fileName] of fileNames.entries()) {
-			if (plain.includes(fileName) || decoded.includes(fileName)) protect(candidates[index].path)
-		}
+	const protectLink = (link: string, sourcePath: string) => {
+		const paths = candidatesByName.get(linkFileName(link))
+		if (!paths) return
+		const target = metadataCache.getFirstLinkpathDest(getLinkpath(link), sourcePath)
+		if (target) protect(target.path)
+		else for (const path of paths) protect(path)
 	}
-	const protectCanvas = (data: unknown) => {
+	const protectText = (text: string, sourcePath: string) => {
+		for (const [, wiki, markdown, html] of text.matchAll(INLINE_LINK)) protectLink(wiki ?? markdown ?? html, sourcePath)
+	}
+	const protectCanvas = (data: unknown, sourcePath: string) => {
 		for (const node of readCanvasNodes(data)) {
 			if (typeof node !== 'object' || node === null) continue
 			if ('file' in node && typeof node.file === 'string') protect(node.file)
 			if ('background' in node && typeof node.background === 'string') protect(node.background)
-			if ('text' in node && typeof node.text === 'string') protectText(node.text)
+			if ('text' in node && typeof node.text === 'string') protectText(node.text, sourcePath)
 		}
 	}
 	const inspectReferenceFile = async (file: TFile): Promise<void> => {
 		try {
 			if (file.extension.toLowerCase() === 'canvas') {
-				protectCanvas(JSON.parse(await vault.cachedRead(file)))
+				protectCanvas(JSON.parse(await vault.cachedRead(file)), file.path)
 				return
 			}
 			const cache = metadataCache.getFileCache(file)
 			if (!cache) {
-				protectText(await vault.cachedRead(file))
+				protectText(await vault.cachedRead(file), file.path)
 				return
 			}
 			for (const path of Object.keys(metadataCache.resolvedLinks[file.path] ?? {})) protect(path)
 			for (const { link } of [...(cache.links ?? []), ...(cache.embeds ?? []), ...(cache.frontmatterLinks ?? [])]) {
-				const target = metadataCache.getFirstLinkpathDest(getLinkpath(link), file.path)
-				if (target) protect(target.path)
+				protectLink(link, file.path)
 			}
 		} catch {
 			throw new Error(`Could not check references in "${file.path}".`)
@@ -76,10 +96,10 @@ export async function findUnusedAssets(app: App, outputDir: string, getProtected
 	}
 	for (const leaf of workspace.getLeavesOfType('canvas')) {
 		const view = leaf.view as CanvasView
-		if (view.canvas) protectCanvas(view.canvas.getData())
+		if (view.canvas) protectCanvas(view.canvas.getData(), view.file?.path ?? '')
 	}
 	for (const { view } of workspace.getLeavesOfType('markdown')) {
-		if (view instanceof MarkdownView) protectText(view.editor.getValue())
+		if (view instanceof MarkdownView) protectText(view.editor.getValue(), view.file?.path ?? '')
 	}
 	for (const path of getProtectedPaths()) protect(path)
 	return candidates.filter(file => !referenced.has(file.path)).sort((a, b) => a.path.localeCompare(b.path))
