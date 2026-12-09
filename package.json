@@ -65,6 +65,7 @@
     "test:task-wait-states": "node scripts/verify-task-wait-states.mjs",
     "test:mcp-boundary": "node scripts/verify-mcp-boundary.mjs",
     "test:migration": "node scripts/verify-migration.mjs",
+    "test:general-settings": "node scripts/verify-general-settings.mjs",
     "test:generation-context": "node scripts/verify-generation-context.mjs",
     "test:placeholder-failure-race": "node scripts/verify-placeholder-failure-race.mjs",
     "check:version": "node scripts/check-version.mjs",

@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument -- Obsidian Canvas internals and provider payloads are runtime-shaped data that this plugin narrows at use sites. */
-import { App, Menu, Modal, Notice, PluginSettingTab, Setting, setIcon } from 'obsidian'
+import { App, Menu, Modal, Notice, PluginSettingTab, Setting, setIcon, type ButtonComponent } from 'obsidian'
+import { promises as fs } from 'fs'
 import type BragiCanvas from './main'
 import { ALL_MODELS, getActiveProvider, isApiModelIdEditable, type GenerationType, type ModelConfig } from './models'
 import { disableModel, getConnectedConfiguredProviderIds, getConnectedProviderIds, isAddedModel } from './provider-model-prefs'
@@ -8,7 +9,9 @@ import { AddProviderModal } from './ui/add-provider-modal'
 import { AddModelModal, MODEL_TYPES } from './ui/add-model-modal'
 import { ModelIdModal } from './ui/model-id-modal'
 import { settingsIconButton, settingsSearch, settingsTabs, showAnchoredMenu } from './ui/settings-controls'
-import { migrateSettings } from './settings-migrations'
+import { exportProviderCredentials, readProviderCredentials } from './provider-credentials'
+import { cleanUnusedAssets, findUnusedAssets, formatAssetSize, unusedAssetSummary, type UnusedAsset } from './unused-assets'
+import { getSaveDialog } from './import-export'
 import { BYTEPLUS_SEEDANCE_ENDPOINT } from './providers/seedance-endpoints'
 import { errorMessage } from './task-errors'
 
@@ -255,16 +258,17 @@ export class BragiSettingTab extends PluginSettingTab {
 	}
 
 	private renderGeneral(containerEl: HTMLElement): void {
-		new Setting(containerEl)
-			.setName('Clean up unused files')
-			.setDesc('Delete bragi-generated files that are indexed for the active canvas but no longer used there')
-			.addButton(btn => btn
-				.setButtonText('Clean up')
-				.onClick(() => {
-					void this.cleanUpUnusedAssets()
-				}))
+		const section = containerEl.createDiv({ cls: 'bragi-general-settings' })
+		const cleanup = new Setting(section)
+			.setName('Free up space')
+		cleanup.descEl.setAttribute('role', 'status')
+		cleanup.addButton(button => {
+			button.setButtonText('Clean up').setDisabled(true)
+				.onClick(() => { void this.openCleanup(cleanup, button) })
+			void this.refreshUnusedAssets(cleanup, button)
+		})
 
-		const importInput = containerEl.createEl('input', {
+		const importInput = section.createEl('input', {
 			type: 'file',
 			cls: 'bragi-hidden',
 		})
@@ -272,19 +276,16 @@ export class BragiSettingTab extends PluginSettingTab {
 		importInput.addEventListener('change', () => {
 			const file = importInput.files?.[0]
 			importInput.value = ''
-			if (!file) return
-			void this.handleSettingsImportFile(file)
+			if (file) void this.handleCredentialFile(file)
 		})
 
-		new Setting(containerEl)
-			.setName('Import settings')
-			.setDesc('Choose a data.json file. If it looks valid, you can replace your current settings.')
-			.addButton(btn => btn
-				.setButtonText('Choose file')
-				.onClick(() => importInput.click()))
+		new Setting(section)
+			.setName('Import and export credentials')
+			.setDesc('All provider credentials in one JSON file.')
+			.addButton(button => button.setButtonText('Import').onClick(() => importInput.click()))
+			.addButton(button => button.setButtonText('Export').onClick(() => this.confirmCredentialExport()))
 
-		this.renderCloudStorageSection(containerEl)
-
+		this.renderCloudStorageSection(section)
 	}
 
 	private renderMcp(containerEl: HTMLElement): void {
@@ -337,12 +338,7 @@ export class BragiSettingTab extends PluginSettingTab {
 	private renderCloudStorageSection(containerEl: HTMLElement): void {
 		new Setting(containerEl)
 			.setName('Temporary cloud')
-			.setDesc('Briefly hosts your files so model apis can fetch them. Scheduled to expire after one day.')
-			.addDropdown(dd => {
-				dd.addOption('bragi', 'Bragi')
-				dd.setValue('bragi')
-				dd.setDisabled(true)
-			})
+			.setDesc('Bragi hosts your files for 24 hours so models can fetch them.')
 			.addButton(btn => btn
 				.setButtonText('Test')
 				.onClick(() => {
@@ -395,88 +391,89 @@ export class BragiSettingTab extends PluginSettingTab {
 		renderList()
 	}
 
-	private async handleSettingsImportFile(file: File): Promise<void> {
-		if (!file.name.toLowerCase().endsWith('.json')) {
-			this.showImportFailedModal()
-			return
-		}
-
-		let parsed: unknown
+	private async handleCredentialFile(file: File): Promise<void> {
+		let credentials: ReturnType<typeof readProviderCredentials>
 		try {
-			parsed = JSON.parse(await file.text())
-		} catch {
-			this.showImportFailedModal()
+			const data: unknown = JSON.parse(await file.text())
+			credentials = readProviderCredentials(data)
+		} catch (error: unknown) {
+			const modal = new Modal(this.app)
+			modal.modalEl.addClass('bragi-modal')
+			modal.setTitle("Can't import credentials")
+			modal.contentEl.createEl('p', {
+				text: error instanceof SyntaxError ? 'Choose a Bragi credentials export or a plugin data.json file.' : errorMessage(error),
+			})
+			modal.contentEl.createDiv({ cls: 'modal-button-container' })
+				.createEl('button', { text: 'Close' }).addEventListener('click', () => modal.close())
+			modal.open()
 			return
 		}
 
-		const result = migrateSettings(parsed, DEFAULT_SETTINGS, { requireRecognizable: true, strict: true })
-		if (!result.valid) {
-			this.showImportFailedModal()
-			return
+		const modal = new Modal(this.app)
+		modal.modalEl.addClass('bragi-modal')
+		modal.setTitle('Import credentials?')
+		modal.contentEl.createEl('p', { text: `Replace the credentials for these providers using "${file.name}".` })
+		const list = modal.contentEl.createEl('ul')
+		for (const name of credentials.names) list.createEl('li', { text: name })
+		modal.contentEl.createEl('p', { text: 'Only import credentials from a source you trust.' })
+		const actions = modal.contentEl.createDiv({ cls: 'modal-button-container' })
+		actions.createEl('button', { text: 'Cancel' }).addEventListener('click', () => modal.close())
+		const confirm = actions.createEl('button', { text: 'Import', cls: 'bragi-settings-primary' })
+		confirm.addEventListener('click', () => {
+			confirm.disabled = true
+			const settings = this.plugin.settings
+			const previous = settings.providers
+			const next = { ...previous, ...credentials.values }
+			settings.providers = next
+			void this.plugin.saveSettings().then(() => {
+				modal.close()
+				new Notice('Provider credentials imported')
+			}).catch(() => {
+				if (settings.providers === next) settings.providers = previous
+				new Notice('Could not save the imported credentials.')
+			}).finally(() => { confirm.disabled = false })
+		})
+		modal.open()
+	}
+
+	private confirmCredentialExport(): void {
+		const modal = new Modal(this.app)
+		modal.modalEl.addClass('bragi-modal')
+		modal.setTitle('Export credentials?')
+		modal.contentEl.createEl('p', {
+			text: 'This JSON file stores your provider credentials in plain text. Save it somewhere private.',
+		})
+		const actions = modal.contentEl.createDiv({ cls: 'modal-button-container' })
+		actions.createEl('button', { text: 'Cancel' }).addEventListener('click', () => modal.close())
+		const confirm = actions.createEl('button', { text: 'Export', cls: 'bragi-settings-primary' })
+		confirm.addEventListener('click', () => {
+			confirm.disabled = true
+			void this.saveCredentialExport(modal.contentEl.ownerDocument).then(saved => {
+				if (saved) modal.close()
+			}).catch(() => new Notice('Could not export provider credentials.')).finally(() => { confirm.disabled = false })
+		})
+		modal.open()
+	}
+
+	private async saveCredentialExport(document: Document): Promise<boolean> {
+		const fileName = 'bragi-provider-credentials.json'
+		const dialog = getSaveDialog()
+		if (dialog) {
+			const path = dialog.showSaveDialogSync({ defaultPath: fileName, filters: [{ name: 'JSON', extensions: ['json'] }] })
+			if (!path) return false
+			await fs.writeFile(path, exportProviderCredentials(this.plugin.settings.providers), { mode: 0o600 })
+			new Notice('Provider credentials exported')
+			return true
 		}
 
-		this.showImportConfirmModal(file.name, result.settings)
-	}
-
-	private showImportFailedModal(): void {
-		const modal = new Modal(this.app)
-		modal.modalEl.classList.add('bragi-modal')
-		modal.titleEl.setText('Can\'t import this file')
-		modal.contentEl.createEl('p', {
-			text: 'This does not look like a settings file. Please choose data.json from a plugin folder.',
-		})
-		modal.contentEl.createEl('p', {
-			text: 'No settings were changed.',
-			cls: 'mod-muted',
-		})
-
-		const row = modal.contentEl.createDiv({ cls: 'modal-button-container' })
-		const closeBtn = row.createEl('button', { text: 'Close' })
-		closeBtn.addEventListener('click', () => modal.close())
-		modal.open()
-	}
-
-	private showImportConfirmModal(fileName: string, importedSettings: BragiSettings): void {
-		const modal = new Modal(this.app)
-		modal.modalEl.classList.add('bragi-modal')
-		modal.titleEl.setText('Import settings?')
-		modal.contentEl.createEl('p', {
-			text: `The file "${fileName}" looks OK.`,
-		})
-		modal.contentEl.createEl('p', {
-			text: 'This will replace your current settings, including providers, model list, model order, and local server options.',
-		})
-		modal.contentEl.createEl('p', {
-			text: 'This can\'t be undone. Only import a file from someone you trust because it can include API keys.',
-			cls: 'mod-warning',
-		})
-
-		const row = modal.contentEl.createDiv({ cls: 'modal-button-container' })
-		const cancelBtn = row.createEl('button', { text: 'Cancel' })
-		cancelBtn.addEventListener('click', () => modal.close())
-
-		const importBtn = row.createEl('button', { text: 'Import settings', cls: 'mod-destructive' })
-		importBtn.classList.add('bragi-danger-button')
-		importBtn.addEventListener('click', () => {
-			void (async () => {
-				const previousSettings = this.plugin.settings
-				try {
-					this.plugin.settings = importedSettings
-					await this.plugin.saveSettings()
-					this.plugin.stopMcpServer()
-					if (this.plugin.settings.mcpEnabled) this.plugin.startMcpServer()
-					modal.close()
-					this.renderSettings()
-					new Notice('Settings imported')
-				} catch (err) {
-					this.plugin.settings = previousSettings
-					console.error('Bragi Canvas: settings import failed', err)
-					new Notice('Import failed. No settings were changed.')
-				}
-			})()
-		})
-
-		modal.open()
+		const url = URL.createObjectURL(new Blob([exportProviderCredentials(this.plugin.settings.providers)], { type: 'application/json' }))
+		const link = document.body.createEl('a', { cls: 'bragi-hidden' })
+		link.href = url
+		link.download = fileName
+		link.click()
+		link.remove()
+		window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+		return true
 	}
 
 	private renderModels(container: HTMLElement, focusModel?: ModelConfig): void {
@@ -652,112 +649,78 @@ export class BragiSettingTab extends PluginSettingTab {
 		modal.open()
 	}
 
-	/** Delete indexed files in _bragi/assets/ that are no longer referenced by the active canvas. */
-	private async cleanUpUnusedAssets(): Promise<void> {
-		const canvas = this.plugin.getActiveCanvas()
-		const canvasPath = this.plugin.getActiveCanvasPath()
-		if (!canvas || !canvasPath) {
-			new Notice('Open a canvas first')
-			return
+	private scanUnusedAssets(): Promise<UnusedAsset[]> {
+		return findUnusedAssets(this.app, this.plugin.getOutputDir(), () =>
+			this.plugin.taskQueue.getSnapshots().flatMap(task => task.filePath ? [task.filePath] : []))
+	}
+
+	private async refreshUnusedAssets(setting: Setting, button: ButtonComponent): Promise<UnusedAsset[]> {
+		setting.setDesc('Checking for unused files…')
+		button.setDisabled(true)
+		try {
+			const assets = await this.scanUnusedAssets()
+			setting.setDesc(unusedAssetSummary(assets))
+			button.setDisabled(assets.length === 0)
+			return assets
+		} catch (error: unknown) {
+			setting.setDesc(errorMessage(error))
+			button.setDisabled(false)
+			return []
 		}
+	}
 
-		const adapter = this.app.vault.adapter
-		const assetDir = '_bragi/assets'
+	private async openCleanup(setting: Setting, button: ButtonComponent): Promise<void> {
+		const assets = await this.refreshUnusedAssets(setting, button)
+		if (!assets.length || !setting.settingEl.isConnected) return
+		button.setDisabled(true)
 
-		if (!await adapter.exists(assetDir)) {
-			new Notice('No generated files yet — nothing to clean')
-			return
+		const modal = new Modal(this.app)
+		modal.modalEl.addClass('bragi-modal')
+		modal.setTitle('Clean up unused files')
+		modal.contentEl.createEl('p', { text: unusedAssetSummary(assets) })
+		const details = modal.contentEl.createEl('details', { cls: 'bragi-cleanup-files' })
+		details.createEl('summary', { text: 'Show files' })
+		const list = details.createEl('ul')
+		for (const file of assets) list.createEl('li', { text: file.path })
+		modal.contentEl.createEl('p', { text: 'Files will be removed from this vault using your Obsidian deletion preference.' })
+		const actions = modal.contentEl.createDiv({ cls: 'modal-button-container' })
+		const cancel = actions.createEl('button', { text: 'Cancel' })
+		cancel.addEventListener('click', () => modal.close())
+		const confirm = actions.createEl('button', { text: `Delete ${assets.length}`, cls: 'mod-warning bragi-danger-button' })
+		let running = false
+		modal.onClose = () => {
+			if (!running) button.setDisabled(false)
+			modal.contentEl.empty()
 		}
-
-		const referenced = new Set<string>()
-		for (const node of canvas.getData().nodes || []) {
-			if (node.file) referenced.add(node.file)
-			if (node.background) referenced.add(node.background)
-		}
-
-		const listing = await adapter.list(assetDir)
-		const existingAssetFiles = new Set(listing.files)
-		const indexedForCanvas = this.plugin.settings.generatedAssets
-			.filter(record => record.canvasPath === canvasPath)
-			.filter(record => existingAssetFiles.has(record.path))
-
-		const indexedExistingPaths = new Set(indexedForCanvas.map(record => record.path))
-		if (indexedExistingPaths.size !== this.plugin.settings.generatedAssets.filter(record => record.canvasPath === canvasPath).length) {
-			this.plugin.settings.generatedAssets = this.plugin.settings.generatedAssets
-				.filter(record => record.canvasPath !== canvasPath || existingAssetFiles.has(record.path))
-			void this.plugin.saveSettings()
-		}
-
-		const toDelete = [...indexedExistingPaths].filter(path => !referenced.has(path))
-
-		if (toDelete.length === 0) {
-			if (indexedForCanvas.length === 0) {
-				new Notice('No indexed generated files for this canvas yet')
-			} else {
-				new Notice('Everything indexed for this canvas is in use')
-			}
-			return
-		}
-
-		const sizes = await Promise.all(toDelete.map(async p => {
-			try {
-				const stat = await adapter.stat(p)
-				return stat?.size || 0
-			} catch { return 0 }
-		}))
-		const totalSize = sizes.reduce((a, b) => a + b, 0)
-
-		const sizeMB = (totalSize / 1024 / 1024).toFixed(1)
-
-		const confirmModal = new Modal(this.app)
-		confirmModal.modalEl.classList.add('bragi-modal')
-		confirmModal.titleEl.setText('Clean up unused files')
-		confirmModal.contentEl.createEl('p', {
-			text: `${toDelete.length} indexed file${toDelete.length > 1 ? 's' : ''} (${sizeMB} MB) aren't used by the active canvas.`,
+		confirm.addEventListener('click', () => {
+			if (running) return
+			running = true
+			confirm.disabled = true
+			cancel.disabled = true
+			void this.applyCleanup(assets).then(() => modal.close())
+				.catch((error: unknown) => new Notice(errorMessage(error)))
+				.finally(() => {
+					running = false
+					confirm.disabled = false
+					cancel.disabled = false
+					void this.refreshUnusedAssets(setting, button)
+				})
 		})
+		modal.open()
+	}
 
-		const listEl = confirmModal.contentEl.createEl('details')
-		listEl.createEl('summary', { text: 'Show files' })
-		const ul = listEl.createEl('ul')
-		for (const p of toDelete.slice(0, 50)) {
-			ul.createEl('li', { text: p.split('/').pop() || p, cls: 'mod-muted' })
+	private async applyCleanup(assets: UnusedAsset[]): Promise<void> {
+		const result = await cleanUnusedAssets(this.app, assets, () => this.scanUnusedAssets(), () => this.plugin.isGenerationWriting())
+		if (result.removed.length) {
+			const paths = new Set(result.removed.map(file => file.path))
+			this.plugin.settings.generatedAssets = this.plugin.settings.generatedAssets.filter(record => !paths.has(record.path))
+			await this.plugin.saveSettings()
+			const size = formatAssetSize(result.removed.reduce((total, file) => total + file.size, 0))
+			new Notice(`Removed ${result.removed.length} file${result.removed.length === 1 ? '' : 's'} (${size})`)
 		}
-		if (toDelete.length > 50) {
-			ul.createEl('li', { text: `… and ${toDelete.length - 50} more` })
-		}
-
-		confirmModal.contentEl.createEl('p', {
-			text: "This can't be undone.",
-			cls: 'mod-warning',
-		})
-
-		const btnContainer = confirmModal.contentEl.createDiv({ cls: 'modal-button-container' })
-
-		const cancelBtn = btnContainer.createEl('button', { text: 'Cancel' })
-		cancelBtn.addEventListener('click', () => confirmModal.close())
-
-		const deleteBtn = btnContainer.createEl('button', { text: `Delete ${toDelete.length}`, cls: 'mod-destructive' })
-		deleteBtn.classList.add('bragi-danger-button')
-		deleteBtn.addEventListener('click', () => {
-			void (async () => {
-				confirmModal.close()
-				let deleted = 0
-				for (const p of toDelete) {
-					try {
-						await adapter.remove(p)
-						deleted++
-					} catch {
-						// Skip files that disappear or fail to delete.
-					}
-				}
-				this.plugin.settings.generatedAssets = this.plugin.settings.generatedAssets
-					.filter(record => !toDelete.includes(record.path))
-				void this.plugin.saveSettings()
-				new Notice(`Deleted ${deleted} file${deleted === 1 ? '' : 's'} — ${sizeMB} MB freed`)
-			})()
-		})
-
-		confirmModal.open()
+		if (result.interrupted) new Notice('Cleanup paused because vault references or generation activity changed.')
+		else if (result.failed) new Notice(`Could not remove ${result.failed} file${result.failed === 1 ? '' : 's'}.`)
+		else if (!result.removed.length) new Notice('None of the selected files are still unused.')
 	}
 }
 

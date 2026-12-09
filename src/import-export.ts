@@ -418,7 +418,7 @@ function windowRequire(moduleName: string): unknown {
 }
 
 /** Native Save dialog via Electron remote, if Obsidian exposes it (desktop). */
-function getSaveDialog(): ElectronRemoteDialog | null {
+export function getSaveDialog(): ElectronRemoteDialog | null {
 	const remote = asRecord(windowRequire('@electron/remote'))
 		?? asRecord(asRecord(windowRequire('electron'))?.remote)
 	const dialog = remote?.dialog as ElectronRemoteDialog | undefined

@@ -533,6 +533,10 @@ export default class BragiCanvas extends Plugin {
 
 	// ── Generation logic ────────────────────────────────────────
 
+	isGenerationWriting(): boolean {
+		return this.syncGenerating.size > 0 || this.taskQueue.isChecking
+	}
+
 	getOutputDir(): string {
 		return '_bragi/assets'
 	}

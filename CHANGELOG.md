@@ -4,6 +4,9 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 ## Unreleased
 
+- Review unused Bragi outputs across the vault and import or export provider credentials from **General**.
+- Keep the provider dialog open when toggling key visibility.
+
 - Add models from a searchable catalog, choose their default provider in **Models**, and manage saved credentials in **API keys**.
 - Pick a provider for a single canvas node in the generate bar, or for a single MCP generation request. The generate bar uses Obsidian menus.
 

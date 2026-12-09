@@ -40,7 +40,6 @@ export function renderProviderForm(parent: HTMLElement, plugin: BragiCanvas, spe
 			const link = header.createEl('a', { text: 'Get key', href: spec.docUrl, cls: 'external-link' })
 			link.target = '_blank'
 			link.rel = 'noopener noreferrer'
-			setIcon(link.createSpan(), 'external-link')
 		}
 
 		const control = row.createDiv({ cls: 'bragi-provider-field-control' })
@@ -67,7 +66,11 @@ export function renderProviderForm(parent: HTMLElement, plugin: BragiCanvas, spe
 			const eye = control.createEl('button', { type: 'button', cls: 'clickable-icon bragi-provider-eye', attr: { 'aria-label': 'Show key' } })
 			setIcon(eye, 'eye-off')
 			setTooltip(eye, 'Show key')
-			eye.addEventListener('click', () => {
+			eye.addEventListener('click', event => {
+				// Updating the icon replaces its SVG, which can otherwise look
+				// like an outside click to Obsidian's modal handler.
+				event.preventDefault()
+				event.stopPropagation()
 				const showing = input.type === 'password'
 				input.type = showing ? 'text' : 'password'
 				const action = showing ? 'Hide key' : 'Show key'

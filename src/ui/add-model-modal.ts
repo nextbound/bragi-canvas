@@ -2,7 +2,7 @@ import { Modal, Notice, Platform, setIcon } from 'obsidian'
 import type BragiCanvas from '../main'
 import { ALL_MODELS, isApiModelIdEditable, type GenerationType, type ModelConfig } from '../models'
 import {
-	addModelWithProvider, applyProviderCredentialDraft, enableModelWithProvider, getConnectedConfiguredProviderIds,
+	addModelWithProvider, applyProviderCredentialDraft, enableModelWithProvider, getConnectedProviderIds,
 	isAddedModel, resolveApiModelId, setApiModelIdOverride, type ProviderCredentialDraft,
 } from '../provider-model-prefs'
 import { getProvider, PROVIDERS, type ProviderSpec } from '../providers/registry'
@@ -94,7 +94,7 @@ export class AddModelModal extends Modal {
 		const connecting = !!this.existingModel
 		this.setTitle(connecting ? `Connect a provider · ${model.name}` : `Add ${model.name}`)
 		const settings = this.plugin.settings
-		const connected = new Set(getConnectedConfiguredProviderIds(settings, model))
+		const connected = new Set(getConnectedProviderIds(settings, model))
 		const providers = PROVIDERS.filter(provider => model.supportedProviders[provider.id] && (!connecting || !connected.has(provider.id)))
 			.sort((a, b) => Number(b.isConfigured(settings)) - Number(a.isConfigured(settings)) || a.name.localeCompare(b.name))
 		const selected = providers.find(provider => provider.id === chosenId) ?? providers[0]
@@ -128,7 +128,7 @@ export class AddModelModal extends Modal {
 		const refresh = () => {
 			submit.setText(current?.isConfigured(settings) ? submitLabel : current ? 'Next' : submitLabel)
 			for (const { provider, row, details } of entries) {
-				const editable = current === provider && isApiModelIdEditable(model, provider.id)
+				const editable = !connecting && current === provider && isApiModelIdEditable(model, provider.id)
 				row.classList.toggle('is-selected', current === provider)
 				details.classList.toggle('bragi-hidden', !editable)
 				if (editable && !details.childElementCount) this.renderModelId(details, model, provider)
