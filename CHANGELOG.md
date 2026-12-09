@@ -6,6 +6,10 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.58.0 — 2026-12-09
+
+- Add opt-in Nano Banana 3 through the paid Gemini Developer API. Generate one image at 1K, 2K, or 4K from a prompt and optional connected image references.
+
 ## 1.57.0 — 2026-12-08
 
 - Add APIMart as an opt-in provider for Seedance 2.5, Seedance 2.0, and Seedance 2.0 Fast, without changing active connections.

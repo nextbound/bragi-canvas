@@ -1,14 +1,47 @@
-/* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access -- Obsidian Canvas internals and provider payloads are runtime-shaped data that this plugin narrows at use sites. */
 import type { ImageProvider, GenerateImageResult } from './types'
 import type { App } from 'obsidian'
 import { requestUrl } from 'obsidian'
 import { stringParam } from './params'
 import { throwForGoogleError } from './google-errors'
+import {
+	NANO_BANANA_3_API_MODEL_ID, NANO_BANANA_3_MAX_REFERENCES, nanoBanana3AspectRatio, nanoBanana3ImageSize,
+} from '../models/nano-banana'
+
+const GEMINI_INLINE_REQUEST_MAX_BYTES = 20_000_000
+const FINAL_IMAGE_EXTENSIONS = new Map([
+	['image/png', 'png'],
+	['image/jpeg', 'jpg'],
+	['image/webp', 'webp'],
+])
 
 interface GeminiInlineData {
 	data?: string
 	mimeType?: string
 	mime_type?: string
+}
+
+interface GeminiImagePart {
+	inlineData?: GeminiInlineData
+	inline_data?: GeminiInlineData
+	thought?: boolean
+	preview?: boolean
+}
+
+interface GeminiImageResponse {
+	candidates?: { finishReason?: string; content?: { parts?: GeminiImagePart[] } }[]
+}
+
+export function getNanoBanana3ImageConfig(params: Record<string, unknown> | undefined, referenceCount: number) {
+	if (referenceCount > NANO_BANANA_3_MAX_REFERENCES) {
+		throw new Error(`Nano Banana 3 accepts up to ${NANO_BANANA_3_MAX_REFERENCES} reference images.`)
+	}
+	const requestedRatio = params?.aspectRatio ?? nanoBanana3AspectRatio.default
+	const requestedSize = params?.imageSize ?? nanoBanana3ImageSize.default
+	const aspectRatio = nanoBanana3AspectRatio.options.find(option => option.value === requestedRatio)?.value
+	const imageSize = nanoBanana3ImageSize.options.find(option => option.value === requestedSize)?.value
+	if (!aspectRatio) throw new Error('Select a supported aspect ratio for Nano Banana 3.')
+	if (!imageSize) throw new Error('Nano Banana 3 size must be 1K, 2K, or 4K.')
+	return { aspectRatio, imageSize }
 }
 
 export class GeminiProvider implements ImageProvider {
@@ -25,17 +58,21 @@ export class GeminiProvider implements ImageProvider {
 
 	async generateImage(prompt: string, params?: Record<string, unknown>): Promise<GenerateImageResult> {
 		const modelId = stringParam(params?.modelId, 'gemini-3-pro-image-preview')
-		const aspectRatio = params?.aspectRatio || '1:1'
-		const imageSize = params?.imageSize || '1K'
+		const isNanoBanana3 = modelId === NANO_BANANA_3_API_MODEL_ID
 		const refImages = Array.isArray(params?.refImages) ? params.refImages : []
+		const imageConfig = isNanoBanana3
+			? getNanoBanana3ImageConfig(params, refImages.length)
+			: { aspectRatio: params?.aspectRatio || '1:1', imageSize: params?.imageSize || '1K' }
 
 		const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent`
 
 		// Build parts: reference images first, then prompt text
 		const parts: unknown[] = []
 		for (const dataUri of refImages) {
-			if (typeof dataUri !== 'string') continue
-			const match = dataUri.match(/^data:([^;]+);base64,(.+)$/)
+			const match = typeof dataUri === 'string' ? dataUri.match(/^data:([^;]+);base64,(.+)$/) : null
+			if (isNanoBanana3 && (!match || (match[1] !== 'image/png' && match[1] !== 'image/jpeg'))) {
+				throw new Error('Nano Banana 3 requires inline PNG or JPEG reference images.')
+			}
 			if (match) {
 				parts.push({
 					inlineData: {
@@ -47,6 +84,14 @@ export class GeminiProvider implements ImageProvider {
 		}
 		parts.push({ text: prompt })
 
+		const body = JSON.stringify({
+			contents: [{ parts }],
+			generationConfig: { responseModalities: ['TEXT', 'IMAGE'], imageConfig },
+		})
+		if (isNanoBanana3 && new TextEncoder().encode(body).byteLength > GEMINI_INLINE_REQUEST_MAX_BYTES) {
+			throw new Error('The Nano Banana 3 request exceeds Gemini’s 20 MB inline limit. Use smaller or fewer references.')
+		}
+
 		const response = await requestUrl({
 			url,
 			method: 'POST',
@@ -55,39 +100,34 @@ export class GeminiProvider implements ImageProvider {
 				'x-goog-api-key': this.apiKey,
 			},
 			throw: false,
-			body: JSON.stringify({
-				contents: [{
-					parts,
-				}],
-				generationConfig: {
-					responseModalities: ['TEXT', 'IMAGE'],
-					imageConfig: {
-						aspectRatio,
-						imageSize,
-					},
-				},
-			}),
+			body,
 		})
 
-		const data = response.json
 		throwForGoogleError('Gemini', response)
+		const data = response.json as GeminiImageResponse | undefined
 
 		// Find the image part in the response
-		const candidates = data.candidates || []
+		const candidates = data?.candidates ?? []
 		let imageBase64: string | null = null
-		let mimeType = 'image/png'
+		let extension = 'png'
 		let finishReason = ''
 
 		for (const candidate of candidates) {
 			finishReason = candidate.finishReason || finishReason
-			const parts = candidate.content?.parts || []
-			for (const part of parts) {
-				const inlineData = getInlineData(part)
-				if (inlineData?.data) {
-					imageBase64 = inlineData.data
-					mimeType = inlineData.mimeType || inlineData.mime_type || 'image/png'
-					break
+			for (const part of candidate.content?.parts ?? []) {
+				const inlineData = part.inlineData || part.inline_data
+				if (typeof inlineData?.data !== 'string' || !inlineData.data) continue
+				const mimeType = inlineData.mimeType || inlineData.mime_type
+				if (isNanoBanana3) {
+					if (part.thought || part.preview || !inlineData.data.trim() || typeof mimeType !== 'string') continue
+					const finalExtension = FINAL_IMAGE_EXTENSIONS.get(mimeType.split(';', 1)[0].trim().toLowerCase())
+					if (!finalExtension) continue
+					extension = finalExtension
+				} else {
+					extension = !mimeType || mimeType.includes('png') ? 'png' : 'jpg'
 				}
+				imageBase64 = inlineData.data
+				break
 			}
 			if (imageBase64) break
 		}
@@ -99,8 +139,7 @@ export class GeminiProvider implements ImageProvider {
 
 		// Save image to vault
 		const timestamp = Date.now()
-		const ext = mimeType.includes('png') ? 'png' : 'jpg'
-		const fileName = `img_${timestamp}.${ext}`
+		const fileName = `img_${timestamp}.${extension}`
 		const filePath = `${this.outputDir}/${fileName}`
 
 		// Ensure output directory exists
@@ -116,15 +155,3 @@ export class GeminiProvider implements ImageProvider {
 		return { filePath }
 	}
 }
-
-function getInlineData(part: Record<string, unknown>): GeminiInlineData | null {
-	const inlineData = part.inlineData || part.inline_data
-	if (!isGeminiInlineData(inlineData)) return null
-	return inlineData
-}
-
-function isGeminiInlineData(value: unknown): value is GeminiInlineData {
-	return typeof value === 'object' && value !== null
-}
-
-/* eslint-enable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access -- Resume strict linting after the runtime-shaped data boundary. */
