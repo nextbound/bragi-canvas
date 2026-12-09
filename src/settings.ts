@@ -259,8 +259,7 @@ export class BragiSettingTab extends PluginSettingTab {
 	}
 
 	private renderGeneral(containerEl: HTMLElement): void {
-		const section = containerEl.createDiv({ cls: 'bragi-general-settings' })
-		const cleanup = new Setting(section)
+		const cleanup = new Setting(containerEl)
 			.setName('Free up space')
 		cleanup.descEl.setAttribute('role', 'status')
 		cleanup.addButton(button => {
@@ -269,7 +268,10 @@ export class BragiSettingTab extends PluginSettingTab {
 			void this.refreshUnusedAssets(cleanup, button)
 		})
 
-		const importInput = section.createEl('input', {
+		const credentials = new Setting(containerEl)
+			.setName('Import and export credentials')
+			.setDesc('All provider credentials in one JSON file.')
+		const importInput = credentials.controlEl.createEl('input', {
 			type: 'file',
 			cls: 'bragi-hidden',
 		})
@@ -280,13 +282,11 @@ export class BragiSettingTab extends PluginSettingTab {
 			if (file) void this.handleCredentialFile(file)
 		})
 
-		new Setting(section)
-			.setName('Import and export credentials')
-			.setDesc('All provider credentials in one JSON file.')
+		credentials
 			.addButton(button => button.setButtonText('Import').onClick(() => importInput.click()))
 			.addButton(button => button.setButtonText('Export').onClick(() => this.confirmCredentialExport()))
 
-		this.renderCloudStorageSection(section)
+		this.renderCloudStorageSection(containerEl)
 	}
 
 	private renderMcp(containerEl: HTMLElement): void {

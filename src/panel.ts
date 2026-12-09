@@ -777,10 +777,9 @@ export function showGenerateBar(
 		// Image and audio models — always compatible for now
 		if (m.type !== 'video') return true
 		if (m.id === HAPPYWAN_ID) {
-			const { provider } = resolveProvider(m, settings)
-			const modes = getProviderModes(m, provider)
 			const hasMedia = upstreamImageCount + upstreamVideoCount + upstreamAudioCount > 0
-			return modes.includes(hasMedia ? 'reference-to-video' : 'text-to-video')
+			const mode = hasMedia ? 'reference-to-video' : 'text-to-video'
+			return getConnectedConfiguredProviderIds(settings, m).some(id => getProviderModes(m, id).includes(mode))
 		}
 		// No special inputs — only text-to-video models can run without refs.
 		if (upstreamImageCount === 0 && upstreamVideoCount === 0) return m.modes.includes('text-to-video')
@@ -976,10 +975,6 @@ export function showGenerateBar(
 				}
 			}
 
-			if (!prompt && !kling4PromptOptional(selectedModel?.id || '', selectedMode) && !allowsEmptyPrompt(selectedModel?.id, selectedMode, upstreamImageCount, upstreamVideoCount + upstreamAudioCount, upstreamPdfCount, selectedModel ? resolveProvider(selectedModel, settings).provider : undefined) && !(canvas && (await getOrderedPrompts(canvas, node, app)).some(text => text.trim()))) {
-				new Notice('Bragi canvas: no prompt found in this node')
-				return
-			}
 			if (!selectedModel) {
 				new Notice('Bragi canvas: no model selected')
 				return
@@ -987,6 +982,12 @@ export function showGenerateBar(
 			const { provider, apiModelId } = resolveProvider(selectedModel, settings, providerOverride)
 			if (!provider) {
 				new Notice('Choose an available provider')
+				return
+			}
+			if (!prompt && !kling4PromptOptional(selectedModel.id, selectedMode)
+				&& !allowsEmptyPrompt(selectedModel.id, selectedMode, upstreamImageCount, upstreamVideoCount + upstreamAudioCount, upstreamPdfCount, provider)
+				&& !(canvas && (await getOrderedPrompts(canvas, node, app)).some(text => text.trim()))) {
+				new Notice('Bragi canvas: no prompt found in this node')
 				return
 			}
 			const batchCount = Number(batchSelect.value) || 1
