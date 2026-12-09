@@ -241,6 +241,7 @@ export class BragiSettingTab extends PluginSettingTab {
 		const content = containerEl.createDiv({ attr: { role: 'tabpanel' } })
 		const renderPane = () => {
 			content.empty()
+			content.toggleClass('bragi-settings-native-rows', this.activeTab === 'general' || this.activeTab === 'mcp')
 			switch (this.activeTab) {
 				case 'general': this.renderGeneral(content); break
 				case 'keys': this.renderProvidersSection(content); break

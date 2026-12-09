@@ -3707,6 +3707,10 @@ button.bragi-remove-key {
 	height: 12px;
 }
 
+.bragi-settings-native-rows > .setting-item {
+	align-items: center;
+}
+
 .bragi-cleanup-files ul {
 	max-height: 220px;
 	overflow: auto;
