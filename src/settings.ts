@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument -- Obsidian Canvas internals and provider payloads are runtime-shaped data that this plugin narrows at use sites. */
 import { App, Menu, Modal, Notice, PluginSettingTab, Setting, setIcon, type ButtonComponent } from 'obsidian'
 import { promises as fs } from 'fs'
+import { dirname, join } from 'path'
 import type BragiCanvas from './main'
 import { ALL_MODELS, getActiveProvider, isApiModelIdEditable, type GenerationType, type ModelConfig } from './models'
 import { disableModel, getConnectedConfiguredProviderIds, getConnectedProviderIds, isAddedModel } from './provider-model-prefs'
@@ -461,7 +462,14 @@ export class BragiSettingTab extends PluginSettingTab {
 		if (dialog) {
 			const path = dialog.showSaveDialogSync({ defaultPath: fileName, filters: [{ name: 'JSON', extensions: ['json'] }] })
 			if (!path) return false
-			await fs.writeFile(path, exportProviderCredentials(this.plugin.settings.providers), { mode: 0o600 })
+			const temporary = await fs.mkdtemp(join(dirname(path), '.bragi-credentials-'))
+			try {
+				const staging = join(temporary, fileName)
+				await fs.writeFile(staging, exportProviderCredentials(this.plugin.settings.providers), { mode: 0o600 })
+				await fs.rename(staging, path)
+			} finally {
+				await fs.rm(temporary, { recursive: true, force: true })
+			}
 			new Notice('Provider credentials exported')
 			return true
 		}
@@ -655,10 +663,19 @@ export class BragiSettingTab extends PluginSettingTab {
 	}
 
 	private async refreshUnusedAssets(setting: Setting, button: ButtonComponent): Promise<UnusedAsset[]> {
-		setting.setDesc('Checking for unused files…')
 		button.setDisabled(true)
+		const waitForGeneration = (): UnusedAsset[] => {
+			setting.setDesc('Waiting for generation to finish…')
+			window.setTimeout(() => {
+				if (setting.settingEl.isConnected) void this.refreshUnusedAssets(setting, button)
+			}, 750)
+			return []
+		}
+		if (this.plugin.isGenerationWriting()) return waitForGeneration()
+		setting.setDesc('Checking for unused files…')
 		try {
 			const assets = await this.scanUnusedAssets()
+			if (this.plugin.isGenerationWriting()) return waitForGeneration()
 			setting.setDesc(unusedAssetSummary(assets))
 			button.setDisabled(assets.length === 0)
 			return assets
