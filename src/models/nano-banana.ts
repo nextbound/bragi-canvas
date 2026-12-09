@@ -1,4 +1,4 @@
-import type { ModelConfig } from './types'
+import type { ModelConfig, ModelParam } from './types'
 
 const FULL_ASPECT_RATIOS = [
 	{ label: '1:1', value: '1:1' },
@@ -20,6 +20,8 @@ const FULL_ASPECT_RATIOS = [
 const PRO_ASPECT_RATIOS = FULL_ASPECT_RATIOS.filter(
 	(ratio) => !['1:4', '4:1', '1:8', '8:1'].includes(ratio.value),
 )
+
+const STANDARD_IMAGE_SIZES = ['1K', '2K', '4K'].map(value => ({ label: value, value }))
 
 export const nanoBananaPro: ModelConfig = {
 	id: 'nano-banana-pro',
@@ -45,11 +47,7 @@ export const nanoBananaPro: ModelConfig = {
 			id: 'imageSize',
 			label: 'Size',
 			type: 'select',
-			options: [
-				{ label: '1K', value: '1K' },
-				{ label: '2K', value: '2K' },
-				{ label: '4K', value: '4K' },
-			],
+			options: STANDARD_IMAGE_SIZES,
 			default: '1K',
 		},
 	],
@@ -80,11 +78,29 @@ export const nanoBanana2: ModelConfig = {
 			type: 'select',
 			options: [
 				{ label: '512', value: '512' },
-				{ label: '1K', value: '1K' },
-				{ label: '2K', value: '2K' },
-				{ label: '4K', value: '4K' },
+				...STANDARD_IMAGE_SIZES,
 			],
 			default: '1K',
 		},
 	],
+}
+
+export const NANO_BANANA_3_API_MODEL_ID = 'gemini-nano-banana-3'
+export const NANO_BANANA_3_MAX_REFERENCES = 14
+
+export const nanoBanana3AspectRatio = {
+	id: 'aspectRatio', label: 'Aspect ratio', type: 'select', options: PRO_ASPECT_RATIOS, default: '1:1',
+} satisfies ModelParam
+
+export const nanoBanana3ImageSize = {
+	id: 'imageSize', label: 'Size', type: 'select', options: STANDARD_IMAGE_SIZES, default: '1K',
+} satisfies ModelParam
+
+export const nanoBanana3: ModelConfig = {
+	id: 'nano-banana-3',
+	name: 'Nano Banana 3',
+	type: 'image',
+	supportedProviders: { gemini: { apiModelId: NANO_BANANA_3_API_MODEL_ID } },
+	modes: ['text-to-image'],
+	params: [nanoBanana3AspectRatio, nanoBanana3ImageSize],
 }

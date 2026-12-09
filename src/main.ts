@@ -9,6 +9,8 @@ import { buildApimartMuseImageRequest } from './providers/apimart-muse-image-pay
 import { buildApimartMuseVideoRequest } from './providers/apimart-muse-video-payload'
 import { prepareMuseReferenceImages } from './muse-references'
 import { MUSE_IMAGE_ID } from './models/muse-image'
+import { nanoBanana3 } from './models/nano-banana'
+import { getNanoBanana3ImageConfig } from './providers/gemini'
 import { resolveWan30ApiModelId } from './providers/wan30-variant'
 import type { AllCanvasNodeData, CanvasEdgeData } from 'obsidian/canvas'
 import { errorMessage, withTimeout } from './task-errors'
@@ -603,6 +605,13 @@ export default class BragiCanvas extends Plugin {
 				...result.params, refImages: capturedImages, refVideos: upstream.videos,
 				refAudios: upstream.audios, refPdfs: upstream.pdfs,
 			})
+		}
+		if (result.activeProvider === 'gemini' && model.id === nanoBanana3.id) {
+			if (upstream.videos.length || upstream.audios.length || upstream.pdfs.length || upstream.otherFiles?.length) {
+				throw new Error('Nano Banana 3 accepts only image references. Remove any unsupported connected files.')
+			}
+			capturedImages = getOrderedImages(canvas, node)
+			getNanoBanana3ImageConfig(result.params, capturedImages.length)
 		}
 
 		if (!specialVideoRefs && !finalPrompt.trim() && !kling4PromptOptional(model.id, result.mode) && !allowsEmptyPrompt(model.id, result.mode, upstream.images.length, upstream.videos.length + upstream.audios.length, upstream.pdfs.length, result.activeProvider)) {
