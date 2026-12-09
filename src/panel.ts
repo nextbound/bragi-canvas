@@ -1,7 +1,9 @@
+import { HAPPYWAN_ID } from './models/happywan'
 import { allowsEmptyPrompt } from './generation-prompt'
 import { keyframeTemplate, kling4PromptOptional } from './kling-keyframes'
 import { getOrderedImages } from './ref-thumbnails'
 import { inferMode } from './generation-mode'
+import { isSeedance25ModelId } from './seedance-capabilities'
 import type { LastSelection } from './settings'
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return -- Obsidian Canvas internals and provider payloads are runtime-shaped data that this plugin narrows at use sites. */
 import { Notice, App, setIcon } from 'obsidian'
@@ -541,6 +543,7 @@ export function showGenerateBar(
 		const { provider } = selectedModel ? resolveProvider(selectedModel, settings, providerOverride) : { provider: null }
 		const modes = selectedModel ? getProviderModes(selectedModel, provider ?? undefined) : []
 		const audioOnlyVideoRef = selectedModel?.id === 'kling-4.0' || (selectedModel?.id === 'minimax-h3' && provider === 'pika')
+			|| (provider === 'apimart' && !!selectedModel && isSeedance25ModelId(selectedModel.id))
 		if (!selectedModel || modes.length <= 1 || selectedModel.inferModeFromInputs) {
 			modeSelect.setHidden(true)
 			selectedMode = selectedModel?.inferModeFromInputs
@@ -773,6 +776,12 @@ export function showGenerateBar(
 		if (m.type === 'text') return getConnectedConfiguredProviderIds(settings, m).some(id => textUpstreamIssue(m, id) === null)
 		// Image and audio models — always compatible for now
 		if (m.type !== 'video') return true
+		if (m.id === HAPPYWAN_ID) {
+			const { provider } = resolveProvider(m, settings)
+			const modes = getProviderModes(m, provider)
+			const hasMedia = upstreamImageCount + upstreamVideoCount + upstreamAudioCount > 0
+			return modes.includes(hasMedia ? 'reference-to-video' : 'text-to-video')
+		}
 		// No special inputs — only text-to-video models can run without refs.
 		if (upstreamImageCount === 0 && upstreamVideoCount === 0) return m.modes.includes('text-to-video')
 		// Has video input — needs a video-input mode. Motion Control also qualifies,
@@ -967,7 +976,7 @@ export function showGenerateBar(
 				}
 			}
 
-			if (!prompt && !kling4PromptOptional(selectedModel?.id || '', selectedMode) && !allowsEmptyPrompt(selectedModel?.id, selectedMode, upstreamImageCount, upstreamVideoCount + upstreamAudioCount, upstreamPdfCount) && !(canvas && (await getOrderedPrompts(canvas, node, app)).some(text => text.trim()))) {
+			if (!prompt && !kling4PromptOptional(selectedModel?.id || '', selectedMode) && !allowsEmptyPrompt(selectedModel?.id, selectedMode, upstreamImageCount, upstreamVideoCount + upstreamAudioCount, upstreamPdfCount, selectedModel ? resolveProvider(selectedModel, settings).provider : undefined) && !(canvas && (await getOrderedPrompts(canvas, node, app)).some(text => text.trim()))) {
 				new Notice('Bragi canvas: no prompt found in this node')
 				return
 			}

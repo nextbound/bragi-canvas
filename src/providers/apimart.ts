@@ -1,7 +1,7 @@
 import { buildApimartViduRequest, VIDU_Q4_API_MODEL } from './apimart-vidu-payload'
 import { writeTaskResult, pollRequest, TaskPollingError, assertPendingStatus, errorMessage } from '../task-errors'
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return -- Obsidian Canvas internals and provider payloads are runtime-shaped data that this plugin narrows at use sites. */
-import type { ImageProvider, GenerateImageResult, GenerateVideoResult, VideoProvider } from './types'
+import type { ImageProvider, GenerateImageResult, GenerateVideoResult, VideoGenerationContext, VideoProvider } from './types'
 import type { App } from 'obsidian'
 import { requestUrl } from 'obsidian'
 import { stringParam } from './params'
@@ -10,6 +10,7 @@ import { uploadRef } from './upload'
 import { buildApimartKlingOmniRequest, KLING_OMNI_MODEL_ID } from './kling-omni-payload'
 import { buildApimartKling4Request, KLING4_MODEL_ID } from './apimart-kling4-payload'
 import { buildApimartMinimaxH3Request, MINIMAX_H3_MODEL_ID } from './apimart-minimax-h3-payload'
+import { buildApimartSeedanceRequest, getApimartSeedanceModel } from './apimart-seedance-payload'
 import { buildApimartMuseVideoRequest } from './apimart-muse-video-payload'
 import { buildApimartMuseImageRequest } from './apimart-muse-image-payload'
 import { MUSE_IMAGE_ID } from '../models/muse-image'
@@ -323,8 +324,15 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 		}
 	}
 
-	async generateVideo(prompt: string, params?: Record<string, unknown>): Promise<GenerateVideoResult> {
+	async generateVideo(prompt: string, params?: Record<string, unknown>, context?: VideoGenerationContext): Promise<GenerateVideoResult> {
 		const modelId = stringParam(params?.modelId, DEFAULT_VIDEO_MODEL)
+		const seedanceModel = getApimartSeedanceModel(modelId)
+		if (modelId.startsWith('seedance-') || context?.catalogModelId.startsWith('seedance-')) {
+			if (!seedanceModel || (context && seedanceModel.id !== context.catalogModelId)) {
+				throw new Error('APIMart Seedance requires the API model ID for the selected catalog model.')
+			}
+			return this.generateSeedance(buildApimartSeedanceRequest(seedanceModel, prompt, params ?? {}))
+		}
 
 		const genMode = stringParam(params?.genMode, '')
 		if (modelId === MUSE_VIDEO_ID) return this.generateMuseVideo(prompt, params)
@@ -393,6 +401,31 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 		if (!taskId) {
 			throw new Error(`APIMart: no task_id in video submit response — ${JSON.stringify(submitData).substring(0, 200)}`)
 		}
+		return { done: false, taskId }
+	}
+
+	private async generateSeedance(body: ReturnType<typeof buildApimartSeedanceRequest>): Promise<GenerateVideoResult> {
+		const references = [
+			...(body.image_with_roles?.map(image => image.url) ?? []),
+			...(body.image_urls ?? []),
+			...(body.video_urls ?? []),
+			...(body.audio_urls ?? []),
+		]
+		if (references.some(url => !isBragiRelayAssetUrl(url) || /\.pdf(?:[?#]|$)/i.test(url))) {
+			throw new Error('APIMart Seedance references must use Bragi Relay media asset URLs.')
+		}
+		const response = await requestUrl({
+			url: `${API_BASE}/videos/generations`,
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.apiKey}` },
+			body: JSON.stringify(body),
+			throw: false,
+		})
+		if (response.status === 401 || response.status === 403) throw new Error('APIMart: invalid API key')
+		if (response.status >= 400) throw new Error(`APIMart Seedance: ${parseApimartError(response)}`)
+		const data = recordValue(response.json).data
+		const taskId = Array.isArray(data) ? recordValue(data[0]).task_id : undefined
+		if (typeof taskId !== 'string' || !taskId.trim()) throw new Error('APIMart Seedance: no task_id in submit response.')
 		return { done: false, taskId }
 	}
 

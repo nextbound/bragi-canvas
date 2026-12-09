@@ -1,6 +1,6 @@
 {
   "name": "bragi-canvas",
-  "version": "1.54.0",
+  "version": "1.58.0",
   "description": "Obsidian Canvas AI generation pipeline",
   "license": "MPL-2.0",
   "main": "main.js",
@@ -16,6 +16,7 @@
     "lint:obsidian": "eslint .",
     "test:update-check": "node scripts/verify-update-check.mjs",
     "test:gemini-video-text": "node scripts/verify-gemini-video-text.mjs",
+    "test:nano-banana-3": "node scripts/verify-nano-banana-3.mjs",
     "test:bfl-flux-klein": "node scripts/verify-bfl-flux-klein.mjs",
     "test:denoise-removal": "node scripts/verify-denoise-removal.mjs",
     "test:fal-flux-klein": "node scripts/verify-fal-flux-klein.mjs",
@@ -25,6 +26,7 @@
     "test:reference-image-upload": "node scripts/verify-reference-image-upload.mjs",
     "test:mcp-reference-generation": "node scripts/verify-mcp-reference-generation.mjs",
     "test:kling-omni": "node scripts/verify-kling-omni.mjs",
+    "test:apimart-seedance": "node scripts/verify-apimart-seedance.mjs",
     "test:apimart-minimax-h3": "node scripts/verify-apimart-minimax-h3.mjs",
     "test:apimart-muse-video": "node scripts/verify-apimart-muse-video.mjs",
     "test:apimart-muse-image": "node scripts/verify-apimart-muse-image.mjs",

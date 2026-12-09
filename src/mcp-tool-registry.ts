@@ -1,3 +1,4 @@
+import { HAPPYWAN_ID } from './models/happywan'
 import { allowsEmptyPrompt } from './generation-prompt'
 import { inferMode } from './generation-mode'
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return -- MCP request payloads and Canvas bridge data arrive as runtime-shaped JSON that is validated at the command boundary. */
@@ -604,7 +605,7 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 					throw new Error(`Mode "${mode}" is not supported by ${provider} for ${modelId}. Supported modes: ${providerModes.join(', ')}`)
 				}
 				const isMuseVideo = model.id === MUSE_VIDEO_ID
-				const inferFromUpstream = isMuseVideo || model.id === 'vidu-q4-preview' || model.id === 'magi-2' || model.id === 'seed-audio-1.5'
+				const inferFromUpstream = (model.id === HAPPYWAN_ID && provider === 'dashscope') || isMuseVideo || model.id === 'vidu-q4-preview' || model.id === 'magi-2' || model.id === 'seed-audio-1.5'
 				const promptInputs = inferFromUpstream ? getUpstreamInputs(canvas, node) : null
 				const selectedMode = (mode as Mode) || (promptInputs
 					? inferMode(providerModes, getOrderedImages(canvas, node).length, promptInputs.videos.length, promptInputs.audios.length)
@@ -614,7 +615,7 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 					&& !kling4PromptOptional(model.id, selectedMode)
 					&& !(promptInputs && allowsEmptyPrompt(
 						model.id, selectedMode, getOrderedImages(canvas, node).length,
-						promptInputs.videos.length + promptInputs.audios.length, promptInputs.pdfs.length,
+						promptInputs.videos.length + promptInputs.audios.length, promptInputs.pdfs.length, provider,
 					))
 					&& !(await getOrderedPrompts(canvas, node, ctx.app)).some(text => text.trim())
 				) throw new Error('Node contains no prompt text')

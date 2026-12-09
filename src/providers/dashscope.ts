@@ -1,3 +1,5 @@
+import { HAPPYWAN_ID, HAPPYWAN_RATIOS } from '../models/happywan'
+import { validateDashScopeHappywanInputs } from './dashscope-happywan'
 import { WAN30_PRIME, resolveWan30ApiModelId } from './wan30-variant'
 import { writeTaskResult, pollRequest, assertPendingStatus, TaskPollingError } from '../task-errors'
 import type { App } from 'obsidian'
@@ -525,11 +527,13 @@ export class DashScopeVideoProvider implements VideoProvider {
 	async generateVideo(prompt: string, params?: Record<string, unknown>): Promise<GenerateVideoResult> {
 		const options = params || {}
 		const modelId = stringParam(options.modelId, 'wan-2.7')
-		const route = modelId.startsWith('happyhorse')
-			? await this.buildHappyHorseRoute(prompt, options)
-			: (modelId === WAN30_VIDEO || modelId === WAN30_PRIME)
-				? await this.buildWan30Route(prompt, options)
-				: await this.buildWan27Route(prompt, options)
+		const route = modelId === HAPPYWAN_ID
+			? await this.buildHappywanRoute(prompt, options)
+			: modelId.startsWith('happyhorse')
+				? await this.buildHappyHorseRoute(prompt, options)
+				: (modelId === WAN30_VIDEO || modelId === WAN30_PRIME)
+					? await this.buildWan30Route(prompt, options)
+					: await this.buildWan27Route(prompt, options)
 		const resp = await requestUrl({
 			url: dashScopeUrl(this.baseUrl, VIDEO_SYNTHESIS_PATH),
 			method: 'POST',
@@ -639,6 +643,46 @@ export class DashScopeVideoProvider implements VideoProvider {
 		}
 
 		return { model: HAPPYHORSE_T2V, input: { prompt }, parameters }
+	}
+
+	private async buildHappywanRoute(prompt: string, params: Record<string, unknown>): Promise<WanVideoRoute> {
+		const mode = stringParam(params.genMode, 'text-to-video')
+		const images = stringList(params.refImages)
+		const videos = stringList(params.refVideos)
+		const audios = stringList(params.refAudios)
+		const pdfs = stringList(params.refPdfs)
+		validateDashScopeHappywanInputs(prompt, mode, { images, videos, audios, pdfs })
+
+		const frames = mode === 'first-frame' || mode === 'first-last-frame'
+		const media: UnknownRecord[] = []
+		if (frames) {
+			media.push({ type: 'first_frame', url: await this.ensureUrl(images[0], 'image') })
+			if (mode === 'first-last-frame') media.push({ type: 'last_frame', url: await this.ensureUrl(images[1], 'image') })
+		} else if (mode === 'reference-to-video') {
+			for (const ref of images) media.push({ type: 'reference_image', url: await this.ensureUrl(ref, 'image') })
+			for (const ref of videos) media.push({ type: 'reference_video', url: await this.ensureUrl(ref, 'video') })
+			for (const ref of audios) media.push({ type: 'reference_audio', url: await this.ensureUrl(ref, 'audio') })
+		}
+		const ratio = stringParam(params.aspect_ratio ?? params.aspectRatio ?? params.ratio, 'adaptive').trim()
+		const duration = optionalNumberParam(params.duration)
+		if (duration !== undefined && duration !== -1 && (!Number.isInteger(duration) || duration < 2 || duration > 45)) {
+			throw new Error('DashScope Happywan duration must be Auto or a whole number from 2 to 45 seconds.')
+		}
+		const input: UnknownRecord = {}
+		if (prompt.trim()) input.prompt = prompt
+		if (media.length) input.media = media
+		return {
+			model: HAPPYWAN_ID,
+			input,
+			parameters: {
+				reference_task_type: mode === 'reference-to-video' ? 'reference' : 'auto',
+				resolution: normalizeResolutionTier(params.resolution),
+				ratio: frames || !HAPPYWAN_RATIOS.includes(ratio) ? 'adaptive' : ratio,
+				duration: duration ?? -1,
+				audio: optionalBooleanParam(params.generate_audio ?? params.audio) ?? true,
+				watermark: optionalBooleanParam(params.watermark) ?? false,
+			},
+		}
 	}
 
 	private async buildWan30Route(prompt: string, params: Record<string, unknown>): Promise<WanVideoRoute> {

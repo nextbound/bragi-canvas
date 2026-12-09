@@ -2,6 +2,9 @@ import { writeTaskResult, pollRequest, TaskPollingError } from '../task-errors'
 import type { App } from 'obsidian'
 import { requestUrl } from 'obsidian'
 import type { GenerateVideoResult, VideoProvider } from './types'
+import { HAPPYWAN_PIKA_ID } from '../models/happywan'
+import { MAGI_2_PIKA_ID } from '../models/magi-2'
+import { buildHappywanPikaRequest, buildMagi2PikaRequest } from './pika-additional-video'
 import { buildPikaH3Request } from './pika-minimax-h3-payload'
 
 const PIKA_API_BASE = 'https://api.dev.pika.art'
@@ -81,6 +84,8 @@ export function buildPikaVideoRequest(
 	const refImages = stringArray(params.refImages)
 	const refVideos = stringArray(params.refVideos)
 
+	if (modelId === HAPPYWAN_PIKA_ID) return buildHappywanPikaRequest(prompt, params)
+	if (modelId === MAGI_2_PIKA_ID) return buildMagi2PikaRequest(prompt, params)
 	if (!prompt.trim()) throw new Error('Pika requires a prompt.')
 	if (modelId === 'minimax/h3') return buildPikaH3Request(prompt, params)
 

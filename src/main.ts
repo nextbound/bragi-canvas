@@ -1,20 +1,26 @@
+import { validateDashScopeHappywanDurations, validateDashScopeHappywanInputs } from './providers/dashscope-happywan'
+import { HAPPYWAN_ID } from './models/happywan'
+import { validateHappywanInputs, validateHappywanMedia, validatePikaReferenceDurations } from './providers/pika-additional-video'
 import { validateMagi2Inputs, validateMagi2Media, type Magi2References } from './providers/higgsfield'
 import { allowsEmptyPrompt } from './generation-prompt'
+import { buildApimartSeedanceRequest, getApimartSeedanceModel } from './providers/apimart-seedance-payload'
 import { buildApimartViduRequest } from './providers/apimart-vidu-payload'
 import { buildApimartMuseImageRequest } from './providers/apimart-muse-image-payload'
 import { buildApimartMuseVideoRequest } from './providers/apimart-muse-video-payload'
 import { prepareMuseReferenceImages } from './muse-references'
 import { MUSE_IMAGE_ID } from './models/muse-image'
+import { nanoBanana3 } from './models/nano-banana'
+import { getNanoBanana3ImageConfig } from './providers/gemini'
 import { resolveWan30ApiModelId } from './providers/wan30-variant'
 import type { AllCanvasNodeData, CanvasEdgeData } from 'obsidian/canvas'
 import { errorMessage, withTimeout } from './task-errors'
 import type { CanvasView } from './types/canvas-internal'
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access -- Obsidian Canvas internals and provider payloads are runtime-shaped data that this plugin narrows at use sites. */
-import { Plugin, Notice, requestUrl, Menu, Modal, Setting } from 'obsidian'
+import { Plugin, Notice, requestUrl, Menu, Modal, Setting, normalizePath } from 'obsidian'
 import { BragiSettings, DEFAULT_SETTINGS, BragiSettingTab, type GeneratedAssetRecord } from './settings'
 import { migrateSettings } from './settings-migrations'
-import { uploadRef } from './providers/upload'
-import { prepareReferenceUpload } from './providers/image-upload-prep'
+import { uploadPreparedRef, uploadRef } from './providers/upload'
+import { prepareReferenceUpload, sniffImageMime } from './providers/image-upload-prep'
 import { getProvider } from './providers/registry'
 import { getConnectedConfiguredProviderIds, getRefDelivery, resolveApiModelId } from './provider-model-prefs'
 import { TaskQueue, type TaskSnapshot } from './task-queue'
@@ -517,7 +523,7 @@ export default class BragiCanvas extends Plugin {
 			}
 			if (!prompt && !kling4PromptOptional(result.model.id, result.mode)) {
 				const upstream = getUpstreamInputs(getCanvasFromNode(node), node)
-				if (!allowsEmptyPrompt(result.model.id, result.mode, upstream.images.length, upstream.videos.length + upstream.audios.length, upstream.pdfs.length)) return
+				if (!allowsEmptyPrompt(result.model.id, result.mode, upstream.images.length, upstream.videos.length + upstream.audios.length, upstream.pdfs.length, result.activeProvider)) return
 			}
 			await this.executeGeneration(node, { ...result, prompt })
 		})
@@ -580,13 +586,21 @@ export default class BragiCanvas extends Plugin {
 			: [...upstreamPrompts, prompt].filter(Boolean)
 		const finalPrompt = allPrompts.join('\n')
 
-		const magiRefs = model.id === 'magi-2' ? {
+		const isHappywan = model.id === HAPPYWAN_ID
+		const happywanDashScope = isHappywan && result.activeProvider === 'dashscope'
+		const specialVideoRefs = model.id === 'magi-2' || isHappywan ? {
 			images: getOrderedImages(canvas, node),
 			videos: [...new Set(upstream.videos)],
 			audios: [...new Set(getOrderedAudios(canvas, node))],
 			pdfs: [...new Set(upstream.pdfs)],
 		} : undefined
-		if (magiRefs) validateMagi2Inputs(finalPrompt, result.mode ?? 'text-to-video', magiRefs)
+		if (specialVideoRefs) {
+			if (isHappywan) {
+				if (upstream.otherFiles?.length) throw new Error('Happywan accepts only image, video, and audio references.')
+				if (happywanDashScope) validateDashScopeHappywanInputs(finalPrompt, result.mode ?? 'text-to-video', specialVideoRefs)
+				else validateHappywanInputs(finalPrompt, result.mode ?? 'reference-to-video', specialVideoRefs)
+			} else validateMagi2Inputs(finalPrompt, result.mode ?? 'text-to-video', specialVideoRefs)
+		}
 
 		let capturedImages: string[] | undefined
 		const isKlingLongImage = result.activeProvider === 'apimart' && model.id === KLING_LONG_IMAGE_ID
@@ -600,8 +614,15 @@ export default class BragiCanvas extends Plugin {
 				refAudios: upstream.audios, refPdfs: upstream.pdfs,
 			})
 		}
+		if (result.activeProvider === 'gemini' && model.id === nanoBanana3.id) {
+			if (upstream.videos.length || upstream.audios.length || upstream.pdfs.length || upstream.otherFiles?.length) {
+				throw new Error('Nano Banana 3 accepts only image references. Remove any unsupported connected files.')
+			}
+			capturedImages = getOrderedImages(canvas, node)
+			getNanoBanana3ImageConfig(result.params, capturedImages.length)
+		}
 
-		if (!magiRefs && !finalPrompt.trim() && !kling4PromptOptional(model.id, result.mode) && !allowsEmptyPrompt(model.id, result.mode, upstream.images.length, upstream.videos.length + upstream.audios.length, upstream.pdfs.length)) {
+		if (!specialVideoRefs && !finalPrompt.trim() && !kling4PromptOptional(model.id, result.mode) && !allowsEmptyPrompt(model.id, result.mode, upstream.images.length, upstream.videos.length + upstream.audios.length, upstream.pdfs.length, result.activeProvider)) {
 			new Notice('No prompt to generate from')
 			return null
 		}
@@ -631,7 +652,7 @@ export default class BragiCanvas extends Plugin {
 		new Notice(`Generating ${model.name}${inputInfo}…`)
 
 		// Fire the provider call in the background — placeholder id is returned immediately.
-		void this.runSingleGeneration(node, result, canvas, placeholder, finalPrompt, upstream, upstreamPrompts, canvasPath, outputDir, capturedImages, magiRefs, videoAction)
+		void this.runSingleGeneration(node, result, canvas, placeholder, finalPrompt, upstream, upstreamPrompts, canvasPath, outputDir, capturedImages, specialVideoRefs, videoAction)
 			.catch((err: unknown) => {
 				console.error('Bragi Canvas generation error:', err)
 				if (this.getCanvasPath(canvas) === canvasPath) markNodeFailed(placeholder, errorMessage(err))
@@ -697,7 +718,7 @@ export default class BragiCanvas extends Plugin {
 		canvasPath: string,
 		outputDir: string,
 		capturedImages?: string[],
-		magiRefs?: Magi2References,
+		specialVideoRefs?: Magi2References,
 		videoAction?: { path: string; subtitles?: File },
 	): Promise<void> {
 		const { model, activeProvider, apiModelId, mode, params } = result
@@ -746,17 +767,52 @@ export default class BragiCanvas extends Plugin {
 				refVideos = prepared.refVideos
 				refAudios = prepared.refAudios
 				refPdfs = prepared.refPdfs
-			} else if (magiRefs) {
-				await validateMagi2Media(this.app, magiRefs)
-				for (const path of magiRefs.images) refImages.push(await this.prepareReferenceMedia(activeProvider, model, 'image', path))
-				for (const path of magiRefs.videos) refVideos.push(await this.prepareReferenceMedia(activeProvider, model, 'video', path))
-				for (const path of magiRefs.audios) refAudios.push(await this.prepareReferenceMedia(activeProvider, model, 'audio', path))
+			} else if (specialVideoRefs) {
+				if (model.id === HAPPYWAN_ID) await validateHappywanMedia(this.app, specialVideoRefs, activeProvider === 'dashscope' ? 200 : 100)
+				else await validateMagi2Media(this.app, specialVideoRefs)
+				if ((activeProvider === 'pika' || (activeProvider === 'dashscope' && model.id === HAPPYWAN_ID)) && (specialVideoRefs.videos.length || specialVideoRefs.audios.length)) {
+					const videos = await Promise.all(specialVideoRefs.videos.map(path => readKling4MediaDuration(this.app, path, 'video')))
+					const audios = await Promise.all(specialVideoRefs.audios.map(path => readKling4MediaDuration(this.app, path, 'audio')))
+					if (activeProvider === 'dashscope') validateDashScopeHappywanDurations(videos, audios)
+					else validatePikaReferenceDurations(model.id === HAPPYWAN_ID ? 45 : 30, videos, audios)
+				}
+				for (const path of specialVideoRefs.images) refImages.push(await this.prepareReferenceMedia(activeProvider, model, 'image', path))
+				for (const path of specialVideoRefs.videos) refVideos.push(await this.prepareReferenceMedia(activeProvider, model, 'video', path))
+				for (const path of specialVideoRefs.audios) refAudios.push(await this.prepareReferenceMedia(activeProvider, model, 'audio', path))
 			} else if (model.type === 'image' && activeProvider === 'apimart' && model.id === MUSE_IMAGE_ID) {
 				refImages = await prepareMuseReferenceImages(this.app, uniqueImages, 'Muse Image')
 			} else if (model.id === 'muse-video-ext' && activeProvider === 'apimart') {
 				if (upstream.otherFiles?.length) throw new Error('Muse Video accepts only image references. Remove any unsupported connected files.')
 				buildApimartMuseVideoRequest(finalPrompt, { ...params, genMode: mode, refImages: uniqueImages, refAudios: uniqueAudios, refVideos: uniqueVideos, refPdfs: uniquePdfs })
 				refImages = await prepareMuseReferenceImages(this.app, uniqueImages, 'Muse Video')
+			} else if (activeProvider === 'apimart' && model.id.startsWith('seedance-')) {
+				const apimartSeedance = getApimartSeedanceModel(apiModelId)
+				if (apimartSeedance?.id !== model.id) throw new Error('APIMart Seedance model does not match the selected catalog model.')
+				if (upstream.otherFiles?.length) throw new Error('APIMart Seedance accepts only image, video, and audio references.')
+				buildApimartSeedanceRequest(apimartSeedance, finalPrompt, {
+					...params, genMode: mode, refImages: uniqueImages, refVideos: uniqueVideos, refAudios: uniqueAudios, refPdfs: uniquePdfs,
+				})
+				const uploads = []
+				for (const [paths, urls, kind, mimeType] of [
+					[uniqueImages, refImages, 'image', imageMimeType],
+					[uniqueVideos, refVideos, 'video', videoMimeType],
+					[uniqueAudios, refAudios, 'audio', audioMimeType],
+				] as const) {
+					for (const path of paths) {
+						const bytes = await this.app.vault.adapter.readBinary(normalizePath(path))
+						const imageMime = sniffImageMime(bytes)
+						const header = new TextDecoder().decode(bytes.slice(0, 12))
+						const knownAudio = header.startsWith('ID3') || (header.startsWith('RIFF') && header.endsWith('WAVE'))
+						if (!bytes.byteLength || header.startsWith('%PDF-') || (kind === 'image' ? !imageMime : imageMime || (kind === 'video' && knownAudio))) {
+							throw new Error(`An APIMart Seedance reference could not be recognized as ${kind} media.`)
+						}
+						const extension = getFileExtension(path, kind === 'image' ? 'png' : kind === 'video' ? 'mp4' : 'mp3')
+						const upload = await prepareReferenceUpload(bytes, `ref.${extension}`, imageMime ?? mimeType(path), 'APIMart Seedance reference')
+						uploads.push({ upload, urls })
+					}
+				}
+				// Prepare the complete set before uploading so invalid local media cannot trigger a partial upload.
+				for (const { upload, urls } of uploads) urls.push(await uploadPreparedRef(upload))
 			} else if (model.id === 'seed-audio-1.5') {
 				const splitVideo = mode === 'stem-separation' && uniqueVideos.length === 1 && !uniqueAudios.length
 				if (mode === 'stem-separation' && uniqueVideos.length && !splitVideo) throw new Error('Connect one video or one audio file for stem separation.')

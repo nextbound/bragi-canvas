@@ -1,5 +1,6 @@
 import type { ModelConfig } from './types'
 
+export const MAGI_2_PIKA_ID = 'sand-ai/magi-2'
 export const MAGI_2_API_MODEL_ID = 'sand/magi-2'
 export const MAGI_2_TEXT_API_MODEL_ID = `${MAGI_2_API_MODEL_ID}/text-to-video`
 export const MAGI_2_RATIOS = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16']
@@ -11,7 +12,10 @@ export const magi2: ModelConfig = {
 	id: 'magi-2',
 	name: 'MAGI-2',
 	type: 'video',
-	supportedProviders: { higgsfield: { apiModelId: MAGI_2_API_MODEL_ID, aggregated: true, taskCheckWindowMs: 45 * 60 * 1000 } },
+	supportedProviders: {
+		higgsfield: { apiModelId: MAGI_2_API_MODEL_ID, aggregated: true, taskCheckWindowMs: 45 * 60 * 1000 },
+		pika: { apiModelId: MAGI_2_PIKA_ID, aggregated: true },
+	},
 	modes: ['text-to-video', 'first-frame', 'first-last-frame', 'reference-to-video'],
 	params: [
 		{ id: 'duration', label: 'Duration', type: 'range', ...MAGI_2_DURATION, step: 1, unit: 's' },

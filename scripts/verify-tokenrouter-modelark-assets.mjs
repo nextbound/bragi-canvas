@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
+import { testRuntime } from './test-runtime.mjs'
 
 const settingsSource = readFileSync('src/settings.ts', 'utf8')
 const registrySource = readFileSync('src/providers/registry.ts', 'utf8')
 const assetFlowSource = readFileSync('src/tokenrouter-asset-flow.ts', 'utf8')
 const modelArkAssetSource = readFileSync('src/providers/tokenrouter-modelark-assets.ts', 'utf8')
 const mainSource = readFileSync('src/main.ts', 'utf8')
-const seedanceSource = readFileSync('src/models/seedance.ts', 'utf8')
 
 function assertOrder(source, first, second, message) {
 	const firstIndex = source.indexOf(first)
@@ -130,11 +130,16 @@ assertOrder(
 // No-groupId TokenRouter Seedance falls back to relay URLs (not data URIs or asset://).
 // This is now expressed declaratively: the model declares native_asset delivery, and
 // when no ModelArk creds are present the central prepareReferenceMedia uploads via relay.
-assert.match(
-	seedanceSource,
-	/tokenrouter: \{ apiModelId: '[^']*', refDelivery: \{ image: 'native_asset'[\s\S]*nativeAssetProvider: 'tokenrouter' \} \}/,
-	'TokenRouter Seedance must declare native_asset reference delivery routed through tokenrouter',
-)
+const catalog = await testRuntime("export { seedance2, seedance2Fast } from './src/models/seedance'")
+try {
+	for (const model of [catalog.module.seedance2, catalog.module.seedance2Fast]) {
+		assert.deepEqual(model.supportedProviders.tokenrouter.refDelivery, {
+			image: 'native_asset', video: 'native_asset', audio: 'native_asset', nativeAssetProvider: 'tokenrouter',
+		}, `${model.name} must deliver native assets through TokenRouter`)
+	}
+} finally {
+	await catalog.cleanup()
+}
 
 assert.match(
 	mainSource,

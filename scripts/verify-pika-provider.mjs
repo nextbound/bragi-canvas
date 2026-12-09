@@ -23,7 +23,8 @@ try {
 				buildApi.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'obsidian', namespace: 'mock-obsidian' }))
 				buildApi.onLoad({ filter: /.*/, namespace: 'mock-obsidian' }, () => ({
 					contents: `
-						export async function requestUrl(options) {
+						export const normalizePath = path => path;
+					export async function requestUrl(options) {
 							return process.__bragiPikaRequestHandler(options)
 						}
 					`,
@@ -87,6 +88,53 @@ try {
 	assert.throws(() => h3('image-ref', { refImages: [image], duration: 16 }), /4 to 15/)
 	assert.throws(() => h3('image-ref', { refImages: [image], refAudios: ['data:audio/wav;base64,AAA'] }), /HTTP\(S\) reference URLs/)
 	assert.throws(() => h3('video-ref', { refImages: Array(9).fill(image), refVideos: Array(3).fill(video), refAudios: [audio] }), /12 reference files/)
+
+	const happy = (extra = {}, prompt = 'Follow Image 1') => buildPikaVideoRequest(prompt, {
+		modelId: 'alibaba/happywan/reference-to-video', duration: '2', resolution: '480p',
+		generate_audio: 'false', refImages: [image, image2], refVideos: [video], refAudios: [audio], ...extra,
+	})
+	assert.deepEqual(happy(), {
+		path: '/v1/media/alibaba/happywan/reference-to-video',
+		body: { prompt: 'Follow Image 1', duration: 2, resolution: '480p', ratio: 'adaptive', audio: false,
+			watermark: false, reference_image_urls: [image, image2], reference_video_urls: [video], reference_audio_urls: [audio] },
+	})
+	assert.equal(happy({ duration: 'auto' }).body.duration, 'auto')
+	assert.deepEqual(happy({ refImages: [], refVideos: [], duration: 'auto' }, 'Follow Audio 1'), {
+		path: '/v1/media/alibaba/happywan/reference-to-video',
+		body: { prompt: 'Follow Audio 1', duration: 'auto', resolution: '480p', ratio: 'adaptive', audio: false,
+			watermark: false, reference_audio_urls: [audio] },
+	})
+	assert.throws(() => happy({ genMode: 'first-frame' }), /only supports reference-to-video/)
+	assert.throws(() => happy({ duration: 46 }), /2 to 45/)
+	assert.throws(() => happy({ refImages: Array(51).fill(image) }), /50 images/)
+	assert.throws(() => happy({ refPdfs: [image] }), /PDF references/)
+	assert.throws(() => happy({ refImages: [], refVideos: [], refAudios: [] }), /requires an image/)
+	assert.throws(() => happy({}, ' '), /requires a prompt/)
+
+	const magi = (genMode, extra = {}, prompt = 'A slow pan') => buildPikaVideoRequest(prompt, {
+		modelId: 'sand-ai/magi-2', genMode, duration: '4', aspect_ratio: '9:16', generate_audio: 'false', ...extra,
+	})
+	const magiBody = { duration: 4, resolution: '1080p', ratio: '9:16', generate_audio: false }
+	assert.deepEqual(magi('text-to-video', { seed: 42 }), {
+		path: '/v1/media/sand-ai/magi-2/text-to-video', body: { ...magiBody, prompt: 'A slow pan', seed: 42 },
+	})
+	assert.deepEqual(magi('first-frame', { refImages: [image] }, ''), {
+		path: '/v1/media/sand-ai/magi-2/image-to-video', body: { ...magiBody, image_url: image },
+	})
+	assert.deepEqual(magi('first-last-frame', { refImages: [image, image2] }), {
+		path: '/v1/media/sand-ai/magi-2/image-to-video',
+		body: { ...magiBody, prompt: 'A slow pan', image_url: image, end_image_url: image2 },
+	})
+	assert.deepEqual(magi('reference-to-video', { refImages: [image2, image], refVideos: [video], refAudios: [audio] }, '@Image1 @Video1 @Audio1'), {
+		path: '/v1/media/sand-ai/magi-2/reference-to-video',
+		body: { ...magiBody, prompt: '@Image1 @Video1 @Audio1', image_urls: [image2, image], video_urls: [video], audio_urls: [audio] },
+	})
+	assert.throws(() => magi('text-to-video', {}, ''), /requires a prompt/)
+	assert.throws(() => magi('first-last-frame', { refImages: [image] }), /exactly 2 images/)
+	assert.throws(() => magi('reference-to-video', { refVideos: Array(6).fill(video) }), /5 videos/)
+	assert.throws(() => magi('reference-to-video', { refVideos: ['file:///x.mp4'] }), /HTTPS URLs/)
+	assert.throws(() => magi('text-to-video', { refImages: [image] }), /without media/)
+	assert.throws(() => magi('text-to-video', { resolution: '720p' }), /1080p/)
 
 	const proImage = buildPikaVideoRequest('Blink and smile', {
 		modelId: 'kling-3.0',
@@ -178,6 +226,16 @@ try {
 	assert.deepEqual(submit, { done: false, taskId: 'job-1' })
 	assert.equal(requests[0].url, 'https://api.dev.pika.art/v1/media/kling/kling-3.0/image-to-video')
 	assert.equal(requests[0].headers['X-API-Key'], 'test-key')
+	for (const { modelId, genMode, refImages, suffix } of [
+		{ modelId: 'alibaba/happywan/reference-to-video', genMode: 'reference-to-video', refImages: [image],
+			suffix: 'alibaba/happywan/reference-to-video' },
+		{ modelId: 'sand-ai/magi-2', genMode: 'text-to-video', suffix: 'sand-ai/magi-2/text-to-video' },
+	]) {
+		assert.deepEqual(await provider.generateVideo('A slow pan', { modelId, genMode, refImages }), { done: false, taskId: 'job-1' })
+		assert.equal(requests.at(-1).url, `https://api.dev.pika.art/v1/media/${suffix}`)
+		assert.equal(requests.at(-1).headers['X-API-Key'], 'test-key')
+	}
+
 
 	process.__bragiPikaRequestHandler = async () => ({
 		status: 403,

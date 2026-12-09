@@ -46,6 +46,15 @@ Example: Wan 2.7 (`src/models/wan.ts`) is one model with DashScope (aggregated, 
 
 When you add a model/provider, run the check; if it fails, fix the catalog rather than the script.
 
+## Happywan (DashScope)
+
+- Keep a single Happywan model. Pika stays reference-only and keeps its existing behavior. DashScope is an opt-in pairing on the existing Model Studio workspace connection.
+- The standard `happywan` API reuses DashScope async submit and polling. Text and frame modes send `reference_task_type: auto`; mixed media sends `reference`. Require exactly one image for first frame and exactly two ordered images for first/last frames, with no other media in either frame mode.
+- Send Adaptive ratio for frame inputs. For text and references, use the documented ratios, 480P/720P/1080P, 2–45 seconds or Auto (`-1`), and the existing audio control. Reference counts are limited to 50 images, 10 videos and 10 audio clips, with each timed modality totaling up to 45 seconds.
+- Prime, tail-only, editing and extension are not exposed in this pairing.
+
+Reference: [Model Studio API](https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference).
+
 ## MAGI-2 (Higgsfield)
 
 - Keep the stable Bragi model ID `magi-2`. The aggregated Higgsfield ID `sand/magi-2` routes to `text-to-video`, `image-to-video`, or `reference-to-video` under the same prefix. Use the existing request-ID status and MP4 download path for all modes.
@@ -223,6 +232,14 @@ Reference [APIMart Kling 4.0 long image](https://docs.apimart.ai/en/api-referenc
 - `text-to-video` sends `ratio` (Adaptive maps to `16:9`). `first-frame` and `first-last-frame` send exactly one or two ordered `first_frame_image` / `last_frame_image` URLs and omit `ratio`. `image-ref` requires images and no videos. `video-ref` accepts video references with optional image/audio, or audio-only references, through the reference endpoint.
 - Pika accepts up to 9 images, 3 videos, 3 audio clips, and 12 files total. Reference videos may total at most 15 seconds; Pika validates their durations. Prompt citations use `@Image1`, `@Video1`, and `@Audio1`. Bragi relays every local reference image/video/audio to HTTPS before submission.
 - Duration is 4–15 whole seconds; resolution is `768P` or `2K`; reference ratio also allows Adaptive. Map Bragi `watermark` to Pika `aigc_watermark`. Optional advanced `seed` is -1 through 4294967295. Use Pika's existing job polling and MP4 download path.
+
+## Pika Happywan and MAGI-2
+
+- Happywan is a new opt-in model (`happywan`), not an alias for HappyHorse. Pika's `alibaba/happywan/reference-to-video` endpoint accepts an ordered per-type list in `reference_image_urls`, `reference_video_urls`, and `reference_audio_urls`. Use `Image 1`, `Video 1`, and `Audio 1` for prompt references. Bragi requires a prompt and at least one reference for this canvas mode.
+- Happywan allows up to 50 images, 10 videos, and 10 audio files; video and audio each total up to 45 seconds, with a two-second minimum per clip. Output length is 2–45 whole seconds or Auto, resolution is 480p/720p/1080p, and ratio defaults to Adaptive. Map audio to `audio`; watermark is an advanced parameter.
+- MAGI-2 retains `magi-2` and its existing Higgsfield route. Pika's opt-in `sand-ai/magi-2` maps text, frames, and references to `text-to-video`, `image-to-video`, and `reference-to-video`. Frames use `image_url` and optional `end_image_url`; ordered references use `image_urls`, `video_urls`, and `audio_urls` with `@Image1`, `@Video1`, and `@Audio1` citations. Keep one and two explicitly selected reference images as references, not frame controls.
+- Pika MAGI-2 uses `ratio` and `generate_audio` in all modes; output duration is 4–30 whole seconds, and output is 1080p. The prompt is optional for frames and references. Limit references to 10 images, 5 videos, and 5 audio clips; video and audio each total up to 30 seconds, with a two-second minimum per clip. Use MP4/MOV for video, WAV/MP3 for audio. Neither model accepts PDF generation inputs.
+- Use configured Pika credentials, existing temporary Relay for media, and the shared Pika submit, poll, and download path. Never infer account availability from catalog metadata alone. Source: Pika API PDFs attached to [#185](https://github.com/nextbound/bragi-canvas/issues/185) and [#186](https://github.com/nextbound/bragi-canvas/issues/186).
 
 ## SuChuang Gemini Omni
 

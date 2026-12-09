@@ -12,6 +12,24 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.58.0 — 2026-12-09
+
+- Add opt-in Nano Banana 3 through the paid Gemini Developer API. Generate one image at 1K, 2K, or 4K from a prompt and optional connected image references.
+
+## 1.57.0 — 2026-12-08
+
+- Add APIMart as an opt-in provider for Seedance 2.5, Seedance 2.0, and Seedance 2.0 Fast, without changing active connections.
+- Add standalone Seedance 2.0 Mini and Seedance 2.5 Flash models on APIMart for text, frame, and media-reference video generation.
+
+## 1.56.0 — 2026-12-08
+
+- Add Alibaba Cloud Model Studio (DashScope) as an opt-in Happywan provider for text, first frame, first and last frames, and mixed image, video, and audio references. Keep the existing Pika connection and reference-only mode unchanged.
+
+## 1.55.0 — 2026-12-07
+
+- Add opt-in Happywan reference-to-video on Pika, with ordered image, video, and audio references.
+- Add Pika as an opt-in provider for MAGI-2, preserving existing Higgsfield settings and canvas modes.
+
 ## 1.54.0 — 2026-12-05
 
 - Add opt-in Muse Image on APIMart. Generate one WebP from a prompt and up to nine ordered image references, with Auto or seven aspect ratios.
