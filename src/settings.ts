@@ -86,6 +86,7 @@ export interface BragiSettings {
 		breezeblue: string
 		elevenlabs: string
 		legnext: string
+		tokenhub: string
 		tokenrouter: string
 		tokenrouterModelArkAssetGroupId: string
 		token360: string
@@ -165,6 +166,7 @@ export const DEFAULT_SETTINGS: BragiSettings = {
 		breezeblue: '',
 		elevenlabs: '',
 		legnext: '',
+		tokenhub: '',
 		tokenrouter: '',
 		tokenrouterModelArkAssetGroupId: '',
 		token360: '',

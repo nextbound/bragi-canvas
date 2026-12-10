@@ -1,4 +1,5 @@
 import { HAPPYWAN_ID } from './models/happywan'
+import { WAND_VEGA_10_MAX, wandVegaMediaIssue } from './models/wand-vega'
 import { allowsEmptyPrompt } from './generation-prompt'
 import { keyframeTemplate, kling4PromptOptional } from './kling-keyframes'
 import { getOrderedImages } from './ref-thumbnails'
@@ -54,6 +55,12 @@ const MODE_LABELS: Record<string, string> = {
 	'sound-effect': 'Sound Effect',
 	'video-dubbing': 'Video dubbing',
 	'stem-separation': 'Stem separation',
+}
+
+function generationModeLabel(model: ModelConfig, mode: Mode, hasVideo = false): string {
+	if (model.id === 'seed-audio-1.5' && mode === 'tts') return hasVideo ? 'Video voice-over' : 'Create audio'
+	if (model.id === WAND_VEGA_10_MAX && mode === 'reference-to-video') return 'Audio reference'
+	return MODE_LABELS[mode] || mode
 }
 
 type LastSelectionKey = 'lastImage' | 'lastVideo' | 'lastAudio' | 'lastText'
@@ -438,8 +445,8 @@ export function showGenerateBar(
 	let orderedAudios: string[] = []
 	let orderedTextRefCount = 0
 	const canvas = node.canvas
-	if (canvas) {
-		const upstream = getUpstreamInputs(canvas, node)
+	const upstream = canvas ? getUpstreamInputs(canvas, node) : null
+	if (canvas && upstream) {
 		upstreamImageCount = [...new Set(upstream.images)].length
 		upstreamVideoCount = upstream.videos.length
 		upstreamPdfCount = upstream.pdfs.length
@@ -555,9 +562,10 @@ export function showGenerateBar(
 		modeSelect.setHidden(false)
 		const inferred = selectedModel?.id === 'kling-4.0' && (node.getData().bragiKeyframesActive ?? /\[keyframes\]/i.test(node.text || '')) ? 'keyframes' : inferMode(modes, upstreamImageCount, upstreamVideoCount, upstreamAudioCount, audioOnlyVideoRef)
 
+		const model = selectedModel
 		modeSelect.setChoices(modes.map(mode => ({
 			value: mode,
-			label: selectedModel?.id === 'seed-audio-1.5' && mode === 'tts' ? (upstreamVideoCount ? 'Video voice-over' : 'Create audio') : MODE_LABELS[mode] || mode,
+			label: generationModeLabel(model, mode, upstreamVideoCount > 0),
 		})), inferred)
 		selectedMode = inferred
 	}
@@ -781,6 +789,8 @@ export function showGenerateBar(
 			const mode = hasMedia ? 'reference-to-video' : 'text-to-video'
 			return getConnectedConfiguredProviderIds(settings, m).some(id => getProviderModes(m, id).includes(mode))
 		}
+		// Keep Wand Vega selectable so the run button can explain incompatible connections.
+		if (m.supportedProviders.tokenhub) return true
 		// No special inputs — only text-to-video models can run without refs.
 		if (upstreamImageCount === 0 && upstreamVideoCount === 0) return m.modes.includes('text-to-video')
 		// Has video input — needs a video-input mode. Motion Control also qualifies,
@@ -885,9 +895,23 @@ export function showGenerateBar(
 			}
 		}
 
-		if (selectedModel && !resolveProvider(selectedModel, settings, providerOverride).provider) {
-			disabled = true
-			title = 'Choose an available provider'
+		if (selectedModel) {
+			const { provider } = resolveProvider(selectedModel, settings, providerOverride)
+			if (!provider) {
+				disabled = true
+				title = 'Choose an available provider'
+			} else if (provider === 'tokenhub') {
+				const issue = wandVegaMediaIssue(selectedModel.id, selectedMode, {
+					images: upstreamImageCount,
+					videos: new Set(upstream?.videos).size,
+					audios: new Set(orderedAudios).size,
+					unsupported: upstreamPdfCount + (upstream?.otherFiles?.length ?? 0),
+				})
+				if (issue) {
+					disabled = true
+					title = issue
+				}
+			}
 		}
 
 		runBtn.disabled = disabled
@@ -1151,9 +1175,10 @@ export function showBatchGenerateBar(
 		}
 		modeSelect.setHidden(false)
 		selectedMode = modes[0]
+		const model = selectedModel
 		modeSelect.setChoices(modes.map(mode => ({
 			value: mode,
-			label: selectedModel?.id === 'seed-audio-1.5' && mode === 'tts' ? 'Create audio' : MODE_LABELS[mode] || mode,
+			label: generationModeLabel(model, mode),
 		})), selectedMode)
 	}
 
