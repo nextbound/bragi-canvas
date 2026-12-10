@@ -18,6 +18,15 @@ Use these checks when adding a built-in model/provider pairing:
 - The provider's connection check reads `/v1/models` without generating audio. Settings schema 15 adds its blank API-key field through the common load/import validator; models and provider connections remain opt-in.
 - No API Worker or asset-relay change is needed: candidate audio arrives inline and downstream video uploads use the existing reference preparation flow.
 
+## Wand Vega (TokenHub Singapore, unreleased)
+
+- TokenHub adds a blank API-key field in settings schema 19. Add the five Wand Vega models individually. Each catalog ID is the fixed upstream ID. A successful `GET /v1/models` checks the key and regional catalog. The returned list does not gate generation.
+- Submit to `POST /v1/wand/vega-videos/tasks` and check `GET /v1/wand/vega-videos/tasks/{id}` at `https://tokenhub-intl.tencentcloudmaas.com`. Send the bearer key on these API requests. Download completed MP4s without the key and write them to the existing video output directory before applying them to the canvas. Output URLs expire after 12 hours.
+- Standard Lite and Pro entries support a prompt alone, one first frame, two ordered first/last frames, or mixed image, video, and audio references. Frame modes require their exact image count. Reference mode accepts up to 9 images, 3 videos, 3 audio files, and 12 files total. Wand Vega 1.0 Pro requires an image or video when using audio references. Validate the complete input set before uploading to Bragi Relay.
+- Resolution defaults to 768P for 1.0 Lite and 720P for the other four. Each also offers 480P, 1080P, 2K, and 4K. Ratio defaults to Adaptive, and 1.5 Lite omits 21:9. Duration defaults to 5 seconds. Use whole seconds within the model's range, or Auto where listed.
+- Max exposes text and audio references. Image references require `options.asset_group_id` of up to 64 bytes and are excluded until Bragi supports that configuration. Max is capped at 15 seconds pending live verification. Excluded workflows include 1.5 Pro draft and final linking, Max multi-turn conversations, and upstream asset-group creation.
+- Once a submission returns a usable task ID, use the existing queue for retries and **Resume checking**. An ambiguous submission without a usable ID needs review in TokenHub before another attempt. There is no submission replay. Existing Relay and Worker APIs cover the integration.
+
 ## Modeling provider differences
 
 Everything that makes a provider differ from the base model lives in its `supportedProviders[providerId]` entry (`ProviderConfig`) or in a param's `providerOverrides`. Do not fork a whole second model entry for a "neutered" provider.

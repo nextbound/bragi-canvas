@@ -6,9 +6,10 @@ export function allowsEmptyPrompt(modelId: string | undefined, mode: Mode | null
 	if (pdfCount) return false
 	if (modelId === 'seed-audio-1.5' && mode === 'video-dubbing') return imageCount === 0 && audioVideoCount === 1
 	const happywanDashScope = modelId === HAPPYWAN_ID && provider === 'dashscope'
-	if (modelId === 'magi-2' || happywanDashScope) {
+	const wandVega = provider === 'tokenhub'
+	if (modelId === 'magi-2' || happywanDashScope || wandVega) {
 		if (mode === 'reference-to-video') return imageCount + audioVideoCount > 0
 		if (mode === 'first-last-frame') return imageCount === 2 && audioVideoCount === 0
 	}
-	return (modelId === 'vidu-q4-preview' || modelId === 'magi-2' || happywanDashScope) && mode === 'first-frame' && imageCount === 1 && audioVideoCount === 0
+	return (modelId === 'vidu-q4-preview' || modelId === 'magi-2' || happywanDashScope || wandVega) && mode === 'first-frame' && imageCount === 1 && audioVideoCount === 0
 }

@@ -4,6 +4,7 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 ## Unreleased
 
+- Add TokenHub Singapore as an opt-in provider for five Wand Vega video models, with canvas references and resumable task checking.
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
 ## 1.59.1 — 2026-12-10

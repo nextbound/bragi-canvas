@@ -2,6 +2,7 @@ import { validateDashScopeHappywanDurations, validateDashScopeHappywanInputs } f
 import { HAPPYWAN_ID } from './models/happywan'
 import { validateHappywanInputs, validateHappywanMedia, validatePikaReferenceDurations } from './providers/pika-additional-video'
 import { validateMagi2Inputs, validateMagi2Media, type Magi2References } from './providers/higgsfield'
+import { validateWandVegaRequest } from './providers/tokenhub'
 import { allowsEmptyPrompt } from './generation-prompt'
 import { buildApimartSeedanceRequest, getApimartSeedanceModel } from './providers/apimart-seedance-payload'
 import { buildApimartViduRequest } from './providers/apimart-vidu-payload'
@@ -588,14 +589,22 @@ export default class BragiCanvas extends Plugin {
 
 		const isHappywan = model.id === HAPPYWAN_ID
 		const happywanDashScope = isHappywan && result.activeProvider === 'dashscope'
-		const specialVideoRefs = model.id === 'magi-2' || isHappywan ? {
+		const isTokenHub = result.activeProvider === 'tokenhub'
+		const specialVideoRefs = model.id === 'magi-2' || isHappywan || isTokenHub ? {
 			images: getOrderedImages(canvas, node),
 			videos: [...new Set(upstream.videos)],
 			audios: [...new Set(getOrderedAudios(canvas, node))],
 			pdfs: [...new Set(upstream.pdfs)],
 		} : undefined
 		if (specialVideoRefs) {
-			if (isHappywan) {
+			if (isTokenHub) {
+				if (upstream.otherFiles?.length) throw new Error('Wand Vega accepts only connected images, videos, and audio files.')
+				const { images, videos, audios, pdfs } = specialVideoRefs
+				validateWandVegaRequest(model.id, finalPrompt, {
+					...result.params, modelId: result.apiModelId, genMode: result.mode,
+					refImages: images, refVideos: videos, refAudios: audios, refPdfs: pdfs,
+				})
+			} else if (isHappywan) {
 				if (upstream.otherFiles?.length) throw new Error('Happywan accepts only image, video, and audio references.')
 				if (happywanDashScope) validateDashScopeHappywanInputs(finalPrompt, result.mode ?? 'text-to-video', specialVideoRefs)
 				else validateHappywanInputs(finalPrompt, result.mode ?? 'reference-to-video', specialVideoRefs)
@@ -769,7 +778,7 @@ export default class BragiCanvas extends Plugin {
 				refPdfs = prepared.refPdfs
 			} else if (specialVideoRefs) {
 				if (model.id === HAPPYWAN_ID) await validateHappywanMedia(this.app, specialVideoRefs, activeProvider === 'dashscope' ? 200 : 100)
-				else await validateMagi2Media(this.app, specialVideoRefs)
+				else if (model.id === 'magi-2') await validateMagi2Media(this.app, specialVideoRefs)
 				if ((activeProvider === 'pika' || (activeProvider === 'dashscope' && model.id === HAPPYWAN_ID)) && (specialVideoRefs.videos.length || specialVideoRefs.audios.length)) {
 					const videos = await Promise.all(specialVideoRefs.videos.map(path => readKling4MediaDuration(this.app, path, 'video')))
 					const audios = await Promise.all(specialVideoRefs.audios.map(path => readKling4MediaDuration(this.app, path, 'audio')))

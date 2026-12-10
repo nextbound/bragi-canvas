@@ -12,6 +12,7 @@ import { SeedAudioProvider } from './seed-audio'
 import { SeedanceProvider } from './seedance'
 import { KlingProvider } from './kling'
 import { PikaVideoProvider, testPikaConnection } from './pika'
+import { TokenHubVideoProvider, testTokenHubConnection } from './tokenhub'
 import { HiggsfieldVideoProvider, testHiggsfieldConnection } from './higgsfield'
 import { VeoProvider } from './veo'
 import { FalImageProvider, FalVideoProvider } from './fal'
@@ -315,6 +316,16 @@ export const PROVIDERS: ProviderSpec[] = [
 		makeVideo: ({ settings, app, outputDir }) =>
 			new PikaVideoProvider(settings.providers.pika, app, outputDir),
 		testConnection: (d) => testPikaConnection(d.pika || ''),
+	},
+	{
+		id: 'tokenhub',
+		name: 'TokenHub',
+		fields: [{ key: 'tokenhub', label: 'API key', placeholder: 'Enter API key', type: 'password' }],
+		defaultRefDelivery: { image: 'relay', video: 'relay', audio: 'relay' },
+		isConfigured: (s) => !!s.providers.tokenhub?.trim(),
+		makeVideo: ({ settings, app, outputDir }) =>
+			new TokenHubVideoProvider(settings.providers.tokenhub?.trim() || '', app, outputDir),
+		testConnection: (d) => testTokenHubConnection(d.tokenhub?.trim() || ''),
 	},
 	{
 		id: 'higgsfield',

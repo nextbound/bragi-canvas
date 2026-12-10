@@ -553,12 +553,12 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 		defineTool({
 			category: 'Generation',
 			name: 'generate',
-			description: 'Trigger AI generation on a node. Use a text or .md prompt node. Kling 4.0 frame modes permit empty text; Vidu Q4 Preview first-frame and MAGI-2 media modes permit empty text with valid references. Connect upstream nodes for media or additional prompt text. Returns immediately for sync results (image/text) or with a task status for async results (video).',
+			description: 'Trigger AI generation on a node. Use a text or .md prompt node. Supported Kling 4.0, Vidu Q4 Preview, MAGI-2, and Wand Vega media modes permit empty text with valid references. Connect upstream nodes for media or additional prompt text. Returns immediately for sync results (image/text) or with a task status for async results (video).',
 			inputSchema: {
-				nodeId: z.string().describe('ID of a text or Markdown prompt node; supported Kling 4.0, Vidu and MAGI-2 modes allow empty text'),
+				nodeId: z.string().describe('ID of a text or Markdown prompt node; supported Kling 4.0, Vidu, MAGI-2, and Wand Vega modes allow empty text'),
 				modelId: z.string().describe('Model ID (from list_models)'),
 				provider: z.string().min(1).optional().describe('Connected provider ID from list_models.providers. Defaults to the model default provider in settings.'),
-				mode: z.string().optional().describe('Generation mode (e.g. text-to-image, first-frame, tts). Defaults to the first provider mode; Vidu Q4 Preview and MAGI-2 infer from references.'),
+				mode: z.string().optional().describe('Generation mode (e.g. text-to-image, first-frame, tts). Defaults to the first provider mode. Vidu Q4 Preview, MAGI-2, and Wand Vega infer from references.'),
 				params: z.record(z.union([z.string(), z.number()])).optional().describe('Model-specific parameters (from list_models params)'),
 				batchCount: z.number().optional().default(1).describe('Number of parallel generations (1-4)'),
 			},
@@ -605,7 +605,11 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 					throw new Error(`Mode "${mode}" is not supported by ${provider} for ${modelId}. Supported modes: ${providerModes.join(', ')}`)
 				}
 				const isMuseVideo = model.id === MUSE_VIDEO_ID
-				const inferFromUpstream = (model.id === HAPPYWAN_ID && provider === 'dashscope') || isMuseVideo || model.id === 'vidu-q4-preview' || model.id === 'magi-2' || model.id === 'seed-audio-1.5'
+				const isTokenHub = provider === 'tokenhub'
+				if (isTokenHub && params && Object.keys(params).some(key => !model.params.some(param => param.id === key))) {
+					throw new Error('An unsupported Wand Vega parameter was supplied. Connect media references with canvas arrows.')
+				}
+				const inferFromUpstream = (model.id === HAPPYWAN_ID && provider === 'dashscope') || isMuseVideo || isTokenHub || model.id === 'vidu-q4-preview' || model.id === 'magi-2' || model.id === 'seed-audio-1.5'
 				const promptInputs = inferFromUpstream ? getUpstreamInputs(canvas, node) : null
 				const selectedMode = (mode as Mode) || (promptInputs
 					? inferMode(providerModes, getOrderedImages(canvas, node).length, promptInputs.videos.length, promptInputs.audios.length)
