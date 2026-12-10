@@ -581,7 +581,7 @@ export const PROVIDERS: ProviderSpec[] = [
 	{
 		id: 'apimart',
 		name: 'APIMart',
-		docUrl: 'https://docs.apimart.ai/en/api-reference/videos/kling-v3-omni/generation',
+		docUrl: 'https://apimart.ai/register?aff=simon',
 		fields: [{ key: 'apimart', label: 'API key', placeholder: 'sk-...', type: 'password' }],
 		defaultRefDelivery: { image: 'relay', video: 'relay', audio: 'relay' },
 		isConfigured: (s) => !!s.providers.apimart,

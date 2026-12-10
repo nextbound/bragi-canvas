@@ -3441,7 +3441,6 @@ button.bragi-settings-text-button:hover,
 	background: var(--background-modifier-hover);
 }
 
-button.bragi-settings-more,
 .bragi-settings-empty {
 	padding: 12px 14px;
 	color: var(--text-muted);

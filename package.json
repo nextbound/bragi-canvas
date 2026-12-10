@@ -1,6 +1,6 @@
 {
   "name": "bragi-canvas",
-  "version": "1.59.0",
+  "version": "1.59.1",
   "description": "Obsidian Canvas AI generation pipeline",
   "license": "MPL-2.0",
   "main": "main.js",

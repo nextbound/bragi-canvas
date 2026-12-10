@@ -6,6 +6,12 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.59.1 — 2026-12-10
+
+- Place **Models** before **Credentials** and show all added models for the selected type in one list.
+- Show one provider and a count of other options in **Add a model**. Selecting a new model opens the full provider picker.
+- Link **Get key** for APIMart to its registration page.
+
 ## 1.59.0 — 2026-12-10
 
 - Add models from a searchable catalog, then choose a provider. Compatible providers with saved credentials connect when you add the model.

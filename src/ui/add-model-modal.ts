@@ -67,8 +67,14 @@ export class AddModelModal extends Modal {
 				const added = isAddedModel(this.plugin.settings, model)
 				const row = list.createEl('button', { type: 'button', cls: 'bragi-settings-table-button bragi-model-catalog-row' })
 				row.createSpan({ text: model.name })
-				const names = Object.keys(model.supportedProviders).map(id => getProvider(id)?.name ?? id).join(' · ')
-				row.createSpan({ text: names, cls: 'bragi-settings-muted' })
+				const providerIds = Object.keys(model.supportedProviders)
+				const defaultId = this.plugin.settings.modelPrefs[model.id]?.selectedProvider
+				const primaryId = added && defaultId && providerIds.includes(defaultId) ? defaultId : providerIds[0]
+				const runsOn = row.createSpan({ cls: 'bragi-settings-runs-on' })
+				runsOn.createSpan({ text: getProvider(primaryId)?.name ?? primaryId, cls: 'bragi-settings-muted' })
+				if (providerIds.length > 1) {
+					runsOn.createSpan({ text: `+${providerIds.length - 1}`, cls: 'bragi-settings-count-badge' })
+				}
 				if (added) row.createSpan({ text: 'Added', cls: 'bragi-settings-muted' })
 				else setIcon(row.createSpan({ cls: 'bragi-settings-row-icon' }), 'chevron-right')
 				row.addEventListener('click', () => {
