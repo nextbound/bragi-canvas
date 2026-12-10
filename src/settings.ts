@@ -18,8 +18,8 @@ import { errorMessage } from './task-errors'
 
 const SETTINGS_TABS = [
 	{ value: 'general', label: 'General' },
-	{ value: 'keys', label: 'API keys' },
 	{ value: 'models', label: 'Models' },
+	{ value: 'keys', label: 'Credentials' },
 	{ value: 'mcp', label: 'MCP server' },
 ] as const
 
@@ -202,7 +202,6 @@ export class BragiSettingTab extends PluginSettingTab {
 	private modelType: GenerationType = 'image'
 	private modelQuery = ''
 	private providerQuery = ''
-	private expandedTypes = new Set<GenerationType>()
 
 	constructor(app: App, plugin: BragiCanvas) {
 		super(app, plugin)
@@ -224,7 +223,6 @@ export class BragiSettingTab extends PluginSettingTab {
 		if (model) {
 			this.modelType = model.type
 			this.modelQuery = ''
-			this.expandedTypes.add(model.type)
 		}
 		this.app.setting.open()
 		this.app.setting.openTabById(this.plugin.manifest.id)
@@ -506,11 +504,11 @@ export class BragiSettingTab extends PluginSettingTab {
 			const query = this.modelQuery.trim().toLowerCase()
 			const enabled = ALL_MODELS.filter(model => model.type === this.modelType && isAddedModel(settings, model))
 			const enabledById = new Map(enabled.map(model => [model.id, model]))
-			const ordered = new Set([
+			const ordered = [...new Set([
 				...settings.modelOrder[this.modelType].flatMap(id => enabledById.get(id) ?? []),
 				...enabled,
-			])
-			const matches = [...ordered].filter(model => model.name.toLowerCase().includes(query))
+			])]
+			const matches = ordered.filter(model => model.name.toLowerCase().includes(query))
 			if (!matches.length) {
 				list.createDiv({ cls: 'bragi-settings-empty', text: query ? 'No matching models' : `No ${this.modelType} models added` })
 				return
@@ -518,21 +516,7 @@ export class BragiSettingTab extends PluginSettingTab {
 			const head = list.createDiv({ cls: 'bragi-settings-table-head bragi-settings-model-row' })
 			head.createSpan({ text: 'Model' })
 			head.createSpan({ text: 'Runs on' })
-			const expanded = this.expandedTypes.has(this.modelType)
-			const shown = expanded || query ? matches : matches.slice(0, 5)
-			for (const model of shown) this.renderModelRow(list, model, [...ordered])
-			if (!query && matches.length > 5) {
-				const more = list.createEl('button', {
-					type: 'button', text: expanded ? 'Show fewer' : `Show ${matches.length - 5} more`,
-					cls: 'bragi-settings-table-button bragi-settings-more', attr: { 'aria-expanded': String(expanded) },
-				})
-				more.addEventListener('click', () => {
-					if (expanded) this.expandedTypes.delete(this.modelType)
-					else this.expandedTypes.add(this.modelType)
-					renderList()
-					list.querySelector<HTMLElement>('.bragi-settings-more')?.focus({ preventScroll: true })
-				})
-			}
+			for (const model of matches) this.renderModelRow(list, model, ordered)
 		}
 		search.addEventListener('input', () => {
 			this.modelQuery = search.value
@@ -548,7 +532,6 @@ export class BragiSettingTab extends PluginSettingTab {
 	private focusModel(model: ModelConfig): void {
 		this.modelType = model.type
 		this.modelQuery = ''
-		this.expandedTypes.add(model.type)
 		this.renderSettings(model)
 	}
 
