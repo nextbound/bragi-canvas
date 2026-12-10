@@ -137,6 +137,7 @@ export class TaskQueue {
 	}
 	getSnapshots(): TaskSnapshot[] { return [...this.tasks.values()].map(task => ({ ...task.snapshot })) }
 	get activeCount(): number { return this.tasks.size }
+	get isChecking(): boolean { return this.inFlight.size > 0 }
 
 	bindCanvas(canvas: Canvas, path: string, makeProvider: (snapshot: TaskSnapshot) => VideoProvider | AudioProvider | null): void {
 		if (this.stopped) return
@@ -316,6 +317,7 @@ export class TaskQueue {
 		data.nodes[index] = {
 			id: previous.id, type: 'file', file: snapshot.filePath!,
 			x: previous.x, y: previous.y, width: previous.width, height: previous.height,
+			bragiGenerationProvider: snapshot.providerName,
 			...(snapshot.seedanceDraft ? { bragiSeedanceDraft: snapshot.seedanceDraft } : {}),
 		}
 		const existing = canvas.nodes.get(snapshot.placeholderNodeId)

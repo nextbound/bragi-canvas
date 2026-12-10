@@ -36,34 +36,6 @@ export function providerSupportsModel(providerId: string, model: ModelConfig): b
 	return model.supportedProviders[providerId] !== undefined
 }
 
-const SUPPORT_TYPE_ORDER = ['text', 'image', 'video', 'audio'] as const
-const SUPPORT_TYPE_LABELS: Record<(typeof SUPPORT_TYPE_ORDER)[number], string> = {
-	text: 'text',
-	image: 'image',
-	video: 'video',
-	audio: 'audio',
-}
-
-/**
- * One-line summary of how many catalog models of each type a provider supports,
- * e.g. "5 image, 3 video, 2 text models". Used in place of a static description.
- */
-export function describeProviderModelSupport(providerId: string): string {
-	const counts: Record<string, number> = {}
-	let total = 0
-	for (const model of ALL_MODELS) {
-		if (model.supportedProviders[providerId]) {
-			counts[model.type] = (counts[model.type] || 0) + 1
-			total++
-		}
-	}
-	if (total === 0) return 'No catalog models'
-	const parts = SUPPORT_TYPE_ORDER
-		.filter(type => counts[type])
-		.map(type => `${counts[type]} ${SUPPORT_TYPE_LABELS[type]}`)
-	return `Supports ${parts.join(', ')} model${total === 1 ? '' : 's'}`
-}
-
 /**
  * The API model id to send for `model` via `providerId`. Honours a user override
  * (settings.apiModelIdOverrides), then the catalog default, then the model id.
@@ -82,6 +54,11 @@ export function isProviderConnectedToModel(settings: BragiSettings, providerId: 
 export function getConnectedProviderIds(settings: BragiSettings, model: ModelConfig): string[] {
 	return Object.keys(model.supportedProviders)
 		.filter(providerId => settings.providerModelPrefs?.[providerId]?.[model.id] === true)
+}
+
+/** A model is added once settings contain an enabled preference and a saved connection. */
+export function isAddedModel(settings: BragiSettings, model: ModelConfig): boolean {
+	return settings.modelPrefs[model.id]?.enabled === true && getConnectedProviderIds(settings, model).length > 0
 }
 
 export function getConnectedConfiguredProviderIds(settings: BragiSettings, model: ModelConfig): string[] {
@@ -159,26 +136,31 @@ export function settingsWithProviderCredentialDraft(
 	providerId: string,
 	draft: ProviderCredentialDraft,
 ): BragiSettings {
-	const providerModelPrefs: Record<string, Record<string, boolean>> = {}
-	for (const [id, prefs] of Object.entries(settings.providerModelPrefs || {})) {
-		providerModelPrefs[id] = { ...prefs }
-	}
-	const next: BragiSettings = {
-		...settings,
-		providers: { ...settings.providers },
-		modelPrefs: { ...settings.modelPrefs },
-		providerModelPrefs,
-		modelOrder: {
-			image: [...settings.modelOrder.image],
-			video: [...settings.modelOrder.video],
-			text: [...settings.modelOrder.text],
-			audio: [...settings.modelOrder.audio],
-		},
-		knownCanvases: [...settings.knownCanvases],
-		generatedAssets: [...settings.generatedAssets],
-	}
+	const next = { ...settings, providers: { ...settings.providers } }
 	applyProviderCredentialDraft(next, providerId, draft)
 	return next
+}
+
+/** Add a model with an explicit default and connect other compatible saved keys. */
+export function addModelWithProvider(settings: BragiSettings, model: ModelConfig, providerId: string): void {
+	enableModelWithProvider(settings, model.id, providerId, { preserveActiveProvider: false })
+	for (const configuredId of getConfiguredProviderIds(settings)) {
+		if (configuredId !== providerId) connectProviderToModel(settings, configuredId, model.id)
+	}
+}
+
+export function setApiModelIdOverride(settings: BragiSettings, model: ModelConfig, providerId: string, rawValue: string): void {
+	if (!isApiModelIdEditable(model, providerId)) return
+	const value = rawValue.trim()
+	const defaultId = model.supportedProviders[providerId]?.apiModelId || model.id
+	if (value && value !== defaultId) {
+		(settings.apiModelIdOverrides[providerId] ??= {})[model.id] = value
+		return
+	}
+	const overrides = settings.apiModelIdOverrides[providerId]
+	if (!overrides) return
+	delete overrides[model.id]
+	if (Object.keys(overrides).length === 0) delete settings.apiModelIdOverrides[providerId]
 }
 
 /**

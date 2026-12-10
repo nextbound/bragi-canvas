@@ -1,288 +1,201 @@
-import { Modal, Notice, setTooltip } from 'obsidian'
+import { Modal, Notice, Platform, setIcon } from 'obsidian'
 import type BragiCanvas from '../main'
-import { ALL_MODELS, getActiveProvider, type ModelConfig, type GenerationType } from '../models'
+import { ALL_MODELS, isApiModelIdEditable, type GenerationType, type ModelConfig } from '../models'
 import {
-	applyProviderCredentialDraft,
-	disableModel,
-	enableModelWithProvider,
-	getConnectedConfiguredProviderIds,
-	isProviderConnectedToModel,
-	type ProviderCredentialDraft,
+	addModelWithProvider, applyProviderCredentialDraft, enableModelWithProvider, getConnectedProviderIds,
+	isAddedModel, resolveApiModelId, setApiModelIdOverride, type ProviderCredentialDraft,
 } from '../provider-model-prefs'
-import { getProvider, getConfiguredProviderIds } from '../providers/registry'
-import { AddProviderModal } from './add-provider-modal'
+import { getProvider, PROVIDERS, type ProviderSpec } from '../providers/registry'
+import { errorMessage } from '../task-errors'
+import { renderProviderForm } from './add-provider-modal'
+import { settingsSearch, settingsTabs } from './settings-controls'
 
-type TypeFilter = 'all' | GenerationType
-
-const TYPE_LABELS: Record<TypeFilter, string> = {
-	all: 'All',
-	image: 'Image',
-	video: 'Video',
-	text: 'Text',
-	audio: 'Audio',
-}
+export const MODEL_TYPES: { value: GenerationType; label: string }[] = [
+	{ value: 'image', label: 'Image' },
+	{ value: 'video', label: 'Video' },
+	{ value: 'text', label: 'Text' },
+	{ value: 'audio', label: 'Audio' },
+]
 
 export class AddModelModal extends Modal {
-	private typeFilter: TypeFilter
-	private query: string = ''
+	private query = ''
+	private modelIds = new Map<string, string>()
+	private drafts = new Map<string, ProviderCredentialDraft>()
+	private editingIds = new Set<string>()
+	private committing = false
 
-	constructor(private plugin: BragiCanvas, private onChanged: () => void, initialType: GenerationType | 'all' = 'all') {
+	constructor(
+		private plugin: BragiCanvas,
+		private onChanged: (model: ModelConfig) => void,
+		private type: GenerationType,
+		private existingModel?: ModelConfig,
+	) {
 		super(plugin.app)
-		this.typeFilter = initialType
 	}
 
-	onOpen() {
-		const { titleEl, modalEl } = this
-		titleEl.setText('Models')
-		modalEl.classList.add('bragi-modal', 'bragi-add-model-modal')
-		this.render()
+	onOpen(): void {
+		this.modalEl.addClass('bragi-modal', 'bragi-add-model-dialog')
+		if (this.existingModel) this.renderProviders(this.existingModel)
+		else this.renderModels()
 	}
 
-	onClose() {
+	onClose(): void {
 		this.contentEl.empty()
 	}
 
-	private render() {
-		const { contentEl } = this
-		contentEl.empty()
-
-		// ─── Search row: [Type ▾]  [search input] ─────────────────────
-		const searchRow = contentEl.createDiv({ cls: 'bragi-add-model-search-row' })
-
-		const typeSelect = searchRow.createEl('select', { cls: 'dropdown bragi-add-model-type-select' })
-		for (const t of ['all', 'image', 'video', 'text', 'audio'] as TypeFilter[]) {
-			const opt = typeSelect.createEl('option', { value: t, text: TYPE_LABELS[t] })
-			if (t === this.typeFilter) opt.selected = true
+	private renderModels(): void {
+		this.setTitle('Add a model')
+		this.contentEl.empty()
+		const search = settingsSearch(this.contentEl, 'Search models', this.query)
+		settingsTabs(this.contentEl, MODEL_TYPES, this.type, 'Model type', type => {
+			this.type = type
+			renderList()
+		}, true)
+		const list = this.contentEl.createDiv({ cls: 'bragi-settings-table bragi-model-catalog' })
+		const renderList = () => {
+			list.empty()
+			const query = this.query.trim().toLowerCase()
+			const candidates = ALL_MODELS.filter(model => model.type === this.type && model.name.toLowerCase().includes(query))
+			if (!candidates.length) {
+				list.createDiv({ cls: 'bragi-settings-empty', text: 'No matching models' })
+				return
+			}
+			const header = list.createDiv({ cls: 'bragi-settings-table-head bragi-model-catalog-row' })
+			header.createSpan({ text: 'Model' })
+			header.createSpan({ text: 'Runs on' })
+			for (const model of candidates) {
+				const added = isAddedModel(this.plugin.settings, model)
+				const row = list.createEl('button', { type: 'button', cls: 'bragi-settings-table-button bragi-model-catalog-row' })
+				row.createSpan({ text: model.name })
+				const names = Object.keys(model.supportedProviders).map(id => getProvider(id)?.name ?? id).join(' · ')
+				row.createSpan({ text: names, cls: 'bragi-settings-muted' })
+				if (added) row.createSpan({ text: 'Added', cls: 'bragi-settings-muted' })
+				else setIcon(row.createSpan({ cls: 'bragi-settings-row-icon' }), 'chevron-right')
+				row.addEventListener('click', () => {
+					if (added) {
+						this.close()
+						this.onChanged(model)
+					} else {
+						this.renderProviders(model)
+					}
+				})
+			}
 		}
-		typeSelect.addEventListener('change', () => {
-			this.typeFilter = typeSelect.value as TypeFilter
-			this.render()
+		search.addEventListener('input', () => {
+			this.query = search.value
+			renderList()
 		})
-
-		const searchInput = searchRow.createEl('input', {
-			type: 'text',
-			placeholder: 'Search models…',
-			cls: 'bragi-add-model-search',
-		})
-		searchInput.value = this.query
-		searchInput.addEventListener('input', () => {
-			this.query = searchInput.value
-			this.updateList(list)
-		})
-
-		// ─── Model list ───────────────────────────────────────────────
-		const list = contentEl.createDiv({ cls: 'bragi-add-model-list' })
-		this.updateList(list)
-
-		// Focus the search input (overrides the default dropdown focus)
-		window.setTimeout(() => searchInput.focus(), 0)
+		renderList()
+		if (!Platform.isMobile) search.focus()
 	}
 
-	private updateList(list: HTMLElement) {
-		list.empty()
-		const configured = new Set(getConfiguredProviderIds(this.plugin.settings))
-		const q = this.query.trim().toLowerCase()
-
-		const matches = ALL_MODELS.filter(m => {
-			if (this.typeFilter !== 'all' && m.type !== this.typeFilter) return false
-			if (q && !m.name.toLowerCase().includes(q) && !m.id.toLowerCase().includes(q)) return false
-			return true
+	private renderProviders(model: ModelConfig, chosenId?: string): void {
+		this.contentEl.empty()
+		const connecting = !!this.existingModel
+		this.setTitle(connecting ? `Connect a provider · ${model.name}` : `Add ${model.name}`)
+		const settings = this.plugin.settings
+		const connected = new Set(getConnectedProviderIds(settings, model))
+		const providers = PROVIDERS.filter(provider => model.supportedProviders[provider.id] && (!connecting || !connected.has(provider.id)))
+			.sort((a, b) => Number(b.isConfigured(settings)) - Number(a.isConfigured(settings)) || a.name.localeCompare(b.name))
+		const selected = providers.find(provider => provider.id === chosenId) ?? providers[0]
+		const form = this.contentEl.createEl('form')
+		if (!selected) form.createDiv({ cls: 'bragi-settings-empty', text: 'All supported providers are connected' })
+		const list = form.createDiv({ cls: 'bragi-settings-table', attr: { role: 'radiogroup', 'aria-label': 'Runs on' } })
+		const footer = form.createDiv({ cls: 'modal-button-container' })
+		footer.createEl('button', { type: 'button', text: connecting ? 'Cancel' : 'Back' }).addEventListener('click', () => {
+			if (connecting) this.close()
+			else this.renderModels()
 		})
+		const submit = footer.createEl('button', { type: 'submit', cls: 'bragi-settings-primary' })
+		submit.disabled = !selected
+		let current = selected
+		const submitLabel = connecting ? 'Connect provider' : 'Add model'
+		const entries = providers.map(provider => {
+			const row = list.createDiv({ cls: 'bragi-provider-choice' })
+			const label = row.createEl('label', { cls: 'bragi-provider-choice-label' })
+			const radio = label.createEl('input', { type: 'radio', attr: { name: 'bragi-model-provider' } })
+			radio.checked = provider === selected
+			const name = label.createSpan()
+			name.createSpan({ text: provider.name })
+			if (provider.isConfigured(settings)) name.createSpan({ text: 'Key saved', cls: 'bragi-settings-muted' })
+			const details = row.createDiv({ cls: 'bragi-provider-choice-extra bragi-hidden' })
+			radio.addEventListener('change', () => {
+				current = provider
+				refresh()
+			})
+			return { provider, row, details }
+		})
+		const refresh = () => {
+			submit.setText(current?.isConfigured(settings) ? submitLabel : current ? 'Next' : submitLabel)
+			for (const { provider, row, details } of entries) {
+				const editable = !connecting && current === provider && isApiModelIdEditable(model, provider.id)
+				row.classList.toggle('is-selected', current === provider)
+				details.classList.toggle('bragi-hidden', !editable)
+				if (editable && !details.childElementCount) this.renderModelId(details, model, provider)
+			}
+		}
+		refresh()
+		form.addEventListener('submit', event => {
+			event.preventDefault()
+			if (!current || this.committing) return
+			if (!current.isConfigured(settings)) {
+				this.renderCredentials(model, current, submitLabel)
+				return
+			}
+			submit.disabled = true
+			void this.commit(model, current).catch((error: unknown) => new Notice(errorMessage(error))).finally(() => {
+				submit.disabled = false
+			})
+		})
+	}
 
-		if (matches.length === 0) {
-			list.createEl('p', { text: 'No matches.', cls: 'bragi-empty-hint' })
+	private renderModelId(container: HTMLElement, model: ModelConfig, provider: ProviderSpec): void {
+		container.empty()
+		const value = this.modelIds.get(provider.id) ?? resolveApiModelId(this.plugin.settings, provider.id, model)
+		container.createSpan({ text: 'Model ID', cls: 'bragi-settings-muted' })
+		if (this.editingIds.has(provider.id)) {
+			const input = container.createEl('input', { type: 'text', value, attr: { 'aria-label': `${provider.name} model ID` } })
+			input.autocomplete = 'off'
+			input.spellcheck = false
+			input.addEventListener('input', () => this.modelIds.set(provider.id, input.value))
 			return
 		}
-
-		// Partition: not-yet-added first, already-added after
-		const notAdded: ModelConfig[] = []
-		const added: ModelConfig[] = []
-		for (const m of matches) {
-			if (this.plugin.settings.modelPrefs[m.id]?.enabled) added.push(m)
-			else notAdded.push(m)
-		}
-
-		for (const m of notAdded) this.renderCard(list, m, configured, false)
-
-		if (added.length > 0 && notAdded.length > 0) {
-			list.createDiv({ cls: 'bragi-add-model-section-label', text: 'Already added' })
-		} else if (added.length > 0) {
-			list.createDiv({ cls: 'bragi-add-model-section-label', text: 'Already added' })
-		}
-		for (const m of added) this.renderCard(list, m, configured, true)
-	}
-
-	private renderCard(list: HTMLElement, model: ModelConfig, configured: Set<string>, isAdded: boolean) {
-		const card = list.createDiv({ cls: `bragi-add-model-card ${isAdded ? 'is-added' : ''}` })
-
-		// Left column — name + type + provider badges (all badges are visual only, not clickable)
-		const body = card.createDiv({ cls: 'bragi-add-model-card-body' })
-		const header = body.createDiv({ cls: 'bragi-add-model-card-header' })
-		header.createDiv({ cls: 'bragi-add-model-card-name', text: model.name })
-		header.createDiv({ cls: 'bragi-add-model-card-type', text: model.type })
-
-		const badges = body.createDiv({ cls: 'bragi-add-model-badges' })
-		const supportedIds = Object.keys(model.supportedProviders)
-		const currentPref = this.plugin.settings.modelPrefs[model.id]
-		const connectedConfigured = new Set(getConnectedConfiguredProviderIds(this.plugin.settings, model))
-		const activeProvider = currentPref?.enabled
-			? getActiveProvider(model, currentPref.selectedProvider, [...connectedConfigured])
-			: null
-
-		// Sort: configured first, unconfigured after
-		const sorted = [...supportedIds].sort((a, b) => {
-			const score = (providerId: string) => {
-				if (providerId === activeProvider) return 3
-				if (connectedConfigured.has(providerId)) return 2
-				if (configured.has(providerId)) return 1
-				return 0
-			}
-			return score(b) - score(a)
-		})
-
-		for (const pid of sorted) {
-			const spec = getProvider(pid)
-			if (!spec) continue
-			const isConfiguredP = configured.has(pid)
-			const isConnected = isProviderConnectedToModel(this.plugin.settings, pid, model.id)
-			const isActive = isAdded && activeProvider === pid
-
-			const badge = badges.createSpan({
-				cls: `bragi-add-model-badge ${isConfiguredP ? 'is-configured' : 'is-unconfigured'} ${isConnected ? 'is-connected' : ''} ${isActive ? 'is-active' : ''}`,
-				text: spec.name,
-			})
-
-			if (isAdded) {
-				if (isConfiguredP) {
-					if (isActive) {
-						setTooltip(badge, 'Active provider')
-					} else if (isConnected) {
-						// Click connected inactive badge -> switch active provider.
-						setTooltip(badge, `Switch to ${spec.name}`)
-						badge.addEventListener('click', () => {
-							this.plugin.settings.modelPrefs[model.id] = { enabled: true, selectedProvider: pid }
-							void this.plugin.saveSettings().then(() => {
-								new Notice(`${model.name} → ${spec.name}`)
-								this.onChanged()
-								this.render()
-							})
-						})
-					} else {
-						// Click configured but unconnected badge -> connect provider, keep active provider.
-						setTooltip(badge, `Connect ${spec.name}`)
-						badge.addEventListener('click', () => {
-							enableModelWithProvider(this.plugin.settings, model.id, pid, { preserveActiveProvider: !!activeProvider })
-							void this.plugin.saveSettings().then(() => {
-								new Notice(`${spec.name} connected to ${model.name}`)
-								this.onChanged()
-								this.render()
-							})
-						})
-					}
-				} else {
-					// Click unconfigured badge -> collect credentials, then connect provider without changing active provider.
-					setTooltip(badge, `Add ${spec.name}`)
-					badge.addEventListener('click', () => {
-						this.openProviderFormForModel(model, pid, true, !!activeProvider)
-					})
-				}
-			} else if (isConfiguredP) {
-				setTooltip(badge, `Add with ${spec.name}`)
-				badge.addEventListener('click', () => {
-					this.enableModel(model, pid, false)
-				})
-			} else {
-				setTooltip(badge, `Add ${spec.name}`)
-				badge.addEventListener('click', () => {
-					this.openProviderFormForModel(model, pid, false, false)
-				})
-			}
-		}
-
-		// Right column — action button
-		const actions = card.createDiv({ cls: 'bragi-add-model-card-actions' })
-		if (isAdded) {
-			const removeBtn = actions.createEl('button', { cls: 'bragi-add-model-remove', text: 'Remove' })
-			setTooltip(removeBtn, 'Remove from list')
-			removeBtn.addEventListener('click', () => {
-				disableModel(this.plugin.settings, model.id)
-				void this.plugin.saveSettings().then(() => {
-					new Notice(`${model.name} removed`)
-					this.onChanged()
-					this.render()
-				})
-			})
-		} else {
-			const connectedSupported = supportedIds.filter(pid => connectedConfigured.has(pid))
-			const configuredSupported = supportedIds.filter(pid => configured.has(pid))
-			const addBtn = actions.createEl('button', { cls: 'mod-cta', text: 'Add' })
-			addBtn.addEventListener('click', () => {
-				const providerId = connectedSupported[0] || configuredSupported[0]
-				if (providerId) {
-					this.enableModel(model, providerId, false)
-				} else {
-					this.openProviderChoiceForModel(model, supportedIds)
-				}
-			})
-		}
-	}
-
-	private enableModel(model: ModelConfig, providerId: string, preserveActiveProvider: boolean): void {
-		enableModelWithProvider(this.plugin.settings, model.id, providerId, { preserveActiveProvider })
-		void this.plugin.saveSettings().then(() => {
-			new Notice(`${model.name} added`)
-			this.onChanged()
-			this.render()
+		container.createSpan({ text: value, cls: 'bragi-model-id-text' })
+		container.createEl('button', { type: 'button', text: 'Edit', cls: 'bragi-settings-text-button' }).addEventListener('click', () => {
+			this.editingIds.add(provider.id)
+			this.renderModelId(container, model, provider)
+			container.querySelector('input')?.focus()
 		})
 	}
 
-	private openProviderChoiceForModel(model: ModelConfig, providerIds: string[]): void {
-		this.close()
-		const submit = (providerId: string, draft: ProviderCredentialDraft) => {
-			this.commitProviderDraftForModel(model, providerId, draft, false)
-		}
-		new AddProviderModal(this.plugin, {
-			providerChoices: providerIds,
-			initialProviderId: providerIds[0],
-			submitLabel: 'Add model',
-			onBack: () => new AddModelModal(this.plugin, this.onChanged, this.typeFilter).open(),
-			onSubmitDraft: submit,
-		}).open()
-	}
-
-	private openProviderFormForModel(
-		model: ModelConfig,
-		providerId: string,
-		preserveActiveProvider: boolean,
-		hasActiveProvider: boolean,
-	): void {
-		this.close()
-		const submit = (savedId: string, draft: ProviderCredentialDraft) => {
-			this.commitProviderDraftForModel(model, savedId, draft, preserveActiveProvider && hasActiveProvider)
-		}
-		new AddProviderModal(this.plugin, {
-			initialProviderId: providerId,
-			submitLabel: preserveActiveProvider ? 'Connect provider' : 'Add model',
-			onBack: () => new AddModelModal(this.plugin, this.onChanged, this.typeFilter).open(),
-			onSubmitDraft: submit,
-		}).open()
-	}
-
-	private commitProviderDraftForModel(
-		model: ModelConfig,
-		providerId: string,
-		draft: ProviderCredentialDraft,
-		preserveActiveProvider: boolean,
-	): void {
-		applyProviderCredentialDraft(this.plugin.settings, providerId, draft)
-		enableModelWithProvider(this.plugin.settings, model.id, providerId, { preserveActiveProvider })
-		void this.plugin.saveSettings().then(() => {
-			const providerName = getProvider(providerId)?.name || providerId
-			new Notice(preserveActiveProvider
-				? `${providerName} connected to ${model.name}`
-				: `${model.name} added`)
-			this.onChanged()
-			new AddModelModal(this.plugin, this.onChanged, this.typeFilter).open()
+	private renderCredentials(model: ModelConfig, provider: ProviderSpec, submitLabel: string): void {
+		const draft = this.drafts.get(provider.id) ?? {}
+		this.drafts.set(provider.id, draft)
+		this.contentEl.empty()
+		renderProviderForm(this.contentEl, this.plugin, provider, {
+			submitLabel,
+			labelProvider: true,
+			draft,
+			onBack: () => this.renderProviders(model, provider.id),
+			onSubmit: values => this.commit(model, provider, values),
 		})
+	}
+
+	private async commit(model: ModelConfig, provider: ProviderSpec, draft?: ProviderCredentialDraft): Promise<void> {
+		if (this.committing) return
+		this.committing = true
+		try {
+			const settings = this.plugin.settings
+			if (draft) applyProviderCredentialDraft(settings, provider.id, draft)
+			if (this.existingModel) enableModelWithProvider(settings, model.id, provider.id)
+			else addModelWithProvider(settings, model, provider.id)
+			const modelId = this.modelIds.get(provider.id)
+			if (modelId !== undefined) setApiModelIdOverride(settings, model, provider.id, modelId)
+			await this.plugin.saveSettings()
+			this.close()
+			this.onChanged(model)
+		} finally {
+			this.committing = false
+		}
 	}
 }

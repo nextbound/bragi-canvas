@@ -463,9 +463,12 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 		defineTool({
 			category: 'Generation',
 			name: 'list_models',
-			description: 'List enabled AI models, optionally filtered by type (image/video/text/audio). Only returns models with a connected, configured provider.',
-			inputSchema: { type: z.enum(['image', 'video', 'text', 'audio']).optional().describe('Filter by generation type') },
-			handler: ({ type }) => {
+			description: 'List enabled AI models and their default provider capabilities. Filter by type or request the capabilities of a specific connected provider.',
+			inputSchema: {
+				type: z.enum(['image', 'video', 'text', 'audio']).optional().describe('Filter by generation type'),
+				provider: z.string().min(1).optional().describe('Show modes and parameters for this connected provider ID'),
+			},
+			handler: ({ type, provider: requestedProvider }) => {
 				const settings = ctx.getSettings?.()
 				if (!settings) throw new Error('Settings not available')
 				const types: GenerationType[] = type ? [type] : ['image', 'video', 'text', 'audio']
@@ -475,8 +478,9 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 					const models = getEnabledModels(t, settings.modelOrder[orderKey], settings.modelPrefs, model => getConnectedConfiguredProviderIds(settings, model))
 					for (const m of models) {
 						const pref = settings.modelPrefs[m.id]
-						const provider = getActiveProvider(m, pref?.selectedProvider, getConnectedConfiguredProviderIds(settings, m))
-						if (!provider) continue
+						const providers = getConnectedConfiguredProviderIds(settings, m)
+						const provider = requestedProvider ?? getActiveProvider(m, pref?.selectedProvider, providers)
+						if (!provider || !providers.includes(provider)) continue
 						const apiModelId = resolveApiModelId(settings, provider, m)
 						const capability = m.type === 'text'
 							? getTextInputCapability(m.id, provider, apiModelId)
@@ -487,6 +491,7 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 							name: m.name,
 							type: m.type,
 							provider,
+							providers,
 							modes: getProviderModes(m, provider),
 								...(m.voiceConfig ? {
 									voiceSources: [
@@ -552,11 +557,12 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 			inputSchema: {
 				nodeId: z.string().describe('ID of a text or Markdown prompt node; supported Kling 4.0, Vidu and MAGI-2 modes allow empty text'),
 				modelId: z.string().describe('Model ID (from list_models)'),
+				provider: z.string().min(1).optional().describe('Connected provider ID from list_models.providers. Defaults to the model default provider in settings.'),
 				mode: z.string().optional().describe('Generation mode (e.g. text-to-image, first-frame, tts). Defaults to the first provider mode; Vidu Q4 Preview and MAGI-2 infer from references.'),
 				params: z.record(z.union([z.string(), z.number()])).optional().describe('Model-specific parameters (from list_models params)'),
 				batchCount: z.number().optional().default(1).describe('Number of parallel generations (1-4)'),
 			},
-			handler: async ({ nodeId, modelId, mode, params, batchCount }) => {
+			handler: async ({ nodeId, modelId, provider: requestedProvider, mode, params, batchCount }) => {
 				if (!ctx.runGeneration) throw new Error('Generation not available')
 				const settings = ctx.getSettings?.()
 				if (!settings) throw new Error('Settings not available')
@@ -575,8 +581,12 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 
 				const pref = settings.modelPrefs[resolvedModelId]
 				if (pref?.enabled !== true) throw new Error(`Model not enabled: ${modelId}`)
-				const provider = getActiveProvider(model, pref?.selectedProvider, getConnectedConfiguredProviderIds(settings, model))
-				if (!provider) throw new Error(`No configured provider for model ${modelId}`)
+				const providers = getConnectedConfiguredProviderIds(settings, model)
+				const provider = requestedProvider ?? getActiveProvider(model, pref.selectedProvider, providers)
+				if (!provider) throw new Error(`No configured provider for model ${modelId}. Set a connected default provider in Settings.`)
+				if (!providers.includes(provider)) {
+					throw new Error(`Provider "${provider}" is not connected and configured for ${modelId}. Available providers: ${providers.join(', ') || 'none'}.`)
+				}
 
 				const apiModelId = resolveApiModelId(settings, provider, model)
 

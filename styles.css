@@ -1271,7 +1271,9 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	position: absolute;
 	display: flex;
 	align-items: center;
-	gap: 72px;
+	gap: 4px 12px;
+	width: max-content;
+	flex-wrap: wrap;
 	padding: 2px 3px 2px 2px;
 	background: var(--bragi-surface);
 	border: 1px solid var(--bragi-border);
@@ -1283,14 +1285,10 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	pointer-events: auto;
 }
 
-.bragi-generate-bar.has-model-version {
-	width: max-content;
-	flex-wrap: wrap;
-	gap: 4px 12px;
-}
 
-.bragi-generate-bar.has-model-version .bragi-bar-right,
-.bragi-generate-bar.has-model-version .bragi-bar-params {
+.bragi-generate-bar .bragi-bar-left,
+.bragi-generate-bar .bragi-bar-right,
+.bragi-generate-bar .bragi-bar-params {
 	flex-wrap: wrap;
 	max-width: 100%;
 }
@@ -1319,29 +1317,6 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	gap: 6px;
 }
 
-.bragi-bar-select {
-	-webkit-appearance: none;
-	appearance: none;
-	box-sizing: border-box;
-	height: 32px;
-	padding: 4px 20px 4px 6px;
-	border: 0;
-	border-radius: 4px;
-	background: transparent url("data:image/svg+xml,%3Csvg width='10' height='6' viewBox='0 0 10 6' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1L5 5L9 1' stroke='rgba(0,0,0,0.4)' stroke-width='1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 6px center;
-	box-shadow: none;
-	color: var(--bragi-text);
-	font-size: 13px;
-	line-height: 24px;
-	cursor: pointer;
-	outline: 0;
-}
-
-.bragi-bar-select:hover {
-	background-color: var(--bragi-hover);
-	border: 0;
-	box-shadow: none;
-}
-
 .bragi-bar-number {
 	-webkit-appearance: textfield;
 	appearance: textfield;
@@ -1363,14 +1338,6 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 .bragi-bar-number:focus,
 .bragi-bar-number:focus-visible,
 .bragi-bar-number:active {
-	border: 0;
-	box-shadow: none;
-	outline: 0;
-}
-
-.bragi-bar-select:focus,
-.bragi-bar-select:focus-visible,
-.bragi-bar-select:active {
 	border: 0;
 	box-shadow: none;
 	outline: 0;
@@ -1765,179 +1732,10 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 
 /* ── Dark Mode Overrides ── */
 
-/* Chevron: white in dark mode */
-.theme-dark .bragi-bar-select {
-	background-image: url("data:image/svg+xml,%3Csvg width='10' height='6' viewBox='0 0 10 6' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1L5 5L9 1' stroke='rgba(255,255,255,0.4)' stroke-width='1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-}
-
 .theme-dark .bragi-generate-bar button.bragi-bar-voice-btn,
 .theme-dark .bragi-bar-range-btn {
 	background-image: url("data:image/svg+xml,%3Csvg width='10' height='6' viewBox='0 0 10 6' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M1 1L5 5L9 1' stroke='rgba(255,255,255,0.4)' stroke-width='1' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
-
-/* ── Bragi Canvas — Settings Page ─────────────────────────────────── */
-
-.bragi-settings-section {
-	margin-top: var(--size-4-4);
-}
-
-.bragi-settings-section > .setting-item-heading {
-	padding-top: var(--size-4-2);
-}
-
-.bragi-settings-section > .setting-item-heading .setting-item-control {
-	align-self: center;
-}
-
-.bragi-empty-setting.setting-item {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	margin: var(--size-4-4) 0;
-	padding: 0 var(--size-4-5);
-	border: none;
-	border-radius: var(--radius-l);
-}
-
-.bragi-empty-setting .setting-item-info {
-	margin-right: 0;
-	width: 100%;
-	padding: 0;
-	border-radius: 0;
-	background: none;
-	background-color: transparent;
-	box-shadow: none;
-	text-align: center;
-}
-
-.bragi-empty-setting .setting-item-name {
-	color: var(--text-muted);
-	display: block;
-	width: 100%;
-	border-radius: 0;
-	background: none;
-	background-color: transparent;
-	box-shadow: none;
-	font-size: var(--font-ui-medium);
-	font-weight: var(--font-normal);
-	line-height: 1.45;
-	text-align: center;
-}
-
-.bragi-empty-setting .setting-item-info::before,
-.bragi-empty-setting .setting-item-info::after,
-.bragi-empty-setting .setting-item-name::before,
-.bragi-empty-setting .setting-item-name::after {
-	display: none;
-	content: none;
-}
-
-.bragi-empty-setting .setting-item-description,
-.bragi-empty-setting .setting-item-control {
-	display: none;
-}
-
-.bragi-model-list {
-	display: block;
-}
-
-.bragi-model-row.setting-item {
-	align-items: center;
-}
-
-.bragi-model-row.is-dragging {
-	opacity: 0.4;
-}
-
-.bragi-model-row.drag-over {
-	border-top: 2px solid var(--bragi-accent);
-}
-
-.bragi-model-row .setting-item-info {
-	display: grid;
-	grid-template-columns: auto minmax(0, 1fr);
-	grid-template-rows: auto auto;
-	align-items: center;
-	gap: 0 8px;
-	min-width: 0;
-}
-
-.bragi-model-row .setting-item-description {
-	grid-column: 2;
-	grid-row: 2;
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
-	line-height: 1.3;
-}
-
-.bragi-model-row .setting-item-control {
-	align-items: center;
-	min-height: 32px;
-}
-
-.bragi-drag-handle {
-	grid-column: 1;
-	grid-row: 1 / span 2;
-	cursor: grab;
-	color: var(--bragi-text-faint);
-	font-size: 14px;
-	user-select: none;
-	line-height: 1;
-}
-
-.bragi-drag-handle:active {
-	cursor: grabbing;
-}
-
-.bragi-model-name {
-	grid-column: 2;
-	grid-row: 1;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	font-size: var(--font-ui-small);
-}
-
-.bragi-model-provider {
-	font-size: 12px;
-}
-
-.bragi-model-toggle {
-	width: 36px;
-	height: 20px;
-	border-radius: 10px;
-	background: var(--bragi-border);
-	cursor: pointer;
-	position: relative;
-	transition: background 0.2s;
-	flex-shrink: 0;
-}
-
-.bragi-model-toggle.is-on {
-	background: var(--bragi-accent);
-}
-
-.bragi-model-toggle.is-disabled {
-	opacity: 0.3;
-	cursor: not-allowed;
-}
-
-.bragi-toggle-thumb {
-	width: 16px;
-	height: 16px;
-	border-radius: 50%;
-	background: white;
-	position: absolute;
-	top: 2px;
-	left: 2px;
-	transition: left 0.2s;
-}
-
-.bragi-model-toggle.is-on .bragi-toggle-thumb {
-	left: 18px;
-}
-
 
 /* Range slider in generate bar */
 .bragi-bar-range {
@@ -2226,32 +2024,6 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	opacity: 0.4;
 }
 
-/* ── Settings: registry-driven providers + models ────────────────────── */
-
-.bragi-empty-hint {
-	color: var(--bragi-text-muted);
-	padding: 8px 0;
-	margin: 0;
-}
-
-.bragi-providers-list {
-	display: block;
-	margin-bottom: var(--size-4-4);
-}
-
-.bragi-provider-row.setting-item {
-	align-items: center;
-}
-
-.bragi-provider-row .setting-item-name {
-	color: var(--bragi-text);
-	font-weight: var(--font-medium);
-}
-
-.bragi-provider-row .setting-item-description {
-	color: var(--bragi-text-muted);
-}
-
 .bragi-icon-btn {
 	background: transparent;
 	border: none;
@@ -2269,61 +2041,6 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	color: var(--bragi-text);
 }
 
-/* Model row: existing styles handle layout; just add × button alignment */
-.bragi-model-remove {
-	margin-left: 4px;
-}
-
-/* ── Add Provider Modal ──────────────────────────────────────────────── */
-
-.bragi-add-modal-search {
-	width: 100%;
-	padding: 8px 12px;
-	border: 1px solid var(--bragi-border);
-	border-radius: 6px;
-	background: var(--bragi-surface);
-	color: var(--bragi-text);
-	margin: 0 0 var(--size-4-4) 0;
-}
-
-.bragi-add-modal-list {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	max-height: 60vh;
-	overflow-y: auto;
-}
-
-.bragi-add-modal-row {
-	display: flex;
-	align-items: center;
-	gap: 12px;
-	padding: 10px 12px;
-	border: 1px solid var(--bragi-border);
-	border-radius: 8px;
-}
-
-.bragi-add-modal-row-info {
-	flex: 1;
-	min-width: 0;
-}
-
-.bragi-add-modal-row-name {
-	color: var(--bragi-text);
-}
-
-.bragi-add-modal-row-desc {
-	font-size: 12px;
-	color: var(--bragi-text-muted);
-	margin-top: 2px;
-}
-
-.bragi-add-modal-doclink {
-	color: var(--bragi-accent);
-	font-size: 12px;
-	margin-left: 6px;
-}
-
 /* Standard spacing between modal title and first content element */
 .bragi-modal .modal-header {
 	margin-bottom: 0;
@@ -2332,74 +2049,6 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 .bragi-modal .modal-content {
 	padding-top: var(--size-4-4);
 	scrollbar-width: none;
-}
-
-.bragi-add-provider-modal .setting-item-description {
-	margin: 0;
-	padding: 0 0 var(--size-4-4) 0;
-}
-
-.bragi-add-provider-modal .setting-item {
-	border-top: none;
-}
-
-/* Eye toggle inside password field */
-.bragi-add-provider-modal .setting-item-control {
-	position: relative;
-}
-
-.bragi-eye-btn {
-	position: absolute;
-	right: 6px;
-	top: 50%;
-	transform: translateY(-50%);
-	padding: 4px;
-	cursor: pointer;
-	color: var(--bragi-text-muted);
-	display: flex;
-	align-items: center;
-	justify-content: center;
-}
-
-/* Strip native button chrome across all states (some themes add bg/border/shadow on hover/active/focus). */
-.bragi-eye-btn,
-.bragi-eye-btn:hover,
-.bragi-eye-btn:active,
-.bragi-eye-btn:focus,
-.bragi-eye-btn:focus-visible {
-	background: transparent;
-	border: none;
-	box-shadow: none;
-}
-
-.bragi-eye-btn:hover {
-	color: var(--bragi-text);
-}
-
-.bragi-eye-btn .svg-icon {
-	width: 16px;
-	height: 16px;
-}
-
-/* Right-padding on the input so the eye icon doesn't overlap typed text */
-.bragi-add-provider-modal .setting-item-control input[type="password"],
-.bragi-add-provider-modal .setting-item-control input[type="text"] {
-	padding-right: 30px;
-}
-
-/* ── Add Model Modal ─────────────────────────────────────────────────── */
-
-.bragi-add-model-modal .modal-content {
-	max-height: 70vh;
-	overflow-y: auto;
-}
-
-.bragi-add-model-modal,
-.bragi-add-provider-modal,
-.bragi-provider-models-modal,
-.bragi-voice-picker-modal {
-	width: 560px;
-	max-width: 90vw;
 }
 
 .bragi-modal .modal-content::-webkit-scrollbar {
@@ -2586,276 +2235,6 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	}
 }
 
-.bragi-add-model-search-row {
-	display: flex;
-	gap: 8px;
-	margin: 0 2px var(--size-4-4) 2px;
-	padding: 2px;
-	align-items: stretch;
-}
-
-.bragi-add-model-type-select {
-	flex-shrink: 0;
-}
-
-.bragi-add-model-type-select:focus-visible {
-	outline-offset: 1px;
-}
-
-.bragi-add-model-search {
-	flex: 1;
-	padding: 8px 12px;
-	border: 1px solid var(--bragi-border);
-	border-radius: 6px;
-	background: var(--bragi-surface);
-	color: var(--bragi-text);
-}
-
-.bragi-add-model-section-label {
-	font-size: 11px;
-	text-transform: uppercase;
-	letter-spacing: 0.06em;
-	color: var(--bragi-text-muted);
-	padding: 8px 0 4px 4px;
-	margin-top: 4px;
-}
-
-.bragi-add-model-list {
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-}
-
-.bragi-add-model-card {
-	border-radius: 8px;
-	padding: 10px 12px;
-	background: var(--bragi-surface-muted);
-	display: flex;
-	align-items: center;
-	gap: 12px;
-}
-
-
-.bragi-add-model-card-body {
-	flex: 1;
-	min-width: 0;
-}
-
-.bragi-add-model-card-actions {
-	flex-shrink: 0;
-}
-
-.bragi-add-model-card-header {
-	display: flex;
-	align-items: baseline;
-	gap: 8px;
-	margin-bottom: 8px;
-}
-
-.bragi-add-model-card-name {
-	font-weight: 500;
-}
-
-.bragi-add-model-card-type {
-	font-size: 11px;
-	text-transform: uppercase;
-	letter-spacing: 0.05em;
-	color: var(--bragi-text-muted);
-}
-
-.bragi-add-model-remove {
-	background: transparent;
-	color: var(--bragi-text-muted);
-	font-size: 12px;
-	cursor: pointer;
-}
-
-.bragi-add-model-remove:hover {
-	background: var(--bragi-hover);
-	color: var(--bragi-danger);
-}
-
-.bragi-add-model-badges {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 6px;
-}
-
-.bragi-add-model-badge {
-	padding: 2px 6px;
-	border-radius: 4px;
-	font-size: 12px;
-	cursor: default;
-	border: 1px solid transparent;
-	background: var(--bragi-border);
-	color: var(--bragi-text-muted);
-	transition: all 0.12s ease;
-	box-shadow: none;
-}
-
-/* ─── Not-added card: configured = accent bg, unconfigured = gray ───── */
-.bragi-add-model-card:not(.is-added) .bragi-add-model-badge.is-configured {
-	background: var(--bragi-accent);
-	color: var(--bragi-accent-text);
-	border-color: var(--bragi-accent);
-}
-
-.bragi-add-model-card:not(.is-added) .bragi-add-model-badge.is-unconfigured {
-	opacity: 0.7;
-}
-
-/* ─── Added card: active = solid accent, other configured = transparent accent ─── */
-.bragi-add-model-card.is-added .bragi-add-model-badge {
-	cursor: pointer;
-}
-
-.bragi-add-model-card.is-added .bragi-add-model-badge.is-configured.is-active {
-	background: var(--bragi-accent);
-	color: var(--bragi-accent-text);
-	border-color: var(--bragi-accent);
-}
-
-.bragi-add-model-card.is-added .bragi-add-model-badge.is-configured.is-connected:not(.is-active) {
-	border-color: color-mix(in srgb, var(--bragi-accent) 40%, transparent);
-}
-
-.bragi-add-model-card.is-added .bragi-add-model-badge.is-configured:not(.is-active) {
-	background: color-mix(in srgb, var(--bragi-accent) 18%, transparent);
-	color: var(--bragi-accent);
-	border-color: transparent;
-}
-
-.bragi-add-model-card.is-added .bragi-add-model-badge.is-configured:not(.is-active):hover {
-	background: color-mix(in srgb, var(--bragi-accent) 28%, transparent);
-}
-
-.bragi-add-model-card.is-added .bragi-add-model-badge.is-unconfigured:hover {
-	opacity: 1;
-	background: var(--bragi-hover);
-}
-
-/* ── Provider Models Modal ──────────────────────────────────────────── */
-
-.bragi-provider-models-modal .modal-content {
-	display: flex;
-	flex-direction: column;
-	max-height: 70vh;
-	overflow: hidden;
-	padding-inline: 4px;
-}
-
-.bragi-provider-models-desc {
-	margin: 0;
-	padding: 0 0 var(--size-4-4) 0;
-}
-
-.bragi-provider-models-toolbar {
-	display: flex;
-	gap: 8px;
-	margin-bottom: 10px;
-}
-
-.bragi-provider-models-list {
-	display: flex;
-	flex-direction: column;
-	gap: 10px;
-	min-height: 0;
-	overflow-y: auto;
-	padding: 2px;
-}
-
-.bragi-provider-models-modal .modal-button-container {
-	flex-shrink: 0;
-}
-
-.bragi-provider-models-group {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-}
-
-.bragi-provider-models-group-label {
-	font-size: 11px;
-	text-transform: uppercase;
-	letter-spacing: 0.06em;
-	color: var(--bragi-text-muted);
-	padding-left: 2px;
-}
-
-.bragi-provider-models-row {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	padding: 9px 10px;
-	border: 1px solid var(--bragi-border);
-	border-radius: 8px;
-	background: var(--bragi-surface-muted);
-	cursor: pointer;
-}
-
-.bragi-provider-models-row input[type="checkbox"] {
-	flex-shrink: 0;
-}
-
-.bragi-provider-models-info {
-	min-width: 0;
-	flex: 1;
-}
-
-.bragi-provider-models-name {
-	color: var(--bragi-text);
-	font-weight: 500;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.bragi-provider-models-id-line {
-	margin-top: 2px;
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	min-width: 0;
-}
-
-.bragi-provider-models-id {
-	color: var(--bragi-text-muted);
-	font-size: 12px;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.bragi-model-id-badge {
-	flex-shrink: 0;
-	font-size: 10px;
-	font-weight: 600;
-	text-transform: uppercase;
-	letter-spacing: 0.4px;
-	padding: 1px 6px;
-	border-radius: 20px;
-	color: var(--bragi-accent, var(--interactive-accent));
-	background: var(--bragi-hover);
-}
-
-.bragi-model-id-edit-btn {
-	flex-shrink: 0;
-	opacity: 0.55;
-	margin-left: auto;
-}
-
-.bragi-model-id-edit-btn:hover {
-	opacity: 1;
-}
-
-.bragi-provider-models-id-input {
-	flex: 1;
-	min-width: 0;
-	font-size: 12px;
-	font-family: var(--font-monospace, monospace);
-	padding: 2px 6px;
-}
-
 /* ── Hide vault-level _bragi folder from file tree ──────────────────── */
 
 .nav-folder-title[data-path="_bragi"],
@@ -3019,20 +2398,6 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 .bragi-modal select:focus {
 	border-color: var(--bragi-accent);
 	box-shadow: 0 0 0 2px color-mix(in srgb, var(--bragi-accent) 25%, transparent);
-}
-
-.bragi-select-measure {
-	position: absolute;
-	visibility: hidden;
-	white-space: nowrap;
-	font: inherit;
-	padding: 0;
-	pointer-events: none;
-}
-
-.bragi-bar-select.is-auto-sized,
-.bragi-model-provider.is-auto-sized {
-	width: var(--bragi-select-width, auto);
 }
 
 .bragi-generate-bar.is-body-attached {
@@ -3901,4 +3266,457 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	82.35% { opacity: 1; transform: none; animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
 	86.47% { opacity: 0; transform: none; }
 	87.06%, 100% { opacity: 0; transform: translateX(-4px); }
+}
+
+/* Provider and model settings */
+.bragi-settings-tabs,
+.bragi-settings-segments,
+.bragi-settings-tools,
+.bragi-settings-runs-on,
+.bragi-settings-model-name,
+.bragi-model-id-value,
+.bragi-provider-choice-extra,
+.bragi-settings-dialog-footer {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.bragi-settings-tabs {
+	flex-wrap: wrap;
+	gap: 0;
+	border-bottom: 1px solid var(--background-modifier-border);
+	margin-bottom: 20px;
+}
+
+.bragi-settings-tabs button,
+.bragi-settings-segments button,
+button.bragi-settings-table-button,
+button.bragi-settings-text-button,
+button.bragi-remove-key {
+	background: transparent;
+	box-shadow: none;
+	color: inherit;
+}
+
+.bragi-settings-tabs button {
+	height: 36px;
+	padding: 0 12px;
+	border-radius: 0;
+	border-bottom: 2px solid transparent;
+	color: var(--text-muted);
+}
+
+.bragi-settings-tabs button[aria-selected="true"] {
+	color: var(--text-normal);
+	border-bottom-color: var(--text-normal);
+}
+
+.bragi-settings-segments {
+	width: fit-content;
+	flex-wrap: wrap;
+	gap: 2px;
+	padding: 3px;
+	border-radius: var(--radius-m);
+	background: var(--background-secondary);
+	margin: 12px 0;
+}
+
+.bragi-settings-segments button {
+	height: 28px;
+	padding: 0 10px;
+	gap: 5px;
+	color: var(--text-muted);
+}
+
+.bragi-settings-segments button[aria-selected="true"] {
+	background: var(--background-primary);
+	color: var(--text-normal);
+	box-shadow: 0 0 0 1px var(--background-modifier-border);
+}
+
+.bragi-settings-count,
+.bragi-settings-muted {
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.bragi-settings-search {
+	width: 100%;
+	min-width: 0;
+}
+
+.bragi-settings-tools button {
+	flex-shrink: 0;
+}
+
+button.bragi-settings-primary {
+	gap: 6px;
+	background: var(--bragi-accent);
+	color: var(--bragi-accent-text);
+}
+
+button.bragi-settings-primary:hover:not(:disabled) {
+	background: var(--bragi-accent-hover);
+}
+
+.bragi-settings-primary svg,
+.bragi-settings-row-icon svg,
+.bragi-settings-drag svg,
+.bragi-provider-field-label a svg {
+	width: 14px;
+	height: 14px;
+}
+
+.bragi-settings-table {
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m);
+	background: var(--background-primary);
+}
+
+.bragi-settings-table > :first-child {
+	border-start-start-radius: inherit;
+	border-start-end-radius: inherit;
+}
+
+.bragi-settings-table > :last-child {
+	border-end-start-radius: inherit;
+	border-end-end-radius: inherit;
+}
+
+.bragi-settings-table > * + * {
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.bragi-settings-table-head,
+.bragi-settings-model-row,
+.bragi-provider-row,
+.bragi-model-catalog-row {
+	display: grid;
+	align-items: center;
+	gap: 8px;
+	padding-inline: 14px;
+}
+
+.bragi-settings-model-row,
+.bragi-provider-row {
+	grid-template-columns: minmax(0, 1fr) min(224px, 45%) auto;
+	min-height: 44px;
+}
+
+.bragi-settings-table-head.bragi-settings-model-row {
+	grid-template-columns: minmax(0, 1fr) min(224px, 45%) 28px;
+}
+
+.bragi-provider-row {
+	grid-template-columns: minmax(0, 1fr) min(168px, 34%) 14px;
+}
+
+.bragi-model-catalog-row {
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr) 44px;
+}
+
+.bragi-settings-table-head {
+	min-height: 32px;
+	font-size: 11px;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--text-muted);
+	background: var(--background-secondary);
+}
+
+button.bragi-settings-table-button {
+	width: 100%;
+	height: auto;
+	min-height: 44px;
+	text-align: start;
+	justify-content: stretch;
+	white-space: normal;
+	border-radius: 0;
+}
+
+button.bragi-settings-table-button:hover,
+button.bragi-settings-text-button:hover,
+.bragi-provider-choice.is-selected {
+	background: var(--background-modifier-hover);
+}
+
+button.bragi-settings-more,
+.bragi-settings-empty {
+	padding: 12px 14px;
+	color: var(--text-muted);
+}
+
+.bragi-keys-table {
+	margin-top: 12px;
+}
+
+.bragi-model-catalog {
+	max-height: min(52vh, 450px);
+	overflow: auto;
+}
+
+button.bragi-model-catalog-row > :last-child {
+	justify-self: end;
+}
+
+.bragi-settings-model-row > .clickable-icon {
+	width: 28px;
+	justify-content: center;
+}
+
+.bragi-settings-model-name {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.bragi-settings-drag {
+	display: inline-flex;
+	opacity: 0;
+	cursor: grab;
+	color: var(--text-muted);
+}
+
+.bragi-settings-model-row:hover .bragi-settings-drag,
+.bragi-settings-model-row:focus-within .bragi-settings-drag {
+	opacity: 1;
+}
+
+.bragi-settings-model-row.is-dragging {
+	opacity: 0.4;
+}
+
+.bragi-settings-model-row.drag-over {
+	box-shadow: inset 0 2px var(--interactive-accent);
+}
+
+.bragi-settings-runs-on {
+	flex-wrap: wrap;
+	gap: 4px;
+	padding-block: 4px;
+}
+
+button.bragi-settings-text-button {
+	min-width: 0;
+	height: auto;
+	min-height: 26px;
+	padding: 1px 4px;
+	text-align: start;
+	white-space: normal;
+}
+
+.bragi-settings .bragi-settings-link,
+.bragi-provider-choice-extra button.bragi-settings-text-button {
+	color: var(--text-accent);
+}
+
+.bragi-settings-count-badge {
+	font-size: var(--font-ui-smaller);
+	background: var(--background-secondary);
+	color: var(--text-muted);
+	border-radius: var(--radius-s);
+	padding: 0 4px;
+}
+
+.bragi-settings-row-icon {
+	color: var(--text-muted);
+	display: inline-flex;
+}
+
+.bragi-add-model-dialog,
+.bragi-provider-dialog {
+	width: min(560px, 90vw);
+}
+
+.bragi-voice-picker-modal {
+	width: min(520px, 90vw);
+}
+
+.bragi-add-model-dialog .modal-content,
+.bragi-provider-dialog .modal-content {
+	max-height: 72vh;
+	overflow-y: auto;
+}
+
+.bragi-provider-form,
+.bragi-provider-field-group,
+.bragi-provider-field,
+.bragi-provider-choice-label > span {
+	display: grid;
+	gap: 5px;
+}
+
+.bragi-provider-form,
+.bragi-provider-field-group {
+	gap: 12px;
+}
+
+.bragi-provider-field-group h4 {
+	font-size: var(--font-ui-small);
+	margin: 4px 0 0;
+}
+
+.bragi-provider-field > label,
+.bragi-provider-field-label {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+
+.bragi-provider-field-label {
+	display: flex;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.bragi-provider-field-label a {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+}
+
+.bragi-provider-field-control {
+	position: relative;
+}
+
+.bragi-provider-field-control input,
+.bragi-provider-field-control select,
+.bragi-model-id-value input {
+	width: 100%;
+	min-width: 0;
+}
+
+.bragi-provider-field-control:has(.bragi-provider-eye) input {
+	padding-inline-end: 34px;
+}
+
+.bragi-provider-eye {
+	position: absolute;
+	inset-inline-end: 4px;
+	top: 50%;
+	transform: translateY(-50%);
+}
+
+.bragi-settings-dialog-footer {
+	margin-top: 6px;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+}
+
+.bragi-provider-test-status {
+	margin-inline-start: auto;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+}
+
+.bragi-provider-test-status.is-success {
+	color: var(--text-success);
+}
+
+.bragi-provider-test-status.is-error,
+button.bragi-remove-key {
+	color: var(--text-error);
+}
+
+.bragi-provider-choice-label {
+	display: flex;
+	align-items: center;
+	min-height: 52px;
+	padding: 8px 14px;
+	gap: 10px;
+	cursor: pointer;
+}
+
+.bragi-provider-choice-label input {
+	margin: 0;
+}
+
+.bragi-provider-choice-label > span {
+	gap: 2px;
+}
+
+.bragi-provider-choice-extra {
+	flex-wrap: wrap;
+	margin: -3px 14px 10px 39px;
+	font-size: var(--font-ui-smaller);
+}
+
+.bragi-provider-choice-extra input {
+	flex: 1;
+	min-width: 0;
+}
+
+.bragi-model-id-text,
+.bragi-model-id-value {
+	overflow-wrap: anywhere;
+}
+
+.bragi-settings button:focus-visible,
+.bragi-add-model-dialog button:focus-visible,
+.bragi-provider-dialog button:focus-visible,
+.bragi-generate-bar button.bragi-bar-picker:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: -2px;
+}
+
+.is-mobile .bragi-settings-search,
+.is-mobile .bragi-provider-field input,
+.is-mobile .bragi-provider-field select,
+.is-mobile .bragi-provider-choice-extra input {
+	font-size: 16px;
+}
+
+.bragi-provider-choice-extra.bragi-hidden,
+.bragi-generate-bar button.bragi-bar-picker.bragi-hidden {
+	display: none;
+}
+
+/* Generate bar pickers use the Obsidian menu. */
+.bragi-generate-bar button.bragi-bar-picker {
+	display: inline-flex;
+	gap: 4px;
+	align-items: center;
+	height: 32px;
+	max-width: 204px;
+	padding: 4px 6px;
+	border-radius: 4px;
+	background: transparent;
+	box-shadow: none;
+	color: var(--bragi-text);
+	font-size: inherit;
+}
+
+.bragi-generate-bar button.bragi-bar-picker:hover:not(:disabled),
+.bragi-generate-bar button.bragi-bar-picker[aria-expanded="true"] {
+	background: var(--bragi-hover);
+}
+
+.bragi-bar-picker-label {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.bragi-bar-picker-chevron {
+	display: inline-flex;
+	color: var(--text-muted);
+	flex-shrink: 0;
+}
+
+.bragi-bar-picker-chevron svg {
+	width: 12px;
+	height: 12px;
+}
+
+.bragi-settings-native-rows > .setting-item {
+	align-items: center;
+}
+
+.bragi-cleanup-files ul {
+	max-height: 220px;
+	overflow: auto;
+	overflow-wrap: anywhere;
+}
+
+.bragi-provider-eye .svg-icon {
+	pointer-events: none;
 }

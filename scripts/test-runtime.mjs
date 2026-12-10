@@ -9,6 +9,8 @@ export async function testRuntime(exports) {
 	const dir = await mkdtemp(join(tmpdir(), 'bragi-behavior-'))
 	const stub = join(dir, 'obsidian.mjs')
 	await writeFile(stub, `
+export class MarkdownView {}; export const getLinkpath = path => path.split('#')[0];
+export class Menu {}; export const Platform = { isMobile: false };
 export class App {}; export class Modal {}; export class Plugin {}; export class PluginSettingTab {}; export class Setting {};
 export class Notice { constructor(message) { globalThis.__notices?.push(message) } setMessage() {} hide() {} };
 export class TFile { constructor(path) { this.path=path } }; export class TFolder {};

@@ -1,55 +1,29 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument -- Obsidian Canvas internals and provider payloads are runtime-shaped data that this plugin narrows at use sites. */
-import { App, Modal, Notice, PluginSettingTab, Setting } from 'obsidian'
+import { App, Menu, Modal, Notice, PluginSettingTab, Setting, setIcon, type ButtonComponent } from 'obsidian'
+import { promises as fs } from 'fs'
+import { dirname, join } from 'path'
 import type BragiCanvas from './main'
-import { getActiveProvider, getEnabledModels } from './models/index'
-import type { GenerationType } from './models/types'
-import { describeProviderModelSupport, disableModel, getConnectedConfiguredProviderIds, type ProviderCredentialDraft } from './provider-model-prefs'
-import { PROVIDERS } from './providers/registry'
+import { ALL_MODELS, getActiveProvider, isApiModelIdEditable, type GenerationType, type ModelConfig } from './models'
+import { disableModel, getConnectedConfiguredProviderIds, getConnectedProviderIds, isAddedModel } from './provider-model-prefs'
+import { getProvider, PROVIDERS } from './providers/registry'
 import { AddProviderModal } from './ui/add-provider-modal'
-import { AddModelModal } from './ui/add-model-modal'
-import { ProviderModelsModal } from './ui/provider-models-modal'
-import { removeProvider } from './ui/remove-provider-modal'
-import { migrateSettings } from './settings-migrations'
+import { AddModelModal, MODEL_TYPES } from './ui/add-model-modal'
+import { ModelIdModal } from './ui/model-id-modal'
+import { settingsIconButton, settingsSearch, settingsTabs, showAnchoredMenu } from './ui/settings-controls'
+import { exportProviderCredentials, readProviderCredentials } from './provider-credentials'
+import { cleanUnusedAssets, findUnusedAssets, formatAssetSize, unusedAssetSummary, type UnusedAsset } from './unused-assets'
+import { getSaveDialog } from './import-export'
 import { BYTEPLUS_SEEDANCE_ENDPOINT } from './providers/seedance-endpoints'
+import { errorMessage } from './task-errors'
 
-/** Legacy map kept because `renderModelGroup` looks up display names by id. */
-const PROVIDER_DISPLAY_NAMES: Record<string, string> = (() => {
-	const map: Record<string, string> = {}
-	for (const spec of PROVIDERS) map[spec.id] = spec.name
-	return map
-})()
+const SETTINGS_TABS = [
+	{ value: 'general', label: 'General' },
+	{ value: 'keys', label: 'API keys' },
+	{ value: 'models', label: 'Models' },
+	{ value: 'mcp', label: 'MCP server' },
+] as const
 
-function autoSizeSelect(select: HTMLSelectElement): void {
-	const measure = createSpan({ cls: 'bragi-select-measure' })
-	select.classList.add('is-auto-sized')
-	select.parentElement?.appendChild(measure)
-	const update = () => {
-		const text = select.options[select.selectedIndex]?.text || ''
-		measure.textContent = text
-		select.setCssProps({ '--bragi-select-width': `${measure.offsetWidth + 26}px` })
-	}
-	select.addEventListener('change', update)
-	window.requestAnimationFrame(update)
-}
-
-function addSettingHeading(
-	containerEl: HTMLElement,
-	name: string,
-	action?: { icon: string; tooltip: string; onClick: () => void },
-): void {
-	const setting = new Setting(containerEl).setName(name).setHeading()
-	if (action) {
-		setting.addExtraButton(btn => btn
-			.setIcon(action.icon)
-			.setTooltip(action.tooltip)
-			.onClick(action.onClick))
-	}
-}
-
-function addEmptySetting(containerEl: HTMLElement, text: string): void {
-	const setting = new Setting(containerEl).setName(text)
-	setting.settingEl.addClass('bragi-empty-setting')
-}
+type SettingsTab = (typeof SETTINGS_TABS)[number]['value']
 
 export interface LastSelection {
 	modelId?: string
@@ -224,6 +198,11 @@ export const DEFAULT_SETTINGS: BragiSettings = {
 
 export class BragiSettingTab extends PluginSettingTab {
 	plugin: BragiCanvas
+	private activeTab: SettingsTab = 'general'
+	private modelType: GenerationType = 'image'
+	private modelQuery = ''
+	private providerQuery = ''
+	private expandedTypes = new Set<GenerationType>()
 
 	constructor(app: App, plugin: BragiCanvas) {
 		super(app, plugin)
@@ -240,27 +219,60 @@ export class BragiSettingTab extends PluginSettingTab {
 		this.renderSettings()
 	}
 
-	private renderSettings(): void {
+	showModels(model?: ModelConfig): void {
+		this.activeTab = 'models'
+		if (model) {
+			this.modelType = model.type
+			this.modelQuery = ''
+			this.expandedTypes.add(model.type)
+		}
+		this.app.setting.open()
+		this.app.setting.openTabById(this.plugin.manifest.id)
+		this.renderSettings(model)
+	}
+
+	private renderSettings(focusModel?: ModelConfig): void {
 		const { containerEl } = this
 		const scrollTop = containerEl.scrollTop
+		const restoreScroll = !focusModel
 		containerEl.empty()
-		containerEl.classList.add('bragi-settings')
+		containerEl.addClass('bragi-settings')
+		const tabs = containerEl.createDiv()
+		const content = containerEl.createDiv({ attr: { role: 'tabpanel' } })
+		const renderPane = () => {
+			content.empty()
+			content.toggleClass('bragi-settings-native-rows', this.activeTab === 'general' || this.activeTab === 'mcp')
+			switch (this.activeTab) {
+				case 'general': this.renderGeneral(content); break
+				case 'keys': this.renderProvidersSection(content); break
+				case 'models': this.renderModels(content, focusModel); break
+				case 'mcp': this.renderMcp(content); break
+			}
+			focusModel = undefined
+		}
+		settingsTabs(tabs, [...SETTINGS_TABS], this.activeTab, 'Bragi Canvas settings', tab => {
+			this.activeTab = tab
+			renderPane()
+			containerEl.scrollTop = 0
+		})
+		renderPane()
+		if (restoreScroll) containerEl.scrollTop = scrollTop
+	}
 
-		addSettingHeading(containerEl, 'Bragi Canvas')
+	private renderGeneral(containerEl: HTMLElement): void {
+		const cleanup = new Setting(containerEl)
+			.setName('Free up space')
+		cleanup.descEl.setAttribute('role', 'status')
+		cleanup.addButton(button => {
+			button.setButtonText('Clean up').setDisabled(true)
+				.onClick(() => { void this.openCleanup(cleanup, button) })
+			void this.refreshUnusedAssets(cleanup, button)
+		})
 
-		// ── General ──
-		addSettingHeading(containerEl, 'General')
-
-		new Setting(containerEl)
-			.setName('Clean up unused files')
-			.setDesc('Delete bragi-generated files that are indexed for the active canvas but no longer used there')
-			.addButton(btn => btn
-				.setButtonText('Clean up')
-				.onClick(() => {
-					void this.cleanUpUnusedAssets()
-				}))
-
-		const importInput = containerEl.createEl('input', {
+		const credentials = new Setting(containerEl)
+			.setName('Import and export credentials')
+			.setDesc('All provider credentials in one JSON file.')
+		const importInput = credentials.controlEl.createEl('input', {
 			type: 'file',
 			cls: 'bragi-hidden',
 		})
@@ -268,22 +280,17 @@ export class BragiSettingTab extends PluginSettingTab {
 		importInput.addEventListener('change', () => {
 			const file = importInput.files?.[0]
 			importInput.value = ''
-			if (!file) return
-			void this.handleSettingsImportFile(file)
+			if (file) void this.handleCredentialFile(file)
 		})
 
-		new Setting(containerEl)
-			.setName('Import settings')
-			.setDesc('Choose a data.json file. If it looks valid, you can replace your current settings.')
-			.addButton(btn => btn
-				.setButtonText('Choose file')
-				.onClick(() => importInput.click()))
+		credentials
+			.addButton(button => button.setButtonText('Import').onClick(() => importInput.click()))
+			.addButton(button => button.setButtonText('Export').onClick(() => this.confirmCredentialExport()))
 
 		this.renderCloudStorageSection(containerEl)
+	}
 
-		// ── MCP server ──
-		addSettingHeading(containerEl, 'Mcp server')
-
+	private renderMcp(containerEl: HTMLElement): void {
 		new Setting(containerEl)
 			.setName('Enable mcp server')
 			.setDesc('Allow clients to control canvas operations through the mcp protocol')
@@ -328,27 +335,12 @@ export class BragiSettingTab extends PluginSettingTab {
 					})
 		})
 
-		// ── Providers ──
-		this.renderProvidersSection(containerEl)
-
-		// ── Models ──
-		addSettingHeading(containerEl, 'Models')
-		this.renderModelGroup(containerEl, 'Image Models', 'image')
-		this.renderModelGroup(containerEl, 'Video Models', 'video')
-		this.renderModelGroup(containerEl, 'Text Models', 'text')
-		this.renderModelGroup(containerEl, 'Audio Models', 'audio')
-		containerEl.scrollTop = scrollTop
 	}
 
 	private renderCloudStorageSection(containerEl: HTMLElement): void {
 		new Setting(containerEl)
 			.setName('Temporary cloud')
-			.setDesc('Briefly hosts your files so model apis can fetch them. Scheduled to expire after one day.')
-			.addDropdown(dd => {
-				dd.addOption('bragi', 'Bragi')
-				dd.setValue('bragi')
-				dd.setDisabled(true)
-			})
+			.setDesc('Bragi hosts your files for 24 hours so models can fetch them.')
 			.addButton(btn => btn
 				.setButtonText('Test')
 				.onClick(() => {
@@ -367,406 +359,386 @@ export class BragiSettingTab extends PluginSettingTab {
 	}
 
 	private renderProvidersSection(containerEl: HTMLElement): void {
-		const openProviderModelsForDraft = (providerId: string, draft: ProviderCredentialDraft) => {
-			new ProviderModelsModal(this.plugin, {
-				mode: 'connect',
-				providerId,
-				draft,
-				onBack: () => {
-					new AddProviderModal(this.plugin, {
-						initialProviderId: providerId,
-						initialDraftValues: draft,
-						onSubmitDraft: openProviderModelsForDraft,
-						submitLabel: 'Select models',
-					}).open()
-				},
-				onDone: () => this.renderSettings(),
-			}).open()
+		const search = settingsSearch(containerEl, 'Search providers', this.providerQuery)
+		const table = containerEl.createDiv({ cls: 'bragi-settings-table bragi-keys-table' })
+		const providers = [...PROVIDERS].sort((a, b) => a.name.localeCompare(b.name))
+		const renderList = () => {
+			table.empty()
+			const query = this.providerQuery.trim().toLowerCase()
+			const matches = providers.filter(provider => provider.name.toLowerCase().includes(query))
+			if (!matches.length) {
+				table.createDiv({ cls: 'bragi-settings-empty', text: 'No matching providers' })
+				return
+			}
+			const head = table.createDiv({ cls: 'bragi-settings-table-head bragi-provider-row' })
+			head.createSpan({ text: 'Provider' })
+			head.createSpan({ text: 'Key' })
+			for (const spec of matches) {
+				const row = table.createEl('button', { type: 'button', cls: 'bragi-settings-table-button bragi-provider-row' })
+				row.createSpan({ text: spec.name })
+				const key = this.plugin.settings.providers[spec.fields[0].key] ?? ''
+				const configured = spec.isConfigured(this.plugin.settings)
+				row.createSpan({
+					text: configured ? `••••${key.length > 4 ? ` ${key.slice(-4)}` : ''}` : 'Add',
+					cls: configured ? 'bragi-settings-muted' : 'bragi-settings-link',
+				})
+				setIcon(row.createSpan({ cls: 'bragi-settings-row-icon' }), 'chevron-right')
+				row.addEventListener('click', () => new AddProviderModal(this.plugin, spec, renderList).open())
+			}
 		}
-
-		const openAddProvider = () => {
-			new AddProviderModal(this.plugin, {
-				onSubmitDraft: openProviderModelsForDraft,
-				submitLabel: 'Select models',
-			}).open()
-		}
-
-		const groupEl = containerEl.createDiv({ cls: 'setting-group bragi-settings-section bragi-providers-section' })
-		addSettingHeading(groupEl, 'Providers', {
-			icon: 'plus',
-			tooltip: 'Add provider',
-			onClick: openAddProvider,
+		search.addEventListener('input', () => {
+			this.providerQuery = search.value
+			renderList()
 		})
-
-		const wrap = groupEl.createDiv({ cls: 'setting-items bragi-providers-list' })
-		const configured = PROVIDERS
-			.filter(p => p.isConfigured(this.plugin.settings))
-			.sort((a, b) => a.name.localeCompare(b.name))
-
-		if (configured.length === 0) {
-			addEmptySetting(wrap, 'No providers have been added. Click + to connect one.')
-			return
-		}
-
-		for (const spec of configured) {
-			const row = new Setting(wrap)
-				.setName(spec.name)
-				.setDesc(describeProviderModelSupport(spec.id))
-				.addExtraButton(btn => btn
-					.setIcon('package')
-					.setTooltip('Manage models')
-					.onClick(() => {
-						new ProviderModelsModal(this.plugin, {
-							mode: 'manage',
-							providerId: spec.id,
-							onDone: () => this.renderSettings(),
-						}).open()
-					}))
-				.addExtraButton(btn => btn
-					.setIcon('settings-2')
-					.setTooltip('Edit')
-					.onClick(() => {
-						new AddProviderModal(this.plugin, {
-							initialProviderId: spec.id,
-							onSaved: () => this.renderSettings(),
-						}).open()
-					}))
-				.addExtraButton(btn => btn
-					.setIcon('trash-2')
-					.setTooltip('Remove')
-					.onClick(() => {
-						removeProvider(this.plugin, spec.id, () => this.renderSettings())
-					}))
-			row.settingEl.addClass('bragi-provider-row')
-		}
+		renderList()
 	}
 
-	private async handleSettingsImportFile(file: File): Promise<void> {
-		if (!file.name.toLowerCase().endsWith('.json')) {
-			this.showImportFailedModal()
-			return
-		}
-
-		let parsed: unknown
+	private async handleCredentialFile(file: File): Promise<void> {
+		let credentials: ReturnType<typeof readProviderCredentials>
 		try {
-			parsed = JSON.parse(await file.text())
-		} catch {
-			this.showImportFailedModal()
+			const data: unknown = JSON.parse(await file.text())
+			credentials = readProviderCredentials(data)
+		} catch (error: unknown) {
+			const modal = new Modal(this.app)
+			modal.modalEl.addClass('bragi-modal')
+			modal.setTitle("Can't import credentials")
+			modal.contentEl.createEl('p', {
+				text: error instanceof SyntaxError ? 'Choose a Bragi credentials export or a plugin data.json file.' : errorMessage(error),
+			})
+			modal.contentEl.createDiv({ cls: 'modal-button-container' })
+				.createEl('button', { text: 'Close' }).addEventListener('click', () => modal.close())
+			modal.open()
 			return
 		}
 
-		const result = migrateSettings(parsed, DEFAULT_SETTINGS, { requireRecognizable: true, strict: true })
-		if (!result.valid) {
-			this.showImportFailedModal()
-			return
-		}
-
-		this.showImportConfirmModal(file.name, result.settings)
-	}
-
-	private showImportFailedModal(): void {
 		const modal = new Modal(this.app)
-		modal.modalEl.classList.add('bragi-modal')
-		modal.titleEl.setText('Can\'t import this file')
-		modal.contentEl.createEl('p', {
-			text: 'This does not look like a settings file. Please choose data.json from a plugin folder.',
+		modal.modalEl.addClass('bragi-modal')
+		modal.setTitle('Import credentials?')
+		modal.contentEl.createEl('p', { text: `Replace the credentials for these providers using "${file.name}".` })
+		const list = modal.contentEl.createEl('ul')
+		for (const name of credentials.names) list.createEl('li', { text: name })
+		modal.contentEl.createEl('p', { text: 'Only import credentials from a source you trust.' })
+		const actions = modal.contentEl.createDiv({ cls: 'modal-button-container' })
+		actions.createEl('button', { text: 'Cancel' }).addEventListener('click', () => modal.close())
+		const confirm = actions.createEl('button', { text: 'Import', cls: 'bragi-settings-primary' })
+		confirm.addEventListener('click', () => {
+			confirm.disabled = true
+			const settings = this.plugin.settings
+			const previous = settings.providers
+			const next = { ...previous, ...credentials.values }
+			settings.providers = next
+			void this.plugin.saveSettings().then(() => {
+				modal.close()
+				new Notice('Provider credentials imported')
+			}).catch(() => {
+				if (settings.providers === next) settings.providers = previous
+				new Notice('Could not save the imported credentials.')
+			}).finally(() => { confirm.disabled = false })
 		})
-		modal.contentEl.createEl('p', {
-			text: 'No settings were changed.',
-			cls: 'mod-muted',
-		})
-
-		const row = modal.contentEl.createDiv({ cls: 'modal-button-container' })
-		const closeBtn = row.createEl('button', { text: 'Close' })
-		closeBtn.addEventListener('click', () => modal.close())
 		modal.open()
 	}
 
-	private showImportConfirmModal(fileName: string, importedSettings: BragiSettings): void {
+	private confirmCredentialExport(): void {
 		const modal = new Modal(this.app)
-		modal.modalEl.classList.add('bragi-modal')
-		modal.titleEl.setText('Import settings?')
+		modal.modalEl.addClass('bragi-modal')
+		modal.setTitle('Export credentials?')
 		modal.contentEl.createEl('p', {
-			text: `The file "${fileName}" looks OK.`,
+			text: 'This JSON file stores your provider credentials in plain text. Save it somewhere private.',
 		})
-		modal.contentEl.createEl('p', {
-			text: 'This will replace your current settings, including providers, model list, model order, and local server options.',
+		const actions = modal.contentEl.createDiv({ cls: 'modal-button-container' })
+		actions.createEl('button', { text: 'Cancel' }).addEventListener('click', () => modal.close())
+		const confirm = actions.createEl('button', { text: 'Export', cls: 'bragi-settings-primary' })
+		confirm.addEventListener('click', () => {
+			confirm.disabled = true
+			void this.saveCredentialExport(modal.contentEl.ownerDocument).then(saved => {
+				if (saved) modal.close()
+			}).catch(() => new Notice('Could not export provider credentials.')).finally(() => { confirm.disabled = false })
 		})
-		modal.contentEl.createEl('p', {
-			text: 'This can\'t be undone. Only import a file from someone you trust because it can include API keys.',
-			cls: 'mod-warning',
-		})
-
-		const row = modal.contentEl.createDiv({ cls: 'modal-button-container' })
-		const cancelBtn = row.createEl('button', { text: 'Cancel' })
-		cancelBtn.addEventListener('click', () => modal.close())
-
-		const importBtn = row.createEl('button', { text: 'Import settings', cls: 'mod-destructive' })
-		importBtn.classList.add('bragi-danger-button')
-		importBtn.addEventListener('click', () => {
-			void (async () => {
-				const previousSettings = this.plugin.settings
-				try {
-					this.plugin.settings = importedSettings
-					await this.plugin.saveSettings()
-					this.plugin.stopMcpServer()
-					if (this.plugin.settings.mcpEnabled) this.plugin.startMcpServer()
-					modal.close()
-					this.renderSettings()
-					new Notice('Settings imported')
-				} catch (err) {
-					this.plugin.settings = previousSettings
-					console.error('Bragi Canvas: settings import failed', err)
-					new Notice('Import failed. No settings were changed.')
-				}
-			})()
-		})
-
 		modal.open()
 	}
 
-	private renderModelGroup(containerEl: HTMLElement, title: string, type: GenerationType): void {
-		const groupEl = containerEl.createDiv({ cls: 'setting-group bragi-settings-section bragi-model-group' })
-		addSettingHeading(groupEl, title, {
-			icon: 'plus',
-			tooltip: `Add ${type} model`,
-			onClick: () => {
-				new AddModelModal(this.plugin, () => this.renderSettings(), type).open()
-			},
-		})
-
-		// Only show models the user explicitly enabled and that still have a connected provider.
-		const enabledModels = getEnabledModels(
-			type,
-			this.plugin.settings.modelOrder[type],
-			this.plugin.settings.modelPrefs,
-			model => getConnectedConfiguredProviderIds(this.plugin.settings, model),
-		)
-
-		// Apply saved order
-		const orderKey = type
-		const savedOrder = this.plugin.settings.modelOrder[orderKey] || []
-		let ordered = [...enabledModels]
-		if (savedOrder.length > 0) {
-			ordered = []
-			for (const id of savedOrder) {
-				const m = enabledModels.find(m => m.id === id)
-				if (m) ordered.push(m)
-			}
-			for (const m of enabledModels) {
-				if (!ordered.includes(m)) ordered.push(m)
-			}
-		}
-
-		const listEl = groupEl.createDiv({ cls: 'setting-items bragi-model-list' })
-
-		if (ordered.length === 0) {
-			addEmptySetting(listEl, `No ${type} models have been added. Click + to add one.`)
-			return
-		}
-
-		for (const model of ordered) {
-			const pref = this.plugin.settings.modelPrefs[model.id]
-			const usable = getConnectedConfiguredProviderIds(this.plugin.settings, model)
-			const activeProvider = getActiveProvider(model, pref.selectedProvider, usable)
-
-			const providerCountText = `${usable.length} provider${usable.length === 1 ? '' : 's'}`
-			const setting = new Setting(listEl)
-				.setName(model.name)
-				.setDesc(`Available in ${providerCountText}`)
-			const row = setting.settingEl
-			row.addClass('bragi-model-row')
-
-			// Drag handle
-			const handle = createSpan({ cls: 'bragi-drag-handle', text: '⠿' })
-			handle.setAttribute('draggable', 'true')
-			setting.infoEl.prepend(handle)
-			setting.nameEl.addClass('bragi-model-name')
-
-			// Provider selector — only list providers explicitly connected to this model.
-			const providerSelect = setting.controlEl.createEl('select', { cls: 'dropdown bragi-model-provider' })
-
-			if (usable.length === 0) {
-				const opt = providerSelect.createEl('option', { value: '', text: 'No provider configured' })
-				opt.disabled = true
-				providerSelect.disabled = true
-			} else {
-				for (const pName of usable) {
-					const opt = providerSelect.createEl('option', { value: pName })
-					opt.textContent = PROVIDER_DISPLAY_NAMES[pName] || pName
-				}
-				providerSelect.value = activeProvider || usable[0]
-			}
-
-			autoSizeSelect(providerSelect)
-			providerSelect.addEventListener('change', () => {
-				void (async () => {
-					this.plugin.settings.modelPrefs[model.id] = {
-						enabled: true,
-						selectedProvider: providerSelect.value,
-					}
-					await this.plugin.saveSettings()
-				})()
-			})
-
-			// Remove button (× — disables the model and clears provider connections)
-			setting.addExtraButton(btn => {
-				btn.extraSettingsEl.addClass('bragi-model-remove')
-				btn.setIcon('x')
-					.setTooltip('Remove from list')
-					.onClick(() => {
-						void (async () => {
-							disableModel(this.plugin.settings, model.id)
-							await this.plugin.saveSettings()
-							this.renderSettings()
-						})()
-					})
-			})
-
-			// Drag and drop reordering
-			handle.addEventListener('dragstart', (e) => {
-				e.dataTransfer?.setData('text/plain', model.id)
-				row.classList.add('is-dragging')
-			})
-			handle.addEventListener('dragend', () => {
-				row.classList.remove('is-dragging')
-			})
-			row.addEventListener('dragover', (e) => {
-				e.preventDefault()
-				row.classList.add('drag-over')
-			})
-			row.addEventListener('dragleave', () => {
-				row.classList.remove('drag-over')
-			})
-			row.addEventListener('drop', (e) => {
-				e.preventDefault()
-				row.classList.remove('drag-over')
-				const draggedId = e.dataTransfer?.getData('text/plain')
-				if (!draggedId || draggedId === model.id) return
-
-				const currentOrder = ordered.map(m => m.id)
-				const fromIdx = currentOrder.indexOf(draggedId)
-				const toIdx = currentOrder.indexOf(model.id)
-				if (fromIdx === -1 || toIdx === -1) return
-
-				currentOrder.splice(fromIdx, 1)
-				currentOrder.splice(toIdx, 0, draggedId)
-
-				this.plugin.settings.modelOrder[orderKey] = currentOrder
-				void (async () => {
-					await this.plugin.saveSettings()
-					this.renderSettings()
-				})()
-			})
-		}
-	}
-
-	/** Delete indexed files in _bragi/assets/ that are no longer referenced by the active canvas. */
-	private async cleanUpUnusedAssets(): Promise<void> {
-		const canvas = this.plugin.getActiveCanvas()
-		const canvasPath = this.plugin.getActiveCanvasPath()
-		if (!canvas || !canvasPath) {
-			new Notice('Open a canvas first')
-			return
-		}
-
-		const adapter = this.app.vault.adapter
-		const assetDir = '_bragi/assets'
-
-		if (!await adapter.exists(assetDir)) {
-			new Notice('No generated files yet — nothing to clean')
-			return
-		}
-
-		const referenced = new Set<string>()
-		for (const node of canvas.getData().nodes || []) {
-			if (node.file) referenced.add(node.file)
-			if (node.background) referenced.add(node.background)
-		}
-
-		const listing = await adapter.list(assetDir)
-		const existingAssetFiles = new Set(listing.files)
-		const indexedForCanvas = this.plugin.settings.generatedAssets
-			.filter(record => record.canvasPath === canvasPath)
-			.filter(record => existingAssetFiles.has(record.path))
-
-		const indexedExistingPaths = new Set(indexedForCanvas.map(record => record.path))
-		if (indexedExistingPaths.size !== this.plugin.settings.generatedAssets.filter(record => record.canvasPath === canvasPath).length) {
-			this.plugin.settings.generatedAssets = this.plugin.settings.generatedAssets
-				.filter(record => record.canvasPath !== canvasPath || existingAssetFiles.has(record.path))
-			void this.plugin.saveSettings()
-		}
-
-		const toDelete = [...indexedExistingPaths].filter(path => !referenced.has(path))
-
-		if (toDelete.length === 0) {
-			if (indexedForCanvas.length === 0) {
-				new Notice('No indexed generated files for this canvas yet')
-			} else {
-				new Notice('Everything indexed for this canvas is in use')
-			}
-			return
-		}
-
-		const sizes = await Promise.all(toDelete.map(async p => {
+	private async saveCredentialExport(document: Document): Promise<boolean> {
+		const fileName = 'bragi-provider-credentials.json'
+		const dialog = getSaveDialog()
+		if (dialog) {
+			const path = dialog.showSaveDialogSync({ defaultPath: fileName, filters: [{ name: 'JSON', extensions: ['json'] }] })
+			if (!path) return false
+			const temporary = await fs.mkdtemp(join(dirname(path), '.bragi-credentials-'))
 			try {
-				const stat = await adapter.stat(p)
-				return stat?.size || 0
-			} catch { return 0 }
+				const staging = join(temporary, fileName)
+				await fs.writeFile(staging, exportProviderCredentials(this.plugin.settings.providers), { mode: 0o600 })
+				await fs.rename(staging, path)
+			} finally {
+				await fs.rm(temporary, { recursive: true, force: true })
+			}
+			new Notice('Provider credentials exported')
+			return true
+		}
+
+		const url = URL.createObjectURL(new Blob([exportProviderCredentials(this.plugin.settings.providers)], { type: 'application/json' }))
+		const link = document.body.createEl('a', { cls: 'bragi-hidden' })
+		link.href = url
+		link.download = fileName
+		link.click()
+		link.remove()
+		window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+		return true
+	}
+
+	private renderModels(container: HTMLElement, focusModel?: ModelConfig): void {
+		const settings = this.plugin.settings
+		const tools = container.createDiv({ cls: 'bragi-settings-tools' })
+		const search = settingsSearch(tools, 'Search models', this.modelQuery)
+		const add = tools.createEl('button', { type: 'button', cls: 'bragi-settings-primary' })
+		setIcon(add.createSpan(), 'plus')
+		add.createSpan({ text: 'Add model' })
+		add.addEventListener('click', () => new AddModelModal(this.plugin, model => this.focusModel(model), this.modelType).open())
+		const counts = MODEL_TYPES.map(type => ({
+			...type, count: ALL_MODELS.filter(model => model.type === type.value && isAddedModel(settings, model)).length,
 		}))
-		const totalSize = sizes.reduce((a, b) => a + b, 0)
-
-		const sizeMB = (totalSize / 1024 / 1024).toFixed(1)
-
-		const confirmModal = new Modal(this.app)
-		confirmModal.modalEl.classList.add('bragi-modal')
-		confirmModal.titleEl.setText('Clean up unused files')
-		confirmModal.contentEl.createEl('p', {
-			text: `${toDelete.length} indexed file${toDelete.length > 1 ? 's' : ''} (${sizeMB} MB) aren't used by the active canvas.`,
-		})
-
-		const listEl = confirmModal.contentEl.createEl('details')
-		listEl.createEl('summary', { text: 'Show files' })
-		const ul = listEl.createEl('ul')
-		for (const p of toDelete.slice(0, 50)) {
-			ul.createEl('li', { text: p.split('/').pop() || p, cls: 'mod-muted' })
+		settingsTabs(container, counts, this.modelType, 'Model type', type => {
+			this.modelType = type
+			renderList()
+		}, true)
+		const list = container.createDiv({ cls: 'bragi-settings-table' })
+		const renderList = () => {
+			list.empty()
+			const query = this.modelQuery.trim().toLowerCase()
+			const enabled = ALL_MODELS.filter(model => model.type === this.modelType && isAddedModel(settings, model))
+			const enabledById = new Map(enabled.map(model => [model.id, model]))
+			const ordered = new Set([
+				...settings.modelOrder[this.modelType].flatMap(id => enabledById.get(id) ?? []),
+				...enabled,
+			])
+			const matches = [...ordered].filter(model => model.name.toLowerCase().includes(query))
+			if (!matches.length) {
+				list.createDiv({ cls: 'bragi-settings-empty', text: query ? 'No matching models' : `No ${this.modelType} models added` })
+				return
+			}
+			const head = list.createDiv({ cls: 'bragi-settings-table-head bragi-settings-model-row' })
+			head.createSpan({ text: 'Model' })
+			head.createSpan({ text: 'Runs on' })
+			const expanded = this.expandedTypes.has(this.modelType)
+			const shown = expanded || query ? matches : matches.slice(0, 5)
+			for (const model of shown) this.renderModelRow(list, model, [...ordered])
+			if (!query && matches.length > 5) {
+				const more = list.createEl('button', {
+					type: 'button', text: expanded ? 'Show fewer' : `Show ${matches.length - 5} more`,
+					cls: 'bragi-settings-table-button bragi-settings-more', attr: { 'aria-expanded': String(expanded) },
+				})
+				more.addEventListener('click', () => {
+					if (expanded) this.expandedTypes.delete(this.modelType)
+					else this.expandedTypes.add(this.modelType)
+					renderList()
+					list.querySelector<HTMLElement>('.bragi-settings-more')?.focus({ preventScroll: true })
+				})
+			}
 		}
-		if (toDelete.length > 50) {
-			ul.createEl('li', { text: `… and ${toDelete.length - 50} more` })
+		search.addEventListener('input', () => {
+			this.modelQuery = search.value
+			renderList()
+		})
+		renderList()
+		if (focusModel) {
+			const row = [...list.children].find(row => row.getAttribute('data-model-id') === focusModel.id)
+			row?.querySelector('button')?.focus()
+		}
+	}
+
+	private focusModel(model: ModelConfig): void {
+		this.modelType = model.type
+		this.modelQuery = ''
+		this.expandedTypes.add(model.type)
+		this.renderSettings(model)
+	}
+
+	private renderModelRow(list: HTMLElement, model: ModelConfig, order: ModelConfig[]): void {
+		const settings = this.plugin.settings
+		const pref = settings.modelPrefs[model.id]
+		const connected = getConnectedConfiguredProviderIds(settings, model)
+		const active = getActiveProvider(model, pref.selectedProvider, connected)
+		const row = list.createDiv({ cls: 'bragi-settings-model-row', attr: { 'data-model-id': model.id } })
+		const name = row.createDiv({ cls: 'bragi-settings-model-name' })
+		const drag = name.createSpan({ cls: 'bragi-settings-drag', attr: { draggable: 'true', 'aria-hidden': 'true' } })
+		setIcon(drag, 'grip-vertical')
+		name.createSpan({ text: model.name })
+		const connect = () => new AddModelModal(this.plugin, () => this.renderSettings(model), model.type, model).open()
+		const addConnectAction = (menu: Menu) => menu.addItem(item =>
+			item.setTitle('Connect another provider…').setIcon('plus').onClick(connect))
+		const setDefault = async (providerId: string) => {
+			if (!getConnectedConfiguredProviderIds(settings, model).includes(providerId)) return
+			settings.modelPrefs[model.id] = { ...pref, selectedProvider: providerId }
+			await this.plugin.saveSettings()
+			this.renderSettings(model)
+		}
+		const runsOn = row.createDiv({ cls: 'bragi-settings-runs-on' })
+		const selectedSpec = getProvider(pref.selectedProvider)
+		const runsButton = runsOn.createEl('button', {
+			type: 'button', text: active ? getProvider(active)?.name ?? active : 'Add key',
+			cls: active ? 'bragi-settings-text-button' : 'bragi-settings-text-button bragi-settings-link',
+			attr: active || !selectedSpec ? { 'aria-haspopup': 'menu' } : {},
+		})
+		const showProviders = (anchor: HTMLButtonElement) => {
+			const menu = new Menu()
+			for (const providerId of connected) menu.addItem(item =>
+				item.setTitle(getProvider(providerId)?.name ?? providerId).setChecked(providerId === active)
+					.onClick(() => { void setDefault(providerId).catch((error: unknown) => new Notice(errorMessage(error))) }))
+			if (connected.length) menu.addSeparator()
+			addConnectAction(menu)
+			showAnchoredMenu(menu, anchor)
+		}
+		runsButton.addEventListener('click', () => {
+			if (!active && selectedSpec) new AddProviderModal(this.plugin, selectedSpec, () => this.renderSettings(model)).open()
+			else showProviders(runsButton)
+		})
+		if (active && connected.length > 1) runsOn.createSpan({ cls: 'bragi-settings-count-badge', text: `+${connected.length - 1}` })
+		const linked = getConnectedProviderIds(settings, model)
+		if (active && linked.some(id => settings.apiModelIdOverrides[id]?.[model.id])) {
+			runsOn.createSpan({ cls: 'bragi-settings-count-badge', text: 'Custom ID' })
 		}
 
-		confirmModal.contentEl.createEl('p', {
-			text: "This can't be undone.",
-			cls: 'mod-warning',
+		const more = settingsIconButton(row, 'more-horizontal', `${model.name} actions`)
+		more.setAttribute('aria-haspopup', 'menu')
+		more.addEventListener('click', () => {
+			const menu = new Menu()
+			addConnectAction(menu)
+			if (!active && connected.length) menu.addItem(item => item.setTitle('Change default provider…').onClick(() => showProviders(more)))
+			if (linked.some(id => isApiModelIdEditable(model, id))) menu.addItem(item =>
+				item.setTitle('Model ID…').setIcon('pencil').onClick(() => {
+					new ModelIdModal(this.plugin, model, () => this.renderSettings(model)).open()
+				}))
+			menu.addSeparator()
+			menu.addItem(item => item.setTitle('Remove model').setIcon('trash-2').setWarning(true).onClick(() => this.confirmModelRemoval(model)))
+			showAnchoredMenu(menu, more)
 		})
 
-		const btnContainer = confirmModal.contentEl.createDiv({ cls: 'modal-button-container' })
-
-		const cancelBtn = btnContainer.createEl('button', { text: 'Cancel' })
-		cancelBtn.addEventListener('click', () => confirmModal.close())
-
-		const deleteBtn = btnContainer.createEl('button', { text: `Delete ${toDelete.length}`, cls: 'mod-destructive' })
-		deleteBtn.classList.add('bragi-danger-button')
-		deleteBtn.addEventListener('click', () => {
-			void (async () => {
-				confirmModal.close()
-				let deleted = 0
-				for (const p of toDelete) {
-					try {
-						await adapter.remove(p)
-						deleted++
-					} catch {
-						// Skip files that disappear or fail to delete.
-					}
-				}
-				this.plugin.settings.generatedAssets = this.plugin.settings.generatedAssets
-					.filter(record => !toDelete.includes(record.path))
-				void this.plugin.saveSettings()
-				new Notice(`Deleted ${deleted} file${deleted === 1 ? '' : 's'} — ${sizeMB} MB freed`)
-			})()
+		drag.addEventListener('dragstart', event => {
+			event.dataTransfer?.setData('text/plain', model.id)
+			row.addClass('is-dragging')
 		})
+		drag.addEventListener('dragend', () => row.removeClass('is-dragging'))
+		row.addEventListener('dragover', event => {
+			event.preventDefault()
+			row.addClass('drag-over')
+		})
+		row.addEventListener('dragleave', () => row.removeClass('drag-over'))
+		row.addEventListener('drop', event => {
+			event.preventDefault()
+			row.removeClass('drag-over')
+			const id = event.dataTransfer?.getData('text/plain')
+			const current = order.map(item => item.id)
+			const from = current.findIndex(item => item === id)
+			const to = current.indexOf(model.id)
+			if (!id || from < 0 || from === to) return
+			current.splice(from, 1)
+			current.splice(to, 0, id)
+			const orderType = model.type
+			const remaining = settings.modelOrder[orderType].filter(item => !current.includes(item))
+			settings.modelOrder[orderType] = [...current, ...remaining]
+			void this.plugin.saveSettings().then(() => this.renderSettings()).catch((error: unknown) => new Notice(errorMessage(error)))
+		})
+	}
 
-		confirmModal.open()
+	private confirmModelRemoval(model: ModelConfig): void {
+		const modal = new Modal(this.app)
+		modal.modalEl.addClass('bragi-modal')
+		modal.setTitle(`Remove ${model.name}?`)
+		modal.contentEl.createEl('p', { text: `${model.name} will be removed from the generate bar. Its provider keys will stay saved.` })
+		const actions = modal.contentEl.createDiv({ cls: 'modal-button-container' })
+		actions.createEl('button', { type: 'button', text: 'Cancel' }).addEventListener('click', () => modal.close())
+		const confirm = actions.createEl('button', { type: 'button', text: 'Remove model', cls: 'mod-warning' })
+		confirm.addEventListener('click', () => {
+			confirm.disabled = true
+			disableModel(this.plugin.settings, model.id)
+			void this.plugin.saveSettings().then(() => {
+				modal.close()
+				this.renderSettings()
+			}).catch((error: unknown) => new Notice(errorMessage(error))).finally(() => { confirm.disabled = false })
+		})
+		modal.open()
+	}
+
+	private scanUnusedAssets(): Promise<UnusedAsset[]> {
+		return findUnusedAssets(this.app, this.plugin.getOutputDir(), () =>
+			this.plugin.taskQueue.getSnapshots().flatMap(task => task.filePath ? [task.filePath] : []))
+	}
+
+	private async refreshUnusedAssets(setting: Setting, button: ButtonComponent): Promise<UnusedAsset[]> {
+		button.setDisabled(true)
+		const waitForGeneration = (): UnusedAsset[] => {
+			setting.setDesc('Waiting for generation to finish…')
+			window.setTimeout(() => {
+				if (setting.settingEl.isConnected) void this.refreshUnusedAssets(setting, button)
+			}, 750)
+			return []
+		}
+		if (this.plugin.isGenerationWriting()) return waitForGeneration()
+		setting.setDesc('Checking for unused files…')
+		try {
+			const assets = await this.scanUnusedAssets()
+			if (this.plugin.isGenerationWriting()) return waitForGeneration()
+			setting.setDesc(unusedAssetSummary(assets))
+			button.setDisabled(assets.length === 0)
+			return assets
+		} catch (error: unknown) {
+			setting.setDesc(errorMessage(error))
+			button.setDisabled(false)
+			return []
+		}
+	}
+
+	private async openCleanup(setting: Setting, button: ButtonComponent): Promise<void> {
+		const assets = await this.refreshUnusedAssets(setting, button)
+		if (!assets.length || !setting.settingEl.isConnected) return
+		button.setDisabled(true)
+
+		const modal = new Modal(this.app)
+		modal.modalEl.addClass('bragi-modal')
+		modal.setTitle('Clean up unused files')
+		modal.contentEl.createEl('p', { text: unusedAssetSummary(assets) })
+		const details = modal.contentEl.createEl('details', { cls: 'bragi-cleanup-files' })
+		details.createEl('summary', { text: 'Show files' })
+		const list = details.createEl('ul')
+		for (const file of assets) list.createEl('li', { text: file.path })
+		modal.contentEl.createEl('p', { text: 'Files will be removed from this vault using your Obsidian deletion preference.' })
+		const actions = modal.contentEl.createDiv({ cls: 'modal-button-container' })
+		const cancel = actions.createEl('button', { text: 'Cancel' })
+		cancel.addEventListener('click', () => modal.close())
+		const confirm = actions.createEl('button', { text: `Delete ${assets.length}`, cls: 'mod-warning bragi-danger-button' })
+		let running = false
+		modal.onClose = () => {
+			if (!running) button.setDisabled(false)
+			modal.contentEl.empty()
+		}
+		confirm.addEventListener('click', () => {
+			if (running) return
+			running = true
+			confirm.disabled = true
+			cancel.disabled = true
+			void this.applyCleanup(assets).then(() => modal.close())
+				.catch((error: unknown) => new Notice(errorMessage(error)))
+				.finally(() => {
+					running = false
+					confirm.disabled = false
+					cancel.disabled = false
+					void this.refreshUnusedAssets(setting, button)
+				})
+		})
+		modal.open()
+	}
+
+	private async applyCleanup(assets: UnusedAsset[]): Promise<void> {
+		const result = await cleanUnusedAssets(this.app, assets, () => this.scanUnusedAssets(), () => this.plugin.isGenerationWriting())
+		if (result.removed.length) {
+			const paths = new Set(result.removed.map(file => file.path))
+			this.plugin.settings.generatedAssets = this.plugin.settings.generatedAssets.filter(record => !paths.has(record.path))
+			await this.plugin.saveSettings()
+			const size = formatAssetSize(result.removed.reduce((total, file) => total + file.size, 0))
+			new Notice(`Removed ${result.removed.length} file${result.removed.length === 1 ? '' : 's'} (${size})`)
+		}
+		if (result.interrupted) new Notice('Cleanup paused because vault references or generation activity changed.')
+		else if (result.failed) new Notice(`Could not remove ${result.failed} file${result.failed === 1 ? '' : 's'}.`)
+		else if (!result.removed.length) new Notice('None of the selected files are still unused.')
 	}
 }
 

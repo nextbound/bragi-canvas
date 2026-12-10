@@ -163,19 +163,9 @@ export function getActiveProvider(
 	selectedProvider: string | undefined,
 	configuredProviders: string[]
 ): string | null {
-	const supported = Object.keys(model.supportedProviders)
-
-	// If user selected a provider and it's still valid, use it
-	if (selectedProvider && supported.includes(selectedProvider) && configuredProviders.includes(selectedProvider)) {
-		return selectedProvider
-	}
-
-	// Fallback to first supported provider that has a key
-	for (const p of supported) {
-		if (configuredProviders.includes(p)) return p
-	}
-
-	return null
+	return selectedProvider && model.supportedProviders[selectedProvider] && configuredProviders.includes(selectedProvider)
+		? selectedProvider
+		: null
 }
 
 /**

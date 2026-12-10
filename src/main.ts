@@ -95,6 +95,7 @@ export default class BragiCanvas extends Plugin {
 	private migrationCheckInFlight = false
 	private updateCheckInFlight = false
 	private updateModalOpen = false
+	private settingsTab?: BragiSettingTab
 
 	async onload() {
 		// Bragi relies on Obsidian running in English (our UI hooks match the
@@ -123,7 +124,8 @@ export default class BragiCanvas extends Plugin {
 			id: 'resume-generation-checks', name: 'Resume pending generation checks',
 			callback: () => { this.tryPatchCanvas(); this.taskQueue.resume() },
 		})
-		this.addSettingTab(new BragiSettingTab(this.app, this))
+		this.settingsTab = new BragiSettingTab(this.app, this)
+		this.addSettingTab(this.settingsTab)
 
 		// Force all file-opens into new tabs — protects in-flight generation placeholders
 		// from getting swapped out when the user clicks another file.
@@ -492,7 +494,8 @@ export default class BragiCanvas extends Plugin {
 			this.settings,
 			this.app,
 			(result) => this.executeGeneration(node, result),
-			() => { void this.saveSettings() }
+			() => { void this.saveSettings() },
+			model => { hideGenerateBar(); this.settingsTab?.showModels(model) }
 		)
 	}
 
@@ -503,7 +506,8 @@ export default class BragiCanvas extends Plugin {
 			this.settings,
 			this.app,
 			(nodes, result) => { void this.executeBatchGeneration(nodes, result) },
-			() => { void this.saveSettings() }
+			() => { void this.saveSettings() },
+			model => { hideGenerateBar(); this.settingsTab?.showModels(model) }
 		)
 	}
 
@@ -534,6 +538,10 @@ export default class BragiCanvas extends Plugin {
 	}
 
 	// ── Generation logic ────────────────────────────────────────
+
+	isGenerationWriting(): boolean {
+		return this.syncGenerating.size > 0 || this.taskQueue.isChecking
+	}
 
 	getOutputDir(): string {
 		return '_bragi/assets'
@@ -634,7 +642,7 @@ export default class BragiCanvas extends Plugin {
 		const ratioParams = model.id === 'fast-h3-omni' ? { ...result.params, aspectRatio: result.params.canvas } : result.params
 		const outputType = model.id === 'seed-audio-1.5' && upstream.videos.length && result.mode !== 'stem-separation' ? 'video' : model.type
 		const targetSize = computeOutputSize(outputType, isKlingLongImage ? undefined : readAspectRatio(ratioParams))
-		const placeholder = createPlaceholderNode(canvas, model.name, node, targetSize)
+		const placeholder = createPlaceholderNode(canvas, model.name, node, targetSize, result.activeProvider)
 		// Register as in-flight so the ghost sweeper doesn't flag it on reloads.
 		this.syncGenerating.add(placeholder.id)
 		const inputRefCount = upstream.images.length + upstream.videos.length + upstream.audios.length + upstream.pdfs.length
@@ -1080,6 +1088,7 @@ export default class BragiCanvas extends Plugin {
 						id: nodeId,
 						type: 'text',
 						text: segments[i],
+						bragiGenerationProvider: activeProvider,
 						x: sourceData.x + sourceData.width + 50,
 						y: sourceData.y + i * 220,
 						width: nodeWidth,
@@ -1234,10 +1243,11 @@ export default class BragiCanvas extends Plugin {
 
 	private canFinalizeDraftNode(node: CanvasNode): boolean {
 		const model = getModelById('seedance-2.5')
-		const pref = this.settings.modelPrefs['seedance-2.5']
-		if (!model || pref?.enabled !== true) return false
-		const provider = getActiveProvider(model, pref.selectedProvider, getConnectedConfiguredProviderIds(this.settings, model))
-		return canFinalizeSeedanceDraft(node.getData(), provider)
+		const data = node.getData()
+		const draft = getSeedanceDraft(data)
+		if (!model || !draft || !this.settings.modelPrefs[model.id]?.enabled) return false
+		const connected = getConnectedConfiguredProviderIds(this.settings, model)
+		return connected.includes(draft.providerId) && canFinalizeSeedanceDraft(data, draft.providerId)
 	}
 
 	/** Submit a final from the saved draft identity, without collecting current upstream inputs. */
@@ -1253,7 +1263,7 @@ export default class BragiCanvas extends Plugin {
 			new Notice('A final video is already being generated for this draft.')
 			return null
 		}
-		const placeholder = createPlaceholderNode(canvas, 'Seedance 2.5', node, { w: data.width, h: data.height })
+		const placeholder = createPlaceholderNode(canvas, 'Seedance 2.5', node, { w: data.width, h: data.height }, draft?.providerId)
 		this.syncGenerating.add(placeholder.id)
 		this.draftSubmissions.add(key)
 		void (async () => {

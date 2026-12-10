@@ -128,7 +128,9 @@ try {
 		submit = async () => { throw new Error(message) }; subject.startSeedanceFinal(node); await new Promise(resolve => setTimeout(resolve, 0))
 		assert.equal(placeholders.at(-1).error, message); assert.equal(queued.length, 0)
 	}
-	subject.settings.modelPrefs['seedance-2.5'].selectedProvider = 'bytedance'; assert.equal(subject.canFinalizeDraftNode(node), false)
+	subject.settings.modelPrefs['seedance-2.5'].selectedProvider = 'bytedance'; assert.equal(subject.canFinalizeDraftNode(node), true)
+	delete subject.settings.providerModelPrefs.byteplus
+	assert.equal(subject.canFinalizeDraftNode(node), false)
 	subject.startSeedanceFinal(node); await new Promise(resolve => setTimeout(resolve, 0)); assert.match(placeholders.at(-1).error, /Connect Seedance/)
 	subject.settings.modelPrefs['seedance-2.5'].selectedProvider = 'byteplus'; subject.settings.modelPrefs['seedance-2.5'].enabled = false; assert.equal(subject.canFinalizeDraftNode(node), false)
 	// An SVRouter draft finalizes through SVRouter with its original gateway model id.

@@ -109,13 +109,14 @@ try {
 	const args = { nodeId: source.id, modelId }
 	const previous = list()
 	assert.deepEqual(previous.map(({ id, provider }) => [id, provider]), [[proId, 'fal']])
+	assert.deepEqual(previous[0].providers, ['gemini', 'fal'])
 	await assert.rejects(() => generate(args), /not enabled/)
 	settings.modelPrefs[modelId] = { enabled: true, selectedProvider: 'gemini' }
 	assert.deepEqual(list(), previous)
 	await assert.rejects(() => generate(args), /No configured provider/)
 	settings.providerModelPrefs.gemini[modelId] = true
 	settings.providers.gemini = ''
-	assert.deepEqual(list(), previous)
+	assert.deepEqual(list(), [{ ...previous[0], providers: ['fal'] }])
 	settings.providers.gemini = 'fixture'
 	assert.deepEqual(list().filter(entry => entry.id !== modelId), previous)
 	const listed = list().find(entry => entry.id === modelId)

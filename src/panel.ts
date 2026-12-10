@@ -20,6 +20,8 @@ import type { BragiSettings } from './settings'
 import type { CanvasNode } from './types/canvas-internal'
 import { getNodeElement, getSelectionBounds, positionNodeToolbar, type SelectionBounds } from './node-toolbar-position'
 import { VoicePickerModal } from './ui/voice-picker-modal'
+import { GenerateMenu } from './ui/generate-menu'
+import { getProvider } from './providers/registry'
 
 export interface PanelResult {
 	prompt: string
@@ -56,6 +58,28 @@ const MODE_LABELS: Record<string, string> = {
 
 type LastSelectionKey = 'lastImage' | 'lastVideo' | 'lastAudio' | 'lastText'
 type VoiceMode = VoiceSourceMode
+type NodeSelection = LastSelection & { provider?: string }
+type OpenModelSettings = (model: ModelConfig) => void
+
+function nodeSelection(node: CanvasNode, type: GenerationType): NodeSelection | undefined {
+	const data = node.getData()
+	return (data.bragiLastGen || data.ovidLastGen)?.[type] as NodeSelection | undefined
+}
+
+function rememberNodeSelection(node: CanvasNode, type: GenerationType, selection: NodeSelection): void {
+	const data = node.getData()
+	const allSelections = { ...data.ovidLastGen, ...data.bragiLastGen, [type]: selection }
+	delete data.ovidLastGen
+	node.setData({ ...data, bragiLastGen: allSelections })
+	void node.canvas?.requestSave()
+}
+
+function rememberedProvider(node: CanvasNode, model: ModelConfig): string {
+	const last = nodeSelection(node, model.type)
+	return last?.modelId === model.id && typeof last.provider === 'string' ? last.provider : ''
+}
+
+const BATCH_OPTIONS = [1, 2, 3, 4].map(n => ({ value: String(n), label: `x${n}` }))
 type AudioIntent = 'speech' | 'music'
 
 function lastSelectionKey(type: GenerationType): LastSelectionKey {
@@ -188,15 +212,39 @@ function renderRangeParamDropdown(
 function resolveProvider(
 	model: ModelConfig,
 	settings: BragiSettings,
-): { provider: string; apiModelId: string } {
+	override: string,
+): { provider: string | null; apiModelId: string } {
+	const connected = getConnectedConfiguredProviderIds(settings, model)
 	const pref = settings.modelPrefs[model.id]
-	const provider = getActiveProvider(model, pref?.selectedProvider, getConnectedConfiguredProviderIds(settings, model)) || Object.keys(model.supportedProviders)[0]
-	const apiModelId = resolveApiModelId(settings, provider, model)
-	return { provider, apiModelId }
+	const provider = override
+		? connected.includes(override) ? override : null
+		: getActiveProvider(model, pref?.selectedProvider, connected)
+	return { provider, apiModelId: provider ? resolveApiModelId(settings, provider, model) : model.id }
 }
 
-function catalogProviderFor(_model: ModelConfig, activeProvider: string): string {
-	return activeProvider
+function mountViaPicker(parent: HTMLElement, settings: BragiSettings, onChange: (value: string) => void, openModelSettings?: OpenModelSettings) {
+	let model: ModelConfig | null = null
+	const picker = new GenerateMenu(parent, 'Provider', onChange, menu => {
+		const target = model
+		if (!target || !openModelSettings) return
+		menu.addSeparator()
+		menu.addItem(item => item.setTitle('Change the default in settings…').onClick(() => openModelSettings(target)))
+	})
+	return (selectedModel: ModelConfig | null, override: string) => {
+		model = selectedModel
+		picker.setHidden(!model)
+		if (!model) return
+		const available = getConnectedConfiguredProviderIds(settings, model)
+		const defaultId = settings.modelPrefs[model.id]?.selectedProvider
+		const name = (id: string) => getProvider(id)?.name ?? id
+		const choices = [{
+			value: '', label: defaultId ? `Default · ${name(defaultId)}` : 'Default',
+			disabled: !defaultId || !available.includes(defaultId),
+		}, ...available.filter(id => id !== defaultId || override === defaultId).map(id => ({ value: id, label: name(id), disabled: false }))]
+		if (override && !available.includes(override)) choices.push({ value: override, label: `${name(override)} (unavailable)`, disabled: true })
+		const provider = override || defaultId
+		picker.setChoices(choices, override, '', provider ? `via ${name(provider)}` : 'Choose provider', !!openModelSettings)
+	}
 }
 
 function voiceConfigFor(model: ModelConfig | null): { builtin: boolean; clone: boolean; design: boolean } {
@@ -254,51 +302,20 @@ let activeBar: HTMLElement | null = null
 let dismissHandler: (() => void) | null = null
 let positionRAF: number | null = null
 
-/**
- * Auto-size a <select> to fit only the currently selected option text.
- * Returns an `update()` — call it after programmatically changing options/value,
- * since assigning .value or innerHTML doesn't fire a `change` event.
- */
-function autoSizeSelect(select: HTMLSelectElement): () => void {
-	const measure = createSpan({ cls: 'bragi-select-measure' })
-	select.classList.add('is-auto-sized')
-	const update = () => {
-		// Defer the first call until the select is attached to the DOM — otherwise
-		// measure.offsetWidth is always 0 and the control collapses to ~26px.
-		const parent = select.parentElement
-		if (!parent) return
-		if (measure.parentElement !== parent) parent.appendChild(measure)
-		const text = select.options[select.selectedIndex]?.text || ''
-		measure.textContent = text
-		select.setCssProps({ '--bragi-select-width': `${measure.offsetWidth + 26}px` })
-	}
-	select.addEventListener('change', update)
-	window.requestAnimationFrame(update)
-	return update
-}
-
-function mountVersionSelect(bar: HTMLElement, parent: HTMLElement, onChange: (version: string) => void) {
-	const select = createEl('select', { cls: 'bragi-bar-select bragi-hidden' })
-	select.title = 'Version'
-	parent.appendChild(select)
-	const resize = autoSizeSelect(select)
-	select.addEventListener('change', () => onChange(select.value))
+function mountVersionSelect(parent: HTMLElement, onChange: (version: string) => void) {
+	const picker = new GenerateMenu(parent, 'Version', onChange)
 	return (model: ModelConfig | null, provider: string | null, values: Record<string, string | number>) => {
 		const param = getModelVersionParam(model, provider)
-		select.classList.toggle('bragi-hidden', !param?.options?.length)
-		bar.classList.toggle('has-model-version', !!param?.options?.length)
+		picker.setHidden(!param?.options?.length)
 		if (!param?.options?.length) return
-		select.setAttribute('aria-label', `${model?.name ?? 'Model'} version`)
-		select.replaceChildren(...param.options.map(({ label, value }) => createEl('option', { text: label, value })))
 		const version = param.options.find(option => option.value === values.version)?.value ?? String(param.default)
-		select.value = version
+		picker.setChoices(param.options, version)
 		values.version = version
-		resize()
 	}
 }
 
 function positionGenerateBar(bar: HTMLElement, selection: SelectionBounds, viewport?: HTMLElement | null): void {
-	const bounds = bar.classList.contains('has-model-version') ? viewport?.getBoundingClientRect() : undefined
+	const bounds = viewport?.getBoundingClientRect()
 	const horizontalBounds = bounds && bounds.width > 16 ? { left: bounds.left + 8, right: bounds.right - 8 } : undefined
 	const maxWidth = horizontalBounds ? `${horizontalBounds.right - horizontalBounds.left}px` : ''
 	if (bar.style.maxWidth !== maxWidth) bar.style.maxWidth = maxWidth
@@ -311,7 +328,8 @@ export function showGenerateBar(
 	settings: BragiSettings,
 	app: App,
 	onSubmit: (result: PanelResult) => void | Promise<unknown>,
-	onSaveSettings?: () => void
+	onSaveSettings?: () => void,
+	openModelSettings?: OpenModelSettings,
 ): void {
 	hideGenerateBar()
 
@@ -327,10 +345,11 @@ export function showGenerateBar(
 	}
 
 	// State
-	let currentType: GenerationType = type
+	const currentType: GenerationType = type
 	let models = getModelsForType(currentType)
 	let selectedModel: ModelConfig | null = models[0] || null
 	let paramValues: Record<string, string | number> = {}
+	let providerOverride = ''
 
 	// ── Create all DOM elements first ──
 
@@ -345,30 +364,16 @@ export function showGenerateBar(
 	leftGroup.className = 'bragi-bar-left'
 	bar.appendChild(leftGroup)
 
-	const audioIntentSelect = createEl('select')
-	audioIntentSelect.className = 'bragi-bar-select'
-	audioIntentSelect.title = 'Audio'
-	leftGroup.appendChild(audioIntentSelect)
-
-	const audioVoiceSourceSelect = createEl('select')
-	audioVoiceSourceSelect.className = 'bragi-bar-select'
-	audioVoiceSourceSelect.title = 'Voice source'
-	leftGroup.appendChild(audioVoiceSourceSelect)
-
-	// Model selector
-	const modelSelect = createEl('select')
-	modelSelect.className = 'bragi-bar-select'
-	leftGroup.appendChild(modelSelect)
-	const rebuildVersionSelect = mountVersionSelect(bar, leftGroup, version => {
+	const audioIntentSelect = new GenerateMenu(leftGroup, 'Audio', changeAudioIntent)
+	const audioVoiceSourceSelect = new GenerateMenu(leftGroup, 'Voice source', changeAudioVoiceSource)
+	const modelSelect = new GenerateMenu(leftGroup, 'Model', changeModel)
+	const rebuildVersionSelect = mountVersionSelect(leftGroup, version => {
 		paramValues.version = version
 		rebuildParams()
 		updateRunState()
 	})
-
-	// Mode selector (for video models with multiple modes)
-	const modeSelect = createEl('select')
-	modeSelect.className = 'bragi-bar-select'
-	leftGroup.appendChild(modeSelect)
+	const modeSelect = new GenerateMenu(leftGroup, 'Mode', changeMode)
+	const rebuildViaPicker = mountViaPicker(leftGroup, settings, changeProvider, openModelSettings)
 
 	// Right group: params + batch + run
 	const rightGroup = createDiv()
@@ -381,17 +386,8 @@ export function showGenerateBar(
 	rightGroup.appendChild(paramsEl)
 
 	// Batch count selector
-	const batchSelect = createEl('select')
-	batchSelect.className = 'bragi-bar-select'
-	batchSelect.title = 'Count'
-	for (const n of [1, 2, 3, 4]) {
-		const opt = createEl('option')
-		opt.value = String(n)
-		opt.textContent = `x${n}`
-		batchSelect.appendChild(opt)
-	}
-	batchSelect.value = '1'
-	rightGroup.appendChild(batchSelect)
+	const batchSelect = new GenerateMenu(rightGroup, 'Count')
+	batchSelect.setChoices(BATCH_OPTIONS, '1')
 
 	// Run button
 	const runBtn = createEl('button')
@@ -460,8 +456,7 @@ export function showGenerateBar(
 	// ── Define functions (all DOM elements exist now) ──
 
 	function lastSelectionForCurrentType(): LastSelection | null {
-		const nodeData = node.getData()
-		const nodeLastGen = (nodeData.bragiLastGen || nodeData.ovidLastGen)?.[currentType]
+		const nodeLastGen = nodeSelection(node, currentType)
 		const globalLastKey = lastSelectionKey(currentType)
 		const globalLast = settings[globalLastKey]
 		return normalizeMidjourneySelection(nodeLastGen || globalLast) ?? null
@@ -524,93 +519,54 @@ export function showGenerateBar(
 	}
 
 	function rebuildAudioSelectors() {
-		if (currentType !== 'audio') {
-			audioIntentSelect.classList.add('bragi-hidden')
-			audioVoiceSourceSelect.classList.add('bragi-hidden')
-			return
-		}
+		audioIntentSelect.setHidden(currentType !== 'audio')
+		audioVoiceSourceSelect.setHidden(currentType !== 'audio' || audioIntent !== 'speech')
+		if (currentType !== 'audio') return
 
 		normalizeAudioControls()
-
-		audioIntentSelect.classList.remove('bragi-hidden')
-		audioIntentSelect.innerHTML = ''
-		for (const [value, label] of [['speech', 'Speech'], ['music', 'Music']] as Array<[AudioIntent, string]>) {
-			const opt = createEl('option')
-			opt.value = value
-			opt.textContent = label
-			opt.disabled = value === 'speech'
-				? audioModelsFor('speech', 'builtin').length === 0
-					&& (orderedAudios.length === 0 || audioModelsFor('speech', 'reference').length === 0)
-					&& (orderedTextRefCount === 0 || audioModelsFor('speech', 'design').length === 0)
-				: audioModelsFor('music', audioVoiceSource).length === 0
-			audioIntentSelect.appendChild(opt)
-		}
-		audioIntentSelect.value = audioIntent
-		resizeAudioIntent()
-
-		if (audioIntent !== 'speech') {
-			audioVoiceSourceSelect.classList.add('bragi-hidden')
-			return
-		}
-
-		audioVoiceSourceSelect.classList.remove('bragi-hidden')
-		audioVoiceSourceSelect.innerHTML = ''
-		const builtin = createEl('option')
-		builtin.value = 'builtin'
-		builtin.textContent = 'Built-in'
-		builtin.disabled = audioModelsFor('speech', 'builtin').length === 0
-		audioVoiceSourceSelect.appendChild(builtin)
-
-		const custom = createEl('option')
-		custom.value = 'reference'
-		custom.textContent = 'Voice ref'
-		custom.disabled = orderedAudios.length === 0 || audioModelsFor('speech', 'reference').length === 0
-		audioVoiceSourceSelect.appendChild(custom)
-
-		const design = createEl('option')
-		design.value = 'design'
-		design.textContent = 'Design'
-		design.disabled = orderedTextRefCount === 0 || audioModelsFor('speech', 'design').length === 0
-		audioVoiceSourceSelect.appendChild(design)
-
-		audioVoiceSourceSelect.value = audioVoiceSource
-		resizeAudioVoiceSource()
+		audioIntentSelect.setChoices([
+			{ value: 'speech', label: 'Speech', disabled: audioModelsFor('speech', 'builtin').length === 0
+				&& (orderedAudios.length === 0 || audioModelsFor('speech', 'reference').length === 0)
+				&& (orderedTextRefCount === 0 || audioModelsFor('speech', 'design').length === 0) },
+			{ value: 'music', label: 'Music', disabled: audioModelsFor('music', audioVoiceSource).length === 0 },
+		], audioIntent)
+		audioVoiceSourceSelect.setHidden(audioIntent !== 'speech')
+		if (audioIntent !== 'speech') return
+		audioVoiceSourceSelect.setChoices([
+			{ value: 'builtin', label: 'Built-in', disabled: audioModelsFor('speech', 'builtin').length === 0 },
+			{ value: 'reference', label: 'Voice ref', disabled: orderedAudios.length === 0 || audioModelsFor('speech', 'reference').length === 0 },
+			{ value: 'design', label: 'Design', disabled: orderedTextRefCount === 0 || audioModelsFor('speech', 'design').length === 0 },
+		], audioVoiceSource)
 	}
 
 	function rebuildModeList() {
-		modeSelect.innerHTML = ''
-		const { provider } = selectedModel ? resolveProvider(selectedModel, settings) : { provider: null }
+		const { provider } = selectedModel ? resolveProvider(selectedModel, settings, providerOverride) : { provider: null }
 		const modes = selectedModel ? getProviderModes(selectedModel, provider ?? undefined) : []
 		const audioOnlyVideoRef = selectedModel?.id === 'kling-4.0' || (selectedModel?.id === 'minimax-h3' && provider === 'pika')
 			|| (provider === 'apimart' && !!selectedModel && isSeedance25ModelId(selectedModel.id))
 		if (!selectedModel || modes.length <= 1 || selectedModel.inferModeFromInputs) {
-			modeSelect.classList.add('bragi-hidden')
+			modeSelect.setHidden(true)
 			selectedMode = selectedModel?.inferModeFromInputs
 				? inferMode(modes, upstreamImageCount, upstreamVideoCount, upstreamAudioCount, audioOnlyVideoRef)
 				: modes[0] || null
 			return
 		}
 
-		modeSelect.classList.remove('bragi-hidden')
+		modeSelect.setHidden(false)
 		const inferred = selectedModel?.id === 'kling-4.0' && (node.getData().bragiKeyframesActive ?? /\[keyframes\]/i.test(node.text || '')) ? 'keyframes' : inferMode(modes, upstreamImageCount, upstreamVideoCount, upstreamAudioCount, audioOnlyVideoRef)
 
-		for (const mode of modes) {
-			const opt = createEl('option')
-			opt.value = mode
-			opt.textContent = selectedModel.id === 'seed-audio-1.5' && mode === 'tts' ? (upstreamVideoCount ? 'Video voice-over' : 'Create audio') : MODE_LABELS[mode] || mode
-			modeSelect.appendChild(opt)
-		}
-
-		modeSelect.value = inferred
+		modeSelect.setChoices(modes.map(mode => ({
+			value: mode,
+			label: selectedModel?.id === 'seed-audio-1.5' && mode === 'tts' ? (upstreamVideoCount ? 'Video voice-over' : 'Create audio') : MODE_LABELS[mode] || mode,
+		})), inferred)
 		selectedMode = inferred
-		resizeMode()
 	}
 
 	function initDefaults(preserveDynamicVoice = true) {
 		const prev = { ...paramValues }
 		paramValues = {}
 		if (!selectedModel) return
-		const { provider } = resolveProvider(selectedModel, settings)
+		const { provider } = resolveProvider(selectedModel, settings, providerOverride)
 		for (const baseParam of selectedModel.params) {
 			if (paramHiddenInGenerator(baseParam, provider)) continue
 			const p = applyProviderOverride(baseParam, provider)
@@ -652,108 +608,31 @@ export function showGenerateBar(
 	}
 
 	function renderVoiceModeControl(config: { builtin: boolean; clone: boolean; design: boolean }) {
-		const select = createEl('select')
-		select.className = 'bragi-bar-select'
-		select.title = 'Voice mode'
-
-		const builtin = createEl('option')
-		builtin.value = 'builtin'
-		builtin.textContent = 'Built-in'
-		builtin.disabled = !config.builtin
-		select.appendChild(builtin)
-
-		const custom = createEl('option')
-		custom.value = 'reference'
-		custom.textContent = 'Voice ref'
-		custom.disabled = !config.clone || orderedAudios.length === 0
-		select.appendChild(custom)
-
-		const design = createEl('option')
-		design.value = 'design'
-		design.textContent = 'Design'
-		design.disabled = !config.design || orderedTextRefCount === 0
-		select.appendChild(design)
-
-		select.value = String(paramValues.voiceMode || (config.builtin ? 'builtin' : config.clone ? 'reference' : 'design'))
-		select.disabled = (!config.builtin && orderedAudios.length === 0 && (!config.design || orderedTextRefCount === 0))
-		select.addEventListener('change', () => {
-			paramValues.voiceMode = select.value
+		const picker = new GenerateMenu(paramsEl, 'Voice mode', value => {
+			paramValues.voiceMode = value
 			rebuildParams()
 			updateRunState()
 		})
-		paramsEl.appendChild(select)
-		autoSizeSelect(select)
+		picker.setChoices([
+			{ value: 'builtin', label: 'Built-in', disabled: !config.builtin },
+			{ value: 'reference', label: 'Voice ref', disabled: !config.clone || orderedAudios.length === 0 },
+			{ value: 'design', label: 'Design', disabled: !config.design || orderedTextRefCount === 0 },
+		], String(paramValues.voiceMode || (config.builtin ? 'builtin' : config.clone ? 'reference' : 'design')))
 	}
 
-	function renderVoiceReferenceSelect() {
-		const select = createEl('select')
-		select.className = 'bragi-bar-select'
-		select.title = 'Voice reference'
-		if (orderedAudios.length === 0) {
-			const opt = createEl('option')
-			opt.value = '0'
-			opt.textContent = 'Connect audio'
-			select.appendChild(opt)
-			select.disabled = true
-			paramValues.voiceRefAudioIndex = 0
-		} else {
-			for (let i = 0; i < orderedAudios.length; i++) {
-				const opt = createEl('option')
-				opt.value = String(i)
-				opt.textContent = audioOrdinal(i)
-				select.appendChild(opt)
-			}
-			const current = Math.min(
-				Math.max(parseInt(String(paramValues.voiceRefAudioIndex ?? '0'), 10) || 0, 0),
-				orderedAudios.length - 1,
-			)
-			paramValues.voiceRefAudioIndex = current
-			select.value = String(current)
-			select.addEventListener('change', () => {
-				paramValues.voiceRefAudioIndex = parseInt(select.value, 10) || 0
-				updateRunState()
-			})
-		}
-		paramsEl.appendChild(select)
-		autoSizeSelect(select)
-	}
-
-	function renderVoiceDesignPromptSelect() {
-		const select = createEl('select')
-		select.className = 'bragi-bar-select'
-		select.title = 'Voice design prompt'
-		if (orderedTextRefCount === 0) {
-			const opt = createEl('option')
-			opt.value = '0'
-			opt.textContent = 'Connect text'
-			select.appendChild(opt)
-			select.disabled = true
-			paramValues.voiceDesignTextIndex = 0
-		} else {
-			for (let i = 0; i < orderedTextRefCount; i++) {
-				const opt = createEl('option')
-				opt.value = String(i)
-				opt.textContent = textOrdinal(i)
-				select.appendChild(opt)
-			}
-			const current = Math.min(
-				Math.max(parseInt(String(paramValues.voiceDesignTextIndex ?? '0'), 10) || 0, 0),
-				orderedTextRefCount - 1,
-			)
-			paramValues.voiceDesignTextIndex = current
-			select.value = String(current)
-			select.addEventListener('change', () => {
-				paramValues.voiceDesignTextIndex = parseInt(select.value, 10) || 0
-				updateRunState()
-			})
-		}
-		paramsEl.appendChild(select)
-		autoSizeSelect(select)
+	function renderVoiceSourcePicker(paramId: string, label: string, count: number, choiceLabel: (index: number) => string, emptyLabel: string) {
+		const picker = new GenerateMenu(paramsEl, label, value => {
+			paramValues[paramId] = Number(value)
+			updateRunState()
+		})
+		const current = Math.min(Math.max(parseInt(String(paramValues[paramId] ?? '0'), 10) || 0, 0), Math.max(0, count - 1))
+		paramValues[paramId] = current
+		picker.setChoices(Array.from({ length: count }, (_, i) => ({ value: String(i), label: choiceLabel(i) })), String(current), emptyLabel)
 	}
 
 	function rebuildParams() {
 		paramsEl.innerHTML = ''
-		const { provider } = selectedModel ? resolveProvider(selectedModel, settings) : { provider: null }
+		const { provider } = selectedModel ? resolveProvider(selectedModel, settings, providerOverride) : { provider: null }
 		rebuildVersionSelect(selectedModel, provider, paramValues)
 		if (!selectedModel) return
 		for (const baseParam of paramsVisibleForMode(selectedModel, selectedMode, provider, paramValues.version, upstreamVideoCount > 0)) {
@@ -774,22 +653,22 @@ export function showGenerateBar(
 						applyInitialVoiceModeDefaults()
 						if (currentType === 'audio' && audioIntent === 'speech') {
 							if (audioVoiceSource === 'reference') {
-								renderVoiceReferenceSelect()
+								renderVoiceSourcePicker('voiceRefAudioIndex', 'Voice reference', orderedAudios.length, audioOrdinal, 'Connect audio')
 								continue
 							}
 							if (audioVoiceSource === 'design') {
-								renderVoiceDesignPromptSelect()
+								renderVoiceSourcePicker('voiceDesignTextIndex', 'Voice design prompt', orderedTextRefCount, textOrdinal, 'Connect text')
 								continue
 							}
 						} else {
 							renderVoiceModeControl(config)
 						}
 						if (selectedVoiceMode(paramValues) === 'reference') {
-							renderVoiceReferenceSelect()
+							renderVoiceSourcePicker('voiceRefAudioIndex', 'Voice reference', orderedAudios.length, audioOrdinal, 'Connect audio')
 							continue
 						}
 						if (selectedVoiceMode(paramValues) === 'design') {
-							renderVoiceDesignPromptSelect()
+							renderVoiceSourcePicker('voiceDesignTextIndex', 'Voice design prompt', orderedTextRefCount, textOrdinal, 'Connect text')
 							continue
 						}
 					}
@@ -803,13 +682,13 @@ export function showGenerateBar(
 					updateLabel()
 					button.addEventListener('click', () => {
 						if (!selectedModel) return
-						const { provider, apiModelId } = resolveProvider(selectedModel, settings)
-						const catalogProvider = catalogProviderFor(selectedModel, provider)
+						const { provider, apiModelId } = resolveProvider(selectedModel, settings, providerOverride)
+						if (!provider) return
 						new VoicePickerModal(app, {
 							settings,
 							model: selectedModel,
 							activeProvider: provider,
-							catalogProvider,
+							catalogProvider: provider,
 							apiModelId,
 							currentVoice: String(paramValues[param.id] ?? ''),
 							currentVoiceLabel: typeof paramValues.voiceLabel === 'string' ? paramValues.voiceLabel : '',
@@ -827,22 +706,11 @@ export function showGenerateBar(
 					continue
 				}
 
-				const select = createEl('select')
-				select.className = 'bragi-bar-select'
-				select.title = param.label
-				for (const opt of effectiveOptions) {
-					const optEl = createEl('option')
-					optEl.value = opt.value
-					optEl.textContent = opt.label
-					select.appendChild(optEl)
-				}
-				select.value = String(paramValues[param.id] ?? param.default)
-				select.addEventListener('change', () => {
-					paramValues[param.id] = select.value
+				const picker = new GenerateMenu(paramsEl, param.label, value => {
+					paramValues[param.id] = value
 					updateRunState()
 				})
-				paramsEl.appendChild(select)
-				autoSizeSelect(select)
+				picker.setChoices(effectiveOptions, String(paramValues[param.id] ?? param.default))
 			} else if (param.type === 'range') {
 				renderRangeParamDropdown(paramsEl, param, paramValues)
 			} else if (param.type === 'number') {
@@ -866,7 +734,7 @@ export function showGenerateBar(
 
 	function currentVisibleParamValues(): Record<string, string | number> {
 		if (!selectedModel) return {}
-		const { provider } = resolveProvider(selectedModel, settings)
+		const { provider } = resolveProvider(selectedModel, settings, providerOverride)
 		const visibleIds = new Set(paramsVisibleForMode(selectedModel, selectedMode, provider, paramValues.version, upstreamVideoCount > 0).map(param => param.id))
 		const result: Record<string, string | number> = {}
 		for (const [key, value] of Object.entries(paramValues)) {
@@ -884,9 +752,10 @@ export function showGenerateBar(
 	/**
 	 * Check if a model can handle the current upstream inputs.
 	 */
-	function textUpstreamIssue(m: ModelConfig): string | null {
+	function textUpstreamIssue(m: ModelConfig, choice = providerOverride): string | null {
 		if (m.type !== 'text') return null
-		const { provider, apiModelId } = resolveProvider(m, settings)
+		const { provider, apiModelId } = resolveProvider(m, settings, choice)
+		if (!provider) return 'Choose an available provider'
 		const capability = getTextInputCapability(m.id, provider, apiModelId)
 		const checks = [
 			{ kind: 'image' as const, count: upstreamImageCount },
@@ -904,14 +773,13 @@ export function showGenerateBar(
 	}
 
 	function modelSupportsInputs(m: ModelConfig): boolean {
-		if (m.type === 'text') return textUpstreamIssue(m) === null
+		if (m.type === 'text') return getConnectedConfiguredProviderIds(settings, m).some(id => textUpstreamIssue(m, id) === null)
 		// Image and audio models — always compatible for now
 		if (m.type !== 'video') return true
 		if (m.id === HAPPYWAN_ID) {
-			const { provider } = resolveProvider(m, settings)
-			const modes = getProviderModes(m, provider)
 			const hasMedia = upstreamImageCount + upstreamVideoCount + upstreamAudioCount > 0
-			return modes.includes(hasMedia ? 'reference-to-video' : 'text-to-video')
+			const mode = hasMedia ? 'reference-to-video' : 'text-to-video'
+			return getConnectedConfiguredProviderIds(settings, m).some(id => getProviderModes(m, id).includes(mode))
 		}
 		// No special inputs — only text-to-video models can run without refs.
 		if (upstreamImageCount === 0 && upstreamVideoCount === 0) return m.modes.includes('text-to-video')
@@ -933,79 +801,23 @@ export function showGenerateBar(
 	}
 
 	function rebuildModelList() {
-		modelSelect.innerHTML = ''
 		hydrateAudioControlsFromLastSelection()
 		rebuildAudioSelectors()
-		models = filteredModelsForCurrentSelection()
-
-		if (models.length === 0) {
-			const opt = createEl('option')
-			opt.textContent = 'No models'
-			opt.disabled = true
-			modelSelect.appendChild(opt)
-			selectedModel = null
-		} else {
-			// Hide models that can't handle the current upstream inputs entirely,
-			// rather than showing a disabled "(not supported)" entry that just
-			// makes users wonder why it's there.
-			const compatibleModels = models.filter(m => modelSupportsInputs(m))
-			if (compatibleModels.length === 0) {
-				const opt = createEl('option')
-				opt.textContent = 'No models'
-				opt.disabled = true
-				modelSelect.appendChild(opt)
-				selectedModel = null
-				resizeModel()
-				initDefaults()
-				rebuildModeList()
-				rebuildParams()
-				updateRunState()
-				return
-			}
-			for (const m of compatibleModels) {
-				const opt = createEl('option')
-				opt.value = m.id
-				opt.textContent = m.name
-				modelSelect.appendChild(opt)
-			}
-			// Priority: node metadata > global memory > first compatible
-			const last = lastSelectionForCurrentType()
-			const lastModel = last?.modelId ? compatibleModels.find(m => m.id === last.modelId) : null
-
-			selectedModel = lastModel || compatibleModels[0]
-			modelSelect.value = selectedModel.id
-			savedParams = (lastModel && last?.params) ? last.params : null
-		}
-
-		resizeModel()
+		models = filteredModelsForCurrentSelection().filter(modelSupportsInputs)
+		const last = lastSelectionForCurrentType()
+		const lastModel = models.find(model => model.id === last?.modelId)
+		selectedModel = lastModel || models[0] || null
+		providerOverride = selectedModel ? rememberedProvider(node, selectedModel) : ''
+		modelSelect.setChoices(models.map(model => ({ value: model.id, label: model.name })), selectedModel?.id ?? '', 'No models')
 		initDefaults()
 		rebuildModeList()
-
-		// Restore saved params AFTER initDefaults (which resets to defaults)
-		if (savedParams) {
-			paramValues = { ...paramValues, ...savedParams }
+		rebuildViaPicker(selectedModel, providerOverride)
+		if (lastModel && last?.params) {
+			paramValues = { ...paramValues, ...last.params }
 			applyInitialVoiceModeDefaults()
 		}
-
 		rebuildParams()
-
-		// Apply restored values to the param UI
-		if (savedParams) {
-			paramsEl.querySelectorAll('select').forEach((select: HTMLSelectElement) => {
-				const paramId = select.title
-				const model = selectedModel
-				if (model) {
-					const param = model.params.find(p => p.label === paramId)
-					if (param && savedParams?.[param.id] !== undefined) {
-						const value = String(savedParams[param.id])
-						if ([...select.options].some(option => option.value === value)) select.value = value
-					}
-				}
-			})
-		}
 	}
-
-	let savedParams: Record<string, string | number> | null = null
 
 	function updateUpstreamMediaHint() {
 		if (currentType !== 'text') {
@@ -1031,8 +843,8 @@ export function showGenerateBar(
 	function updateRunState() {
 		bindFramesBtn.classList.toggle('bragi-hidden', selectedModel?.id !== 'kling-4.0' || selectedMode !== 'keyframes')
 		updateUpstreamMediaHint()
-		let disabled = false
-		let title = ''
+		let disabled = !selectedModel
+		let title = disabled ? 'Choose a model' : ''
 
 		// Lyrics modes consume ordered upstream text while the target node stays the style prompt.
 		if (musicSelectionNeedsLyrics(selectedModel, paramValues)) {
@@ -1073,6 +885,11 @@ export function showGenerateBar(
 			}
 		}
 
+		if (selectedModel && !resolveProvider(selectedModel, settings, providerOverride).provider) {
+			disabled = true
+			title = 'Choose an available provider'
+		}
+
 		runBtn.disabled = disabled
 		runBtn.title = title
 		runBtn.style.opacity = disabled ? '0.4' : '1'
@@ -1081,43 +898,43 @@ export function showGenerateBar(
 
 	// ── Wire up events ──
 
-	audioIntentSelect.addEventListener('change', () => {
-		audioIntent = audioIntentSelect.value === 'music' ? 'music' : 'speech'
+	function changeAudioIntent(value: string) {
+		audioIntent = value === 'music' ? 'music' : 'speech'
 		if (audioIntent === 'speech' && audioVoiceSource === 'reference' && orderedAudios.length === 0) {
 			audioVoiceSource = 'builtin'
 		}
 		if (audioIntent === 'speech' && audioVoiceSource === 'design' && orderedTextRefCount === 0) {
 			audioVoiceSource = 'builtin'
 		}
-		savedParams = null
 		rebuildModelList()
 		updateRunState()
-	})
+	}
 
-	audioVoiceSourceSelect.addEventListener('change', () => {
-		audioVoiceSource = audioVoiceSourceSelect.value === 'reference'
+	function changeAudioVoiceSource(value: string) {
+		audioVoiceSource = value === 'reference'
 			? 'reference'
-			: audioVoiceSourceSelect.value === 'design'
+			: value === 'design'
 				? 'design'
 				: 'builtin'
 		paramValues.voiceMode = audioVoiceSource
-		savedParams = null
 		rebuildModelList()
 		updateRunState()
-	})
+	}
 
-	modelSelect.addEventListener('change', () => {
-		selectedModel = models.find(m => m.id === modelSelect.value) || models[0]
+	function changeModel(value: string) {
+		selectedModel = models.find(m => m.id === value) ?? null
+		providerOverride = selectedModel ? rememberedProvider(node, selectedModel) : ''
+		rebuildViaPicker(selectedModel, providerOverride)
 		initDefaults(false)
 		const last = lastSelectionForCurrentType()
 		if (last && last.modelId === selectedModel?.id && last.params?.version !== undefined) paramValues.version = last.params.version
 		rebuildModeList()
 		rebuildParams()
 		updateRunState()
-	})
+	}
 
-	modeSelect.addEventListener('change', () => {
-		selectedMode = (modeSelect.value as Mode) || null
+	function changeMode(value: string) {
+		selectedMode = (value as Mode) || null
 		if (selectedModel?.id === 'kling-4.0') {
 			node.setData({ ...node.getData(), bragiKeyframesActive: selectedMode === 'keyframes' })
 			void prepareKeyframes().catch((error: unknown) => new Notice(error instanceof Error ? error.message : String(error)))
@@ -1125,7 +942,21 @@ export function showGenerateBar(
 		// Params may be mode-dependent (e.g. xAI video duration caps at 10s for image-ref).
 		rebuildParams()
 		updateRunState()
-	})
+	}
+
+	function changeProvider(value: string) {
+		if (!selectedModel || value === providerOverride) return
+		providerOverride = value
+		initDefaults(false)
+		rebuildModeList()
+		rebuildParams()
+		rebuildViaPicker(selectedModel, providerOverride)
+		rememberNodeSelection(node, currentType, {
+			modelId: selectedModel.id, provider: providerOverride,
+			params: currentVisibleParamValues(), batchCount: Number(batchSelect.value),
+		})
+		updateRunState()
+	}
 
 	runBtn.addEventListener('click', (e) => {
 		e.stopPropagation()
@@ -1144,41 +975,33 @@ export function showGenerateBar(
 				}
 			}
 
-			if (!prompt && !kling4PromptOptional(selectedModel?.id || '', selectedMode) && !allowsEmptyPrompt(selectedModel?.id, selectedMode, upstreamImageCount, upstreamVideoCount + upstreamAudioCount, upstreamPdfCount, selectedModel ? resolveProvider(selectedModel, settings).provider : undefined) && !(canvas && (await getOrderedPrompts(canvas, node, app)).some(text => text.trim()))) {
-				new Notice('Bragi canvas: no prompt found in this node')
-				return
-			}
 			if (!selectedModel) {
 				new Notice('Bragi canvas: no model selected')
 				return
 			}
-			const batchCount = parseInt(batchSelect.value) || 1
-
-			// Save to global memory
+			const { provider, apiModelId } = resolveProvider(selectedModel, settings, providerOverride)
+			if (!provider) {
+				new Notice('Choose an available provider')
+				return
+			}
+			if (!prompt && !kling4PromptOptional(selectedModel.id, selectedMode)
+				&& !allowsEmptyPrompt(selectedModel.id, selectedMode, upstreamImageCount, upstreamVideoCount + upstreamAudioCount, upstreamPdfCount, provider)
+				&& !(canvas && (await getOrderedPrompts(canvas, node, app)).some(text => text.trim()))) {
+				new Notice('Bragi canvas: no prompt found in this node')
+				return
+			}
+			const batchCount = Number(batchSelect.value) || 1
 			const lastKey = lastSelectionKey(currentType)
 			const submitParams = currentVisibleParamValues()
-			;settings[lastKey] = {
+			settings[lastKey] = {
 				modelId: selectedModel.id,
-				params: { ...submitParams },
+				...(providerOverride ? {} : { params: { ...submitParams } }),
 				batchCount,
 			}
 			onSaveSettings?.()
-
-			// Save to node metadata (persists in canvas JSON)
-			const currentNodeData = node.getData()
-			const bragiLastGen = currentNodeData.bragiLastGen || currentNodeData.ovidLastGen || {}
-			bragiLastGen[currentType] = {
-				modelId: selectedModel.id,
-				params: { ...submitParams },
-				batchCount,
-			}
-			// Write new key, drop the legacy one so it doesn't silently drift
-			const rest = { ...currentNodeData }
-			delete rest.ovidLastGen
-			node.setData({ ...rest, bragiLastGen })
-
-			// Resolve active provider and API model ID
-			const { provider, apiModelId } = resolveProvider(selectedModel, settings)
+			rememberNodeSelection(node, currentType, {
+				modelId: selectedModel.id, params: submitParams, batchCount, provider: providerOverride,
+			})
 
 			try {
 				await onSubmit({ prompt, model: selectedModel, activeProvider: provider, apiModelId, mode: selectedMode, params: submitParams, batchCount })
@@ -1191,19 +1014,11 @@ export function showGenerateBar(
 
 	// ── Initialize ──
 
-	// Register auto-sizers BEFORE first rebuild so rebuildModeList can call resizeMode()
-	// after it programmatically fills options (.value = … doesn't fire `change`).
-	const resizeAudioIntent = autoSizeSelect(audioIntentSelect)
-	const resizeAudioVoiceSource = autoSizeSelect(audioVoiceSourceSelect)
-	const resizeModel = autoSizeSelect(modelSelect)
-	const resizeMode = autoSizeSelect(modeSelect)
-	autoSizeSelect(batchSelect)
 
 	rebuildModelList()
 
 	// Restore last batch count (node metadata > global)
-	const initNodeData = node.getData()
-	const initNodeLast = (initNodeData.bragiLastGen || initNodeData.ovidLastGen)?.[currentType]
+	const initNodeLast = nodeSelection(node, currentType)
 	const initGlobalKey = lastSelectionKey(currentType)
 	const initGlobalLast = settings[initGlobalKey]
 	const initLast = initNodeLast || initGlobalLast
@@ -1267,6 +1082,7 @@ export function showBatchGenerateBar(
 	app: App,
 	onSubmit: (nodes: CanvasNode[], result: PanelResult) => void,
 	onSaveSettings?: () => void,
+	openModelSettings?: OpenModelSettings,
 ): void {
 	hideGenerateBar()
 
@@ -1282,10 +1098,11 @@ export function showBatchGenerateBar(
 		return
 	}
 
-	let currentType: GenerationType = type
+	const currentType: GenerationType = type
 	let models = getModelsForType(currentType)
 	let selectedModel: ModelConfig | null = models[0] || null
 	let paramValues: Record<string, string | number> = {}
+	let providerOverride = ''
 
 	const bar = createDiv()
 	bar.className = 'bragi-generate-bar'
@@ -1297,18 +1114,14 @@ export function showBatchGenerateBar(
 	leftGroup.className = 'bragi-bar-left'
 	bar.appendChild(leftGroup)
 
-	const modelSelect = createEl('select')
-	modelSelect.className = 'bragi-bar-select'
-	leftGroup.appendChild(modelSelect)
-	const rebuildVersionSelect = mountVersionSelect(bar, leftGroup, version => {
+	const modelSelect = new GenerateMenu(leftGroup, 'Model', changeModel)
+	const rebuildVersionSelect = mountVersionSelect(leftGroup, version => {
 		paramValues.version = version
 		rebuildParams()
 		updateRunState()
 	})
-
-	const modeSelect = createEl('select')
-	modeSelect.className = 'bragi-bar-select'
-	leftGroup.appendChild(modeSelect)
+	const modeSelect = new GenerateMenu(leftGroup, 'Mode', changeMode)
+	const rebuildViaPicker = mountViaPicker(leftGroup, settings, changeProvider, openModelSettings)
 
 	const rightGroup = createDiv()
 	rightGroup.className = 'bragi-bar-right'
@@ -1318,17 +1131,8 @@ export function showBatchGenerateBar(
 	paramsEl.className = 'bragi-bar-params'
 	rightGroup.appendChild(paramsEl)
 
-	const batchSelect = createEl('select')
-	batchSelect.className = 'bragi-bar-select'
-	batchSelect.title = 'Count'
-	for (const n of [1, 2, 3, 4]) {
-		const opt = createEl('option')
-		opt.value = String(n)
-		opt.textContent = `x${n}`
-		batchSelect.appendChild(opt)
-	}
-	batchSelect.value = '1'
-	rightGroup.appendChild(batchSelect)
+	const batchSelect = new GenerateMenu(rightGroup, 'Count')
+	batchSelect.setChoices(BATCH_OPTIONS, '1')
 
 	const runBtn = createEl('button')
 	runBtn.className = 'bragi-bar-run'
@@ -1338,31 +1142,26 @@ export function showBatchGenerateBar(
 	let selectedMode: Mode | null = null
 
 	function rebuildModeList() {
-		modeSelect.innerHTML = ''
-		const { provider } = selectedModel ? resolveProvider(selectedModel, settings) : { provider: null }
+		const { provider } = selectedModel ? resolveProvider(selectedModel, settings, providerOverride) : { provider: null }
 		const modes = selectedModel ? getProviderModes(selectedModel, provider ?? undefined) : []
 		if (!selectedModel || modes.length <= 1) {
-			modeSelect.classList.add('bragi-hidden')
+			modeSelect.setHidden(true)
 			selectedMode = modes[0] || null
 			return
 		}
-		modeSelect.classList.remove('bragi-hidden')
-		for (const mode of modes) {
-			const opt = createEl('option')
-			opt.value = mode
-			opt.textContent = selectedModel.id === 'seed-audio-1.5' && mode === 'tts' ? 'Create audio' : MODE_LABELS[mode] || mode
-			modeSelect.appendChild(opt)
-		}
+		modeSelect.setHidden(false)
 		selectedMode = modes[0]
-		modeSelect.value = selectedMode
-		resizeMode()
+		modeSelect.setChoices(modes.map(mode => ({
+			value: mode,
+			label: selectedModel?.id === 'seed-audio-1.5' && mode === 'tts' ? 'Create audio' : MODE_LABELS[mode] || mode,
+		})), selectedMode)
 	}
 
 	function initDefaults(preserveDynamicVoice = true) {
 		const prev = { ...paramValues }
 		paramValues = {}
 		if (!selectedModel) return
-		const { provider } = resolveProvider(selectedModel, settings)
+		const { provider } = resolveProvider(selectedModel, settings, providerOverride)
 		for (const baseParam of selectedModel.params) {
 			if (paramHiddenInGenerator(baseParam, provider)) continue
 			const p = applyProviderOverride(baseParam, provider)
@@ -1380,7 +1179,7 @@ export function showBatchGenerateBar(
 
 	function rebuildParams() {
 		paramsEl.innerHTML = ''
-		const { provider } = selectedModel ? resolveProvider(selectedModel, settings) : { provider: null }
+		const { provider } = selectedModel ? resolveProvider(selectedModel, settings, providerOverride) : { provider: null }
 		rebuildVersionSelect(selectedModel, provider, paramValues)
 		if (!selectedModel) return
 		for (const baseParam of paramsVisibleForMode(selectedModel, selectedMode, provider, paramValues.version, hasVideo)) {
@@ -1406,13 +1205,13 @@ export function showBatchGenerateBar(
 					button.addEventListener('click', () => {
 						if (button.disabled) return
 						if (!selectedModel) return
-						const { provider, apiModelId } = resolveProvider(selectedModel, settings)
-						const catalogProvider = catalogProviderFor(selectedModel, provider)
+						const { provider, apiModelId } = resolveProvider(selectedModel, settings, providerOverride)
+						if (!provider) return
 						new VoicePickerModal(app, {
 							settings,
 							model: selectedModel,
 							activeProvider: provider,
-							catalogProvider,
+							catalogProvider: provider,
 							apiModelId,
 							currentVoice: String(paramValues[param.id] ?? ''),
 							currentVoiceLabel: typeof paramValues.voiceLabel === 'string' ? paramValues.voiceLabel : '',
@@ -1429,19 +1228,11 @@ export function showBatchGenerateBar(
 					continue
 				}
 
-				const select = createEl('select')
-				select.className = 'bragi-bar-select'
-				select.title = param.label
-				for (const opt of effectiveOptions) {
-					const optEl = createEl('option')
-					optEl.value = opt.value
-					optEl.textContent = opt.label
-					select.appendChild(optEl)
-				}
-				select.value = String(paramValues[param.id] ?? param.default)
-				select.addEventListener('change', () => { paramValues[param.id] = select.value })
-				paramsEl.appendChild(select)
-				autoSizeSelect(select)
+				const picker = new GenerateMenu(paramsEl, param.label, value => {
+					paramValues[param.id] = value
+					updateRunState()
+				})
+				picker.setChoices(effectiveOptions, String(paramValues[param.id] ?? param.default))
 			} else if (param.type === 'range') {
 				renderRangeParamDropdown(paramsEl, param, paramValues)
 			} else if (param.type === 'number') {
@@ -1464,7 +1255,7 @@ export function showBatchGenerateBar(
 
 	function currentVisibleParamValues(): Record<string, string | number> {
 		if (!selectedModel) return {}
-		const { provider } = resolveProvider(selectedModel, settings)
+		const { provider } = resolveProvider(selectedModel, settings, providerOverride)
 		const visibleIds = new Set(paramsVisibleForMode(selectedModel, selectedMode, provider, paramValues.version, hasVideo).map(param => param.id))
 		const result: Record<string, string | number> = {}
 		for (const [key, value] of Object.entries(paramValues)) {
@@ -1480,58 +1271,55 @@ export function showBatchGenerateBar(
 	}
 
 	function rebuildModelList() {
-		modelSelect.innerHTML = ''
 		models = getModelsForType(currentType)
 		const last = normalizeMidjourneySelection(settings[lastSelectionKey(currentType)])
-		if (models.length === 0) {
-			const opt = createEl('option')
-			opt.textContent = 'No models'
-			opt.disabled = true
-			modelSelect.appendChild(opt)
-			selectedModel = null
-		} else {
-			for (const m of models) {
-				const opt = createEl('option')
-				opt.value = m.id
-				opt.textContent = m.name
-				modelSelect.appendChild(opt)
-			}
-			const lastModel = last?.modelId ? models.find(m => m.id === last.modelId) : null
-			selectedModel = lastModel || models[0]
-			modelSelect.value = selectedModel.id
-		}
-		resizeModel()
+		selectedModel = models.find(model => model.id === last?.modelId) || models[0] || null
+		modelSelect.setChoices(models.map(model => ({ value: model.id, label: model.name })), selectedModel?.id ?? '', 'No models')
 		initDefaults()
 		if (last && last.modelId === selectedModel?.id && last.params?.version !== undefined) paramValues.version = last.params.version
 		rebuildModeList()
+		rebuildViaPicker(selectedModel, providerOverride)
 		rebuildParams()
 		updateRunState()
 	}
 
 	function updateRunState() {
 		const config = voiceConfigFor(selectedModel)
-		const disabled = !!(selectedModel?.type === 'audio' && selectedMode === 'tts' && (config.clone || config.design) && !config.builtin)
+		const unavailable = !selectedModel || !resolveProvider(selectedModel, settings, providerOverride).provider
+		const disabled = unavailable || !!(selectedModel?.type === 'audio' && selectedMode === 'tts' && (config.clone || config.design) && !config.builtin)
 		runBtn.disabled = disabled
-		runBtn.title = disabled ? 'This model requires a single-node voice source.' : ''
+		runBtn.title = unavailable ? 'Choose a model with an available provider' : disabled ? 'This model requires a single-node voice source.' : ''
 		runBtn.style.opacity = disabled ? '0.4' : '1'
 		runBtn.style.cursor = disabled ? 'not-allowed' : 'pointer'
 	}
 
-	modelSelect.addEventListener('change', () => {
-		selectedModel = models.find(m => m.id === modelSelect.value) || models[0]
+	function changeModel(value: string) {
+		selectedModel = models.find(m => m.id === value) ?? null
+		providerOverride = ''
+		rebuildViaPicker(selectedModel, providerOverride)
 		initDefaults(false)
 		const last = normalizeMidjourneySelection(settings[lastSelectionKey(currentType)])
 		if (last && last.modelId === selectedModel?.id && last.params?.version !== undefined) paramValues.version = last.params.version
 		rebuildModeList()
 		rebuildParams()
 		updateRunState()
-	})
+	}
 
-	modeSelect.addEventListener('change', () => {
-		selectedMode = (modeSelect.value as Mode) || null
+	function changeMode(value: string) {
+		selectedMode = (value as Mode) || null
 		rebuildParams()
 		updateRunState()
-	})
+	}
+
+	function changeProvider(value: string) {
+		if (value === providerOverride) return
+		providerOverride = value
+		initDefaults(false)
+		rebuildModeList()
+		rebuildParams()
+		rebuildViaPicker(selectedModel, providerOverride)
+		updateRunState()
+	}
 
 	runBtn.addEventListener('click', (e) => {
 		e.stopPropagation()
@@ -1540,19 +1328,25 @@ export function showBatchGenerateBar(
 			new Notice('Bragi canvas: no model selected')
 			return
 		}
+		const { provider, apiModelId } = resolveProvider(selectedModel, settings, providerOverride)
+		if (!provider) {
+			new Notice('Choose an available provider')
+			return
+		}
 		hideGenerateBar()
 
-		const batchCount = parseInt(batchSelect.value) || 1
+		const batchCount = Number(batchSelect.value) || 1
 		const lastKey = lastSelectionKey(currentType)
 		const submitParams = currentVisibleParamValues()
-		;settings[lastKey] = {
+		settings[lastKey] = {
 			modelId: selectedModel.id,
-			params: { ...submitParams },
+			...(providerOverride ? {} : { params: { ...submitParams } }),
 			batchCount,
 		}
 		onSaveSettings?.()
-
-		const { provider, apiModelId } = resolveProvider(selectedModel, settings)
+		for (const node of nodes) rememberNodeSelection(node, currentType, {
+			modelId: selectedModel.id, params: submitParams, batchCount, provider: providerOverride,
+		})
 
 		onSubmit(nodes, {
 			prompt: '',
@@ -1565,9 +1359,6 @@ export function showBatchGenerateBar(
 		})
 	})
 
-	const resizeModel = autoSizeSelect(modelSelect)
-	const resizeMode = autoSizeSelect(modeSelect)
-	autoSizeSelect(batchSelect)
 
 	rebuildModelList()
 
