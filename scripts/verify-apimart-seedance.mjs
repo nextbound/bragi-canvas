@@ -256,7 +256,7 @@ try {
 		assert.equal(listed.provider, name, 'An APIMart connection must preserve the selected provider')
 		assert.deepEqual(listed.modes, [...modes, 'video-extend', 'video-edit'])
 		assert.equal(listed.params.find(param => param.id === 'duration').default, '-1')
-		assert.deepEqual(listed.params.find(param => param.id === 'resolution').options.map(({ value }) => value), ['draft', '480p', '720p', '1080p'])
+		assert.deepEqual(listed.params.find(param => param.id === 'resolution').options.map(({ value }) => value), ['draft', '480p', '720p', '1080p', ...(name === 'byteplus' ? ['4k'] : [])])
 		assert.ok(listed.params.some(param => param.id === 'output_format'))
 	}
 	console.log('APIMart Seedance passed offline MCP, canvas generation, relay, submission, polling, and native catalog regression checks.')

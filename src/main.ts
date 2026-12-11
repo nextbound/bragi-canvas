@@ -65,7 +65,7 @@ import { hasSeenIntro, openWithFeatureIntro } from './ui/feature-intro'
 import { extractVideoSoundtrack, validateDubbingSubtitles } from './seed-audio-media'
 import { validateSeedAudioReferences } from './providers/seed-audio'
 import { getActiveProvider, getModelById } from './models'
-import { canFinalizeSeedanceDraft, getSeedanceDraft, isSeedanceDraftProvider, type SeedanceDraftMetadata } from './seedance-draft'
+import { canFinalizeSeedanceDraft, getSeedanceDraft, isSeedanceDraftProvider, seedanceFinalResolutions, type SeedanceDraftMetadata, type SeedanceFinalResolution } from './seedance-draft'
 import { validateTextInputs } from './models/text-input-capabilities'
 import { prepareTextInputs } from './text-input-prep'
 import { checkForPluginUpdate, markUpdatePrompted, shouldShowAutomaticUpdatePrompt, type AvailablePluginUpdate } from './update-check'
@@ -451,8 +451,8 @@ export default class BragiCanvas extends Plugin {
 			}),
 			(node, activeCanvas) => openImageAnnotationTool(this, activeCanvas, node, 'box'),
 			(node, activeCanvas) => openVideoEditTool(this, activeCanvas, node),
-			(node) => { void this.startSeedanceFinal(node) },
-			(node) => this.canFinalizeDraftNode(node),
+			(node, resolution) => { void this.startSeedanceFinal(node, resolution) },
+			(node) => this.finalResolutionsForDraftNode(node),
 			{
 				available: () => this.seedAudioAvailable(),
 				unseen: action => !hasSeenIntro(this.app, VIDEO_AUDIO_ACTIONS[action]),
@@ -1259,8 +1259,13 @@ export default class BragiCanvas extends Plugin {
 		return connected.includes(draft.providerId) && canFinalizeSeedanceDraft(data, draft.providerId)
 	}
 
+	private finalResolutionsForDraftNode(node: CanvasNode): readonly SeedanceFinalResolution[] {
+		const draft = getSeedanceDraft(node.getData())
+		return draft && this.canFinalizeDraftNode(node) ? seedanceFinalResolutions(draft.providerId) : []
+	}
+
 	/** Submit a final from the saved draft identity, without collecting current upstream inputs. */
-	startSeedanceFinal(node: CanvasNode): string | null {
+	startSeedanceFinal(node: CanvasNode, resolution: SeedanceFinalResolution = '1080p'): string | null {
 		const canvas = getCanvasFromNode(node)
 		const canvasPath = this.getCanvasPath(canvas)
 		const outputDir = this.getOutputDir()
@@ -1279,10 +1284,11 @@ export default class BragiCanvas extends Plugin {
 			if (!canvasPath) throw new Error('Save the source canvas before generating.')
 			const providerName = draft ? getProvider(draft.providerId)?.name ?? draft.providerId : 'the draft provider'
 			if (!draft || !this.canFinalizeDraftNode(node)) throw new Error(`Connect Seedance 2.5 to ${providerName} to generate a final from this draft.`)
+			if (!seedanceFinalResolutions(draft.providerId).includes(resolution)) throw new Error(`${providerName} does not support that draft output resolution.`)
 			const provider = getProvider(draft.providerId)?.makeVideo?.({ settings: this.settings, app: this.app, outputDir })
 			if (!provider?.generateVideoFromDraft) throw new Error(`${providerName} draft generation is unavailable.`)
-			setGeneratingStatus(placeholder, { label: 'Submitting 1080p video' })
-			const result = await provider.generateVideoFromDraft(draft)
+			setGeneratingStatus(placeholder, { label: `Submitting ${resolution === '4k' ? '4K' : resolution} video` })
+			const result = await provider.generateVideoFromDraft(draft, resolution)
 			if (!result.taskId) throw new Error('Seedance: no task ID returned for the final video.')
 			await this.taskQueue.addTask({
 				snapshot: {

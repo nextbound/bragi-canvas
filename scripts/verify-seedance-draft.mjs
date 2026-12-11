@@ -14,7 +14,7 @@ export { createMcpToolRegistry } from './src/mcp-tool-registry';
 `)
 Object.assign(globalThis.window, { setInterval: () => 1, clearInterval: () => {} })
 const { SeedanceProvider, buildSeedanceRequestBody: buildDraft, buildSeedanceFinalRequestBody: buildFinal,
-	getSeedanceDraft, decodeSeedanceDraft, canFinalizeSeedanceDraft, TaskQueue, decodeTaskSnapshots,
+	getSeedanceDraft, decodeSeedanceDraft, seedanceFinalResolutions, canFinalizeSeedanceDraft, TaskQueue, decodeTaskSnapshots,
 	getActiveProvider, getModelById, getConnectedConfiguredProviderIds, createMcpToolRegistry, SvNewApiVideoProvider, buildSvFinal } = runtime.module
 const draft = { providerId: 'byteplus', modelId: 'seedance-2.5', taskId: 'draft-task', apiModelId: 'ep-original-model', createdAt: Date.now() - 8 * 86400000, outputFormat: 'mov' }
 const context = { catalogModelId: 'seedance-2.5', providerId: 'byteplus' }
@@ -36,8 +36,14 @@ try {
 		const models = JSON.parse((await listModels.handler({ type: 'video' })).content[0].text)
 		const resolution = models.find(model => model.id === 'seedance-2.5').params.find(param => param.id === 'resolution')
 		assert.equal(resolution.options.some(option => option.value === 'draft'), provider !== 'bytedance')
+		assert.equal(resolution.options.some(option => option.value === '4k'), provider === 'byteplus')
 		assert.equal(resolution.default, '720p')
 	}
+
+	assert.equal(buildDraft('Sailboat', { ...params, resolution: '4k' }, context).resolution, '4k')
+	assert.throws(() => buildDraft('Sailboat', { ...params, resolution: '4k' }, { ...context, providerId: 'bytedance' }), /only supported/)
+	assert.deepEqual(seedanceFinalResolutions('byteplus'), ['1080p', '4k'])
+	assert.deepEqual(seedanceFinalResolutions('svnewapi'), ['1080p'])
 
 	// Only task identity and explicitly reusable output settings reach final submission.
 	const expectedFinal = { model: draft.apiModelId, content: [{ type: 'draft_task', draft_task: { id: draft.taskId } }], resolution: '1080p', output_format: 'mov', watermark: false }
@@ -49,6 +55,9 @@ try {
 	assert.equal(requests.length, 1)
 	assert.equal(requests[0].headers.Authorization, 'Bearer current-account-key')
 	assert.deepEqual(JSON.parse(requests[0].body), expectedFinal)
+	assert.deepEqual(await provider.generateVideoFromDraft(draft, '4k'), { done: false, taskId: 'final-task' })
+	assert.deepEqual(JSON.parse(requests[1].body), { ...expectedFinal, resolution: '4k' })
+	assert.throws(() => buildFinal(draft, '720p'), /invalid BytePlus final resolution/)
 	for (const message of ['Draft task expired', 'Draft task does not belong to this account']) {
 		globalThis.__request = async () => ({ status: 400, json: { error: { code: 'InvalidParameter', message } } })
 		await assert.rejects(() => provider.generateVideoFromDraft(draft), error => error.message.includes(message))
@@ -74,6 +83,9 @@ try {
 	assert.deepEqual(buildSvFinal({ ...svDraft, prompt: 'Do not send', duration: 20 }), expectedSvFinal)
 	assert.throws(() => buildSvFinal(draft), /invalid Seedance draft/)
 	assert.deepEqual(await svProvider.generateVideoFromDraft(svDraft), { done: false, taskId: 'task_sv' })
+	await assert.rejects(() => svProvider.generateVideoFromDraft(svDraft, '4k'), /only 1080p/)
+	assert.throws(() => buildFinal(svDraft, '4k'), /invalid BytePlus draft/)
+	assert.equal(svRequests.length, 3)
 	assert.equal(svRequests[2].headers.Authorization, 'Bearer sv-key')
 	assert.deepEqual(JSON.parse(svRequests[2].body), expectedSvFinal)
 	globalThis.__request = async () => ({ status: 400, json: { error: { code: 'draft_task_not_ready', message: 'draft task task_sv_draft has not succeeded' } } })
@@ -105,23 +117,24 @@ try {
 	const source = await readFile('src/main.ts', 'utf8')
 	const ast = ts.createSourceFile('main.ts', source, ts.ScriptTarget.Latest, true)
 	const cls = ast.statements.find(n => ts.isClassDeclaration(n) && n.name?.text === 'BragiCanvas')
-	const methods = cls.members.filter(m => m.name && ['startSeedanceFinal', 'canFinalizeDraftNode'].includes(m.name.getText(ast))).map(m => m.getText(ast)).join('\n')
+	const methods = cls.members.filter(m => m.name && ['startSeedanceFinal', 'canFinalizeDraftNode', 'finalResolutionsForDraftNode'].includes(m.name.getText(ast))).map(m => m.getText(ast)).join('\n')
 	const code = ts.transpileModule(`class Subject { syncGenerating = new Set(); draftSubmissions = new Set(); ${methods} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 	const placeholders = [], queued = [], notices = []
-	let submit, received
-	const deps = { getSeedanceDraft, canFinalizeSeedanceDraft, getModelById, getActiveProvider, getConnectedConfiguredProviderIds, getCanvasFromNode: n => n.canvas,
+	let submit, received, targetResolution
+	const deps = { getSeedanceDraft, seedanceFinalResolutions, canFinalizeSeedanceDraft, getModelById, getActiveProvider, getConnectedConfiguredProviderIds, getCanvasFromNode: n => n.canvas,
 		createPlaceholderNode: () => { const p = { id: 'result-' + placeholders.length }; placeholders.push(p); return p },
 		setGeneratingStatus: () => {}, markNodeFailed: (node, message) => { node.error = message }, errorMessage: e => e.message,
-		Notice: class { constructor(message) { notices.push(message) } }, getProvider: () => ({ makeVideo: () => ({ generateVideoFromDraft: async savedDraft => { received = savedDraft; return submit() } }) }) }
+		Notice: class { constructor(message) { notices.push(message) } }, getProvider: () => ({ makeVideo: () => ({ generateVideoFromDraft: async (savedDraft, target) => { received = savedDraft; targetResolution = target; return submit() } }) }) }
 	const Subject = new Function(...Object.keys(deps), code + ';return Subject')(...Object.values(deps))
 	const subject = new Subject(); subject.settings = settings(); subject.getCanvasPath = () => 'QA.canvas'; subject.getOutputDir = () => 'assets'
 	subject.taskQueue = { getSnapshots: () => queued, addTask: async task => { queued.push(task.snapshot) } }
 	const node = { id: data.id, canvas: {}, getData: () => data }
 	assert.equal(subject.canFinalizeDraftNode(node), true)
 	let finish; submit = () => new Promise(resolve => { finish = resolve })
-	assert.equal(subject.startSeedanceFinal(node), 'result-0'); assert.equal(subject.startSeedanceFinal(node), null)
+	assert.deepEqual(subject.finalResolutionsForDraftNode(node), ['1080p', '4k'])
+	assert.equal(subject.startSeedanceFinal(node, '4k'), 'result-0'); assert.equal(subject.startSeedanceFinal(node), null)
 	finish({ done: false, taskId: 'accepted-final' }); await new Promise(resolve => setTimeout(resolve, 0))
-	assert.deepEqual(received, draft); assert.equal(queued[0].apiModelId, 'ep-original-model'); assert.equal(queued[0].seedanceDraft, undefined)
+	assert.equal(targetResolution, '4k'); assert.deepEqual(received, draft); assert.equal(queued[0].apiModelId, 'ep-original-model'); assert.equal(queued[0].seedanceDraft, undefined)
 	assert.equal(subject.startSeedanceFinal(node), null); queued.length = 0
 	assert.equal(data.bragiSeedanceDraft.taskId, 'draft-task')
 	for (const message of ['Draft task expired', 'Draft task does not belong to this account']) {
@@ -136,7 +149,7 @@ try {
 	// An SVRouter draft finalizes through SVRouter with its original gateway model id.
 	subject.settings.modelPrefs['seedance-2.5'] = { enabled: true, selectedProvider: 'svnewapi' }; queued.length = 0
 	const svNode = { id: 'sv-draft-node', canvas: {}, getData: () => svData }
-	assert.equal(subject.canFinalizeDraftNode(svNode), true); assert.equal(subject.canFinalizeDraftNode(node), false)
+	assert.deepEqual(subject.finalResolutionsForDraftNode(svNode), ['1080p']); assert.equal(subject.canFinalizeDraftNode(svNode), true); assert.equal(subject.canFinalizeDraftNode(node), false)
 	submit = async () => ({ done: false, taskId: 'accepted-sv-final' })
 	subject.startSeedanceFinal(svNode); await new Promise(resolve => setTimeout(resolve, 0))
 	assert.deepEqual(received, svDraft); assert.equal(queued[0].providerName, 'svnewapi'); assert.equal(queued[0].apiModelId, 'sv-seedance-2.5')

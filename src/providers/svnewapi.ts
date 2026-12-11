@@ -12,7 +12,7 @@ import { stringArray } from '../runtime-values'
 import { resolveOpenAIImageSize } from './openai-image-size'
 import { resolveSeedreamImageSize, seedream55Options } from './seedream'
 import { buildSeedAudioRequest, saveSeedAudioOutputs, seedAudioErrorMessage } from './seed-audio'
-import { decodeSeedanceDraft, type SeedanceDraftMetadata } from '../seedance-draft'
+import { decodeSeedanceDraft, type SeedanceDraftMetadata, type SeedanceFinalResolution } from '../seedance-draft'
 
 // Fixed SVRouter gateway root (OpenAI-compatible; requests append `/v1/...`).
 export const SVROUTER_BASE_URL = 'https://gateway.one-take-ai.com'
@@ -530,7 +530,8 @@ export class SvNewApiVideoProvider implements VideoProvider {
 		return this.submitTask(body)
 	}
 
-	async generateVideoFromDraft(draft: SeedanceDraftMetadata): Promise<GenerateVideoResult> {
+	async generateVideoFromDraft(draft: SeedanceDraftMetadata, resolution: SeedanceFinalResolution = '1080p'): Promise<GenerateVideoResult> {
+		if (resolution !== '1080p') throw new Error('SVRouter draft finalization supports only 1080p.')
 		return this.submitTask(buildSeedanceFinalBody(draft))
 	}
 

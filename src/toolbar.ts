@@ -1,3 +1,4 @@
+import type { SeedanceFinalResolution } from './seedance-draft'
 import { VIDEO_AUDIO_ACTIONS, type VideoAudioAction } from './ui/seed-audio-actions'
 import { renderFeatureIcon } from './ui/feature-intro'
 import type { CanvasMenu } from './types/canvas-internal'
@@ -630,8 +631,8 @@ export function patchCanvasMenu(
 	onComposeImages?: (nodes: CanvasNode[]) => void,
 	onAnnotateImage?: (node: CanvasNode, canvas: Canvas) => void,
 	onEditVideo?: (node: CanvasNode, canvas: Canvas) => void,
-	onFinalizeDraft?: (node: CanvasNode) => void,
-	canFinalizeDraft?: (node: CanvasNode) => boolean,
+	onFinalizeDraft?: (node: CanvasNode, resolution: SeedanceFinalResolution) => void,
+	draftFinalResolutions?: (node: CanvasNode) => readonly SeedanceFinalResolution[],
 	videoAudio?: {
 		available: () => boolean
 		unseen: (action: VideoAudioAction) => boolean
@@ -880,10 +881,25 @@ export function patchCanvasMenu(
 						menuEl.appendChild(button)
 					}
 				}
-				if (onFinalizeDraft && canFinalizeDraft?.(selectedNode)) {
-					menuEl.appendChild(createMenuButton('bragi-finalize-draft', 'bragi-video-hd', 'Generate 1080p', () => {
-						onFinalizeDraft(selectedNode)
-					}))
+				if (onFinalizeDraft) {
+					for (const resolution of draftFinalResolutions?.(selectedNode) ?? []) {
+						const is4k = resolution === '4k'
+						const label = is4k ? 'Generate 4K' : 'Generate 1080p'
+						const button = createMenuButton('bragi-finalize-draft', is4k ? 'bragi-video-4k' : 'bragi-video-hd', label, () => {
+							onFinalizeDraft(selectedNode, resolution)
+						})
+						button.setAttribute('aria-label', label)
+						button.setAttribute('role', 'button')
+						button.tabIndex = 0
+						button.onkeydown = event => {
+							if (event.key === 'Enter' || event.key === ' ') {
+								event.preventDefault()
+								event.stopPropagation()
+								if (!event.repeat) button.click()
+							}
+						}
+						menuEl.appendChild(button)
+					}
 				}
 				if (onEditVideo) {
 					const editBtn = createMenuButton('bragi-video-edit-open', 'bragi-video-edit', 'Trim video', () => {

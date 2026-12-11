@@ -6,7 +6,7 @@ import { requestUrl } from 'obsidian'
 import { uploadRef } from './upload'
 import { getSeedanceReferenceLimits, isSeedance25ModelId } from '../seedance-capabilities'
 import { normalizeSeedanceEndpoint, VOLCENGINE_SEEDANCE_ENDPOINT } from './seedance-endpoints'
-import { decodeSeedanceDraft, type SeedanceDraftMetadata } from '../seedance-draft'
+import { decodeSeedanceDraft, seedanceFinalResolutions, type SeedanceDraftMetadata, type SeedanceFinalResolution } from '../seedance-draft'
 
 type SeedanceContent =
 	| { type: 'text'; text: string }
@@ -26,13 +26,14 @@ export interface SeedanceRequestBody {
 	draft?: true
 }
 
-export function buildSeedanceFinalRequestBody(draft: SeedanceDraftMetadata) {
+export function buildSeedanceFinalRequestBody(draft: SeedanceDraftMetadata, resolution: SeedanceFinalResolution = '1080p') {
 	const source = decodeSeedanceDraft(draft)
-	if (!source) throw new Error('Seedance: invalid BytePlus draft metadata.')
+	if (source?.providerId !== 'byteplus') throw new Error('Seedance: invalid BytePlus draft metadata.')
+	if (!seedanceFinalResolutions(source.providerId).includes(resolution)) throw new Error('Seedance: invalid BytePlus final resolution.')
 	return {
 		model: source.apiModelId,
 		content: [{ type: 'draft_task', draft_task: { id: source.taskId } }],
-		resolution: '1080p',
+		resolution,
 		output_format: source.outputFormat,
 		watermark: false,
 	}
@@ -105,7 +106,7 @@ function assertSeedanceInputs(
 		if (genMode === 'video-edit' && duration !== -1) {
 			throw new Error('Seedance 2.5 video-edit mode requires Auto (-1) duration.')
 		}
-		if (!['480p', '720p', '1080p'].includes(resolution)) throw new Error(`Seedance 2.5 does not support ${resolution} output.`)
+		if (!['480p', '720p', '1080p', '4k'].includes(resolution)) throw new Error(`Seedance 2.5 does not support ${resolution} output.`)
 		if (!['mp4', 'mov'].includes(outputFormat)) throw new Error(`Seedance 2.5 does not support ${outputFormat} output.`)
 	}
 }
@@ -125,6 +126,9 @@ export function buildSeedanceRequestBody(prompt: string, params: Record<string, 
 	const draft = selectedResolution === 'draft'
 	if (draft && (!is25 || context.providerId !== 'byteplus')) {
 		throw new Error('Draft resolution is only supported by Seedance 2.5 on BytePlus.')
+	}
+	if (selectedResolution === '4k' && (!is25 || context.providerId !== 'byteplus')) {
+		throw new Error('4K resolution is only supported by Seedance 2.5 on BytePlus in this adapter.')
 	}
 	const resolution = draft ? '480p' : selectedResolution
 	const outputFormat = stringParam(params, 'output_format', 'mp4')
@@ -213,8 +217,8 @@ export class SeedanceProvider implements VideoProvider {
 		return this.submitTask(requestBody)
 	}
 
-	async generateVideoFromDraft(draft: SeedanceDraftMetadata): Promise<GenerateVideoResult> {
-		return this.submitTask(buildSeedanceFinalRequestBody(draft))
+	async generateVideoFromDraft(draft: SeedanceDraftMetadata, resolution: SeedanceFinalResolution = '1080p'): Promise<GenerateVideoResult> {
+		return this.submitTask(buildSeedanceFinalRequestBody(draft, resolution))
 	}
 
 	private async submitTask(requestBody: SeedanceRequestBody | ReturnType<typeof buildSeedanceFinalRequestBody>): Promise<GenerateVideoResult> {
