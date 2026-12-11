@@ -1,6 +1,11 @@
 /** Providers that implement the Seedance 2.5 draft -> final flow. A draft is only valid on the provider that created it. */
 export const SEEDANCE_DRAFT_PROVIDERS = ['byteplus', 'svnewapi'] as const
 export type SeedanceDraftProviderId = typeof SEEDANCE_DRAFT_PROVIDERS[number]
+export type SeedanceFinalResolution = '1080p' | '4k'
+
+export function seedanceFinalResolutions(provider: SeedanceDraftProviderId): readonly SeedanceFinalResolution[] {
+	return provider === 'byteplus' ? ['1080p', '4k'] : ['1080p']
+}
 
 export function isSeedanceDraftProvider(value: unknown): value is SeedanceDraftProviderId {
 	return (SEEDANCE_DRAFT_PROVIDERS as readonly unknown[]).includes(value)

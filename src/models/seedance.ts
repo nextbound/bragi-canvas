@@ -83,7 +83,7 @@ export const seedance25: ModelConfig = {
 			label: 'Resolution',
 			type: 'select',
 			providerOverrides: {
-				byteplus: { options: draftResolutions },
+				byteplus: { options: [...draftResolutions, { label: '4K', value: '4k' }] },
 				svnewapi: { options: draftResolutions },
 				apimart: { options: resolutions4k },
 			},

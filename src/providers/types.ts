@@ -1,4 +1,4 @@
-import type { SeedanceDraftMetadata } from '../seedance-draft'
+import type { SeedanceDraftMetadata, SeedanceFinalResolution } from '../seedance-draft'
 import type { AudioMode } from '../models/types'
 
 export interface GenerateImageResult {
@@ -27,7 +27,7 @@ export interface VideoGenerationContext {
 export interface VideoProvider {
 	name: string
 	generateVideo(prompt: string, options: Record<string, unknown> | undefined, context: VideoGenerationContext): Promise<GenerateVideoResult>
-	generateVideoFromDraft?(draft: SeedanceDraftMetadata): Promise<GenerateVideoResult>
+	generateVideoFromDraft?(draft: SeedanceDraftMetadata, resolution?: SeedanceFinalResolution): Promise<GenerateVideoResult>
 	checkStatus?(taskId: string, onProgress?: (phase: 'downloading') => void): Promise<GenerateVideoResult>
 }
 
