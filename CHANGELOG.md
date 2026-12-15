@@ -4,6 +4,7 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 ## Unreleased
 
+- Add Nano Banana 3 and Nano Banana 2 to SVRouter, which now generates Nano Banana Pro, 2 and 3 through Google first. Existing connections are not changed; the new pairings are opt-in.
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
 ## 1.61.0 — 2026-12-11
