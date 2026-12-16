@@ -4,6 +4,7 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 ## Unreleased
 
+- Add SVRouter as an opt-in Happywan provider (`sv-happywan`) for text-to-video, first frame, first and last frames, and references, with the same limits as the DashScope pairing. Existing Pika and DashScope connections do not change.
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
 ## 1.62.0 — 2026-12-16

@@ -38,6 +38,7 @@
     "test:byteplus-asset-error-reason": "node scripts/verify-byteplus-asset-error-reason.mjs",
     "test:svnewapi-error-response": "node scripts/verify-svnewapi-error-response.mjs",
     "test:svnewapi-image-refs": "node scripts/verify-svnewapi-image-refs.mjs",
+    "test:svnewapi-happywan": "node scripts/verify-svnewapi-happywan.mjs",
     "test:seedream-5-pro-flash": "node scripts/verify-seedream-5-pro-flash.mjs",
     "test:byteplus-seed-models": "node scripts/verify-byteplus-seed-models.mjs",
     "test:apimart-gpt26": "node scripts/verify-apimart-gpt26.mjs",

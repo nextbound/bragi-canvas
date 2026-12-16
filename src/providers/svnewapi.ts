@@ -10,6 +10,7 @@ import type {
 import { uploadRef } from './upload'
 import { stringArray } from '../runtime-values'
 import { resolveOpenAIImageSize } from './openai-image-size'
+import { HAPPYWAN_SVROUTER_ID } from '../models/happywan'
 import { resolveSeedreamImageSize, seedream55Options } from './seedream'
 import { buildSeedAudioRequest, saveSeedAudioOutputs, seedAudioErrorMessage } from './seed-audio'
 import { decodeSeedanceDraft, type SeedanceDraftMetadata, type SeedanceFinalResolution } from '../seedance-draft'
@@ -51,6 +52,8 @@ const SV_IMAGE_SEEDREAM_55 = 'sv-seedream-5.5'
 // BytePlus Seed Audio 1.5 only has a blocking upstream call (dubbing takes minutes), so the
 // gateway runs it as a task: submit the BytePlus body, poll until completed or failed.
 const SV_AUDIO_SEED_AUDIO = 'sv-seed-audio-1.5'
+// Happywan on the Model Studio channel: mode + ordered media arrays, options in `metadata`.
+const SV_VIDEO_HAPPYWAN = HAPPYWAN_SVROUTER_ID
 const SEED_AUDIO_SUBMIT_TIMEOUT_MS = 90000
 const SEED_AUDIO_POLL_INTERVAL_MS = 5000
 // Gateway queue wait plus its 20-minute upstream timeout, with margin.
@@ -626,6 +629,7 @@ function buildVideoBody(
 	const genMode = optionalString(params.genMode || params.gen_mode || params.mode)
 	const outputFormat = optionalString(params.output_format || params.outputFormat)
 
+	if (modelId === SV_VIDEO_HAPPYWAN) return buildHappywanBody(modelId, prompt, params, genMode, imageUrls, audioUrls, videoUrls)
 	if (SV_VIDEO_SEEDANCE_RE.test(modelId)) {
 		const metadata: JsonRecord = { watermark: false }
 		if (genMode) {
@@ -661,6 +665,43 @@ function buildVideoBody(
 		if (duration && duration !== '-1') body.duration = duration
 		if (resolution) body.resolution = resolution
 	}
+	return body
+}
+
+/**
+ * Happywan through the gateway's Model Studio channel. The gateway maps `mode` and the
+ * ordered `images`/`videos`/`audios` to first_frame/last_frame or reference_* media, so
+ * the canvas mode must be explicit. Frame modes always use the adaptive ratio, and the
+ * prompt may be empty when media are connected.
+ */
+function buildHappywanBody(
+	modelId: string,
+	prompt: string,
+	params: Record<string, unknown>,
+	genMode: string | undefined,
+	imageUrls: string[],
+	audioUrls: string[],
+	videoUrls: string[],
+): JsonRecord {
+	const mode = genMode || (imageUrls.length + audioUrls.length + videoUrls.length ? 'reference-to-video' : 'text-to-video')
+	const frames = mode === 'first-frame' || mode === 'first-last-frame'
+	const rawDuration = optionalString(params.duration || params.durationSeconds) || 'auto'
+	const duration = rawDuration === 'auto' || rawDuration === '-1' ? -1 : Number(rawDuration)
+	if (duration !== -1 && (!Number.isInteger(duration) || duration < 2 || duration > 45)) {
+		throw new Error('SVRouter Happywan duration must be Auto or a whole number from 2 to 45 seconds.')
+	}
+	const ratio = optionalString(params.aspect_ratio || params.aspectRatio || params.ratio) || 'adaptive'
+	const metadata: JsonRecord = {
+		resolution: optionalString(params.resolution) || '1080p',
+		ratio: frames ? 'adaptive' : ratio,
+		audio: params.generate_audio !== false && params.generate_audio !== 'false',
+		watermark: params.watermark === true || params.watermark === 'true',
+	}
+	const body: JsonRecord = { model: modelId, mode, duration, metadata }
+	if (prompt.trim()) body.prompt = prompt
+	if (imageUrls.length) body.images = imageUrls
+	if (videoUrls.length) body.videos = videoUrls
+	if (audioUrls.length) body.audios = audioUrls
 	return body
 }
 
