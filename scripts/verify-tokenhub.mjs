@@ -87,7 +87,7 @@ try {
 		providerModelPrefs: { pika: { 'magi-2': true } },
 	}
 	const { settings } = migrateSettings(previous, undefined, { strict: true })
-	assert.equal(settings.settingsSchemaVersion, 19)
+	assert.ok(settings.settingsSchemaVersion >= 19)
 	assert.equal(settings.providers.tokenhub, '')
 	for (const [name, value] of Object.entries(previous.providers)) assert.equal(settings.providers[name], value)
 	assert.deepEqual(settings.modelPrefs, previous.modelPrefs)

@@ -38,6 +38,8 @@ export function inferMode(modes: Mode[], imageCount: number, videoCount: number,
 		if (modes.includes('image-ref-to-image')) return 'image-ref-to-image'
 	}
 
+	if (imageCount > 0 && modes.includes('reference-to-video')) return 'reference-to-video'
+
 	// No special inputs → text-to-video/image/text
 	if (modes.includes('text-to-video')) return 'text-to-video'
 	if (modes.includes('text-to-image')) return 'text-to-image'

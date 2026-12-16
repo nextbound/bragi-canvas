@@ -242,7 +242,8 @@ export class TaskQueue {
 						const recovered = !!task.snapshot.retryCount || !!task.snapshot.lastError
 						task.snapshot.state = 'polling'
 						task.snapshot.retryCount = 0
-						delete task.snapshot.nextRetryAt
+						if (task.snapshot.providerName === 'sandai') task.snapshot.nextRetryAt = Date.now() + 10000
+						else delete task.snapshot.nextRetryAt
 						delete task.snapshot.lastError
 						this.render(task)
 						if (recovered) await this.persist()

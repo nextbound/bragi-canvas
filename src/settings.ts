@@ -80,6 +80,7 @@ export interface BragiSettings {
 			fal: string
 			pika: string
 			higgsfield: string
+			sandai: string
 		minimax: string
 		mureka: string
 		sonilo: string
@@ -160,6 +161,7 @@ export const DEFAULT_SETTINGS: BragiSettings = {
 			fal: '',
 			pika: '',
 			higgsfield: '',
+			sandai: '',
 		minimax: '',
 		mureka: '',
 		sonilo: '',

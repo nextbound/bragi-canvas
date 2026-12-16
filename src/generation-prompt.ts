@@ -3,7 +3,7 @@ import type { Mode } from './models/types'
 
 /** Only modes documented to work without instructions may omit the prompt. */
 export function allowsEmptyPrompt(modelId: string | undefined, mode: Mode | null, imageCount: number, audioVideoCount: number, pdfCount: number, provider?: string): boolean {
-	if (pdfCount) return false
+	if (pdfCount || provider === 'sandai') return false
 	if (modelId === 'seed-audio-1.5' && mode === 'video-dubbing') return imageCount === 0 && audioVideoCount === 1
 	const happywanDashScope = modelId === HAPPYWAN_ID && provider === 'dashscope'
 	const wandVega = provider === 'tokenhub'
