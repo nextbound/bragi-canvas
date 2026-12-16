@@ -14,6 +14,7 @@ import { KlingProvider } from './kling'
 import { PikaVideoProvider, testPikaConnection } from './pika'
 import { TokenHubVideoProvider, testTokenHubConnection } from './tokenhub'
 import { HiggsfieldVideoProvider, testHiggsfieldConnection } from './higgsfield'
+import { SAND_AI_API, SandAiVideoProvider } from './sandai'
 import { VeoProvider } from './veo'
 import { FalImageProvider, FalVideoProvider } from './fal'
 import { FalAudioProvider } from './fal-audio'
@@ -326,6 +327,17 @@ export const PROVIDERS: ProviderSpec[] = [
 		makeVideo: ({ settings, app, outputDir }) =>
 			new TokenHubVideoProvider(settings.providers.tokenhub?.trim() || '', app, outputDir),
 		testConnection: (d) => testTokenHubConnection(d.tokenhub?.trim() || ''),
+	},
+	{
+		id: 'sandai',
+		name: 'Sand AI',
+		docUrl: 'https://platform.sand.ai/docs/api-keys/',
+		fields: [{ key: 'sandai', label: 'API key', placeholder: 'Enter API key', type: 'password' }],
+		defaultRefDelivery: { image: 'relay' },
+		isConfigured: (s) => !!s.providers.sandai?.trim(),
+		makeVideo: ({ settings, app, outputDir }) =>
+			new SandAiVideoProvider(settings.providers.sandai, app, outputDir),
+		testConnection: (d) => testGenericGet(`${SAND_AI_API}/v1/balance`, { Authorization: `Bearer ${d.sandai?.trim() ?? ''}` }),
 	},
 	{
 		id: 'higgsfield',

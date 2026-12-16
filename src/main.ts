@@ -4,6 +4,7 @@ import { validateHappywanInputs, validateHappywanMedia, validatePikaReferenceDur
 import { validateMagi2Inputs, validateMagi2Media, type Magi2References } from './providers/higgsfield'
 import { validateWandVegaRequest } from './providers/tokenhub'
 import { allowsEmptyPrompt } from './generation-prompt'
+import { validateSandAiInputs } from './providers/sandai'
 import { buildApimartSeedanceRequest, getApimartSeedanceModel } from './providers/apimart-seedance-payload'
 import { buildApimartViduRequest } from './providers/apimart-vidu-payload'
 import { buildApimartMuseImageRequest } from './providers/apimart-muse-image-payload'
@@ -608,6 +609,9 @@ export default class BragiCanvas extends Plugin {
 				if (upstream.otherFiles?.length) throw new Error('Happywan accepts only image, video, and audio references.')
 				if (happywanDashScope) validateDashScopeHappywanInputs(finalPrompt, result.mode ?? 'text-to-video', specialVideoRefs)
 				else validateHappywanInputs(finalPrompt, result.mode ?? 'reference-to-video', specialVideoRefs)
+			} else if (result.activeProvider === 'sandai') {
+				if (upstream.otherFiles?.length) throw new Error('Sand AI MAGI-2 accepts only image references.')
+				validateSandAiInputs(finalPrompt, result.mode ?? 'text-to-video', specialVideoRefs)
 			} else validateMagi2Inputs(finalPrompt, result.mode ?? 'text-to-video', specialVideoRefs)
 		}
 

@@ -12,7 +12,7 @@ import { DEFAULT_SETTINGS, type BragiSettings, type GeneratedAssetRecord, type L
 
 type UnknownRecord = Record<string, unknown>
 
-export const CURRENT_SETTINGS_SCHEMA_VERSION = 19
+export const CURRENT_SETTINGS_SCHEMA_VERSION = 20
 const PROVIDER_MODEL_PREFS_SCHEMA_VERSION = 2
 
 // Freeze the legacy auto-connect behavior at the 1.44.0 catalog. New models
@@ -671,6 +671,7 @@ export function migrateSettings(
 	// longer reads it, so the next save writes data.json without it.
 	// Schema 19 adds the blank TokenHub key through the same default-key whitelist.
 	// TokenHub models are outside the legacy auto-connect catalog.
+	// Schema 20 adds a blank Sand AI key without enabling any connection.
 	settings.settingsSchemaVersion = CURRENT_SETTINGS_SCHEMA_VERSION
 
 	const valid = options.strict ? errors.length === 0 : true

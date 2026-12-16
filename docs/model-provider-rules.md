@@ -75,6 +75,14 @@ Reference: [Model Studio API](https://help.aliyun.com/zh/model-studio/happywan-v
 
 References: [Text](https://open.higgsfield.ai/models/sand/magi-2/text-to-video/api-reference), [Image](https://open.higgsfield.ai/models/sand/magi-2/image-to-video/api-reference), [Reference](https://open.higgsfield.ai/models/sand/magi-2/reference-to-video/api-reference).
 
+## MAGI-2 (Sand AI)
+
+- Use the existing MAGI-2 entry with an opt-in Sand AI connection. Accept a nonblank prompt for text-to-video or a prompt with one to ten ordered general image references. Do not offer frame roles, audio/video reference files, or an empty prompt through this route.
+- Use the native API. Send a text part and optional image URL parts from the established temporary relay. There is no native-asset upload in this route, so URLs do not require parsing numeric asset IDs.
+- Store the unmodified string task ID. Poll the saved task rather than resubmitting an ambiguous request. Fetch the returned HTTPS video without the provider credential.
+
+Reference: [Sand AI native generation](https://platform.sand.ai/docs/create-generation/).
+
 ## Midjourney
 
 - Register one catalog model, `midjourney`, and use the `version` parameter for `v8.2`, `niji-7`, or `niji-8`. Legnext supports the first two. APIMart submits `model: midjourney` to `/v1/midjourney/generations` with version `8.2`, or `7` / `8` with `niji: true`.

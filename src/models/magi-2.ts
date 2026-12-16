@@ -15,6 +15,7 @@ export const magi2: ModelConfig = {
 	supportedProviders: {
 		higgsfield: { apiModelId: MAGI_2_API_MODEL_ID, aggregated: true, taskCheckWindowMs: 45 * 60 * 1000 },
 		pika: { apiModelId: MAGI_2_PIKA_ID, aggregated: true },
+		sandai: { apiModelId: 'magi-2', modes: ['text-to-video', 'reference-to-video'] },
 	},
 	modes: ['text-to-video', 'first-frame', 'first-last-frame', 'reference-to-video'],
 	params: [
