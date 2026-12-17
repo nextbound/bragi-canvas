@@ -6,6 +6,12 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.63.0 — 2026-12-17
+
+- Add Multi Canvas MCP. Agents can work on one canvas together or target different canvases while you keep editing. Use `list_open_canvases`, `bind_canvas` or a per-call `canvasPath`.
+- Open vault canvases in the background with `open_canvas` without a confirmation dialog. Trusted MCP clients can now open and edit canvases without a click. Review connected clients and set an access token if you enable the local server.
+- Keep targeted selections private, reject changes to nodes being edited and support `expectedText` to catch conflicting edits. Closed targets return an error.
+
 ## 1.62.0 — 2026-12-16
 
 - Add Sand AI as an opt-in MAGI-2 provider for text-to-video and general image-reference video. Existing Pika and Higgsfield connections do not change.

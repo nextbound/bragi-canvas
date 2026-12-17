@@ -1,0 +1,212 @@
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import { testRuntime } from './test-runtime.mjs'
+
+const { module: { BragiMcpServer, TFile, BragiCanvas, getProvider }, cleanup } = await testRuntime(
+	"export {BragiMcpServer} from './src/mcp-server'; export {TFile} from 'obsidian'; export {default as BragiCanvas} from './src/main'; export {getProvider} from './src/providers/registry';",
+)
+const reservation = http.createServer()
+await new Promise(resolve => reservation.listen(0, '127.0.0.1', resolve))
+const port = reservation.address().port
+await new Promise(resolve => reservation.close(resolve))
+const A = 'A/Board.canvas'
+const B = 'B/Board.canvas'
+const C = 'C/Board.canvas'
+const files = new Map([A, B, C].map(path => [path, Object.assign(new TFile(path), { extension: 'canvas' })]))
+const leaves = []
+let foreground
+let nextId = 0
+let opens = 0
+
+function view(path) {
+	const nodes = new Map()
+	const canvas = {
+		nodes, selection: new Set(), edges: [],
+		getData: () => ({ nodes: [...nodes.values()].map(node => node.getData()), edges: canvas.edges }),
+		getEdgesForNode: () => [],
+		requestSave: async () => {},
+		requestFrame: async () => {},
+		createTextNode: ({ text, focus, pos, size }) => {
+			assert.equal(focus, false)
+			return insert({ text, id: String(++nextId), type: 'text', ...pos, ...size })
+		},
+		importData: data => {
+			for (const item of data.nodes) insert(item)
+			canvas.edges = data.edges
+		},
+		removeNode: node => nodes.delete(node.id),
+	}
+	function insert(data) {
+		const node = { id: data.id, canvas, text: data.text, getData: () => data, setData: next => Object.assign(data, next) }
+		nodes.set(node.id, node)
+		return node
+	}
+	canvas.selection.add(insert({ id: 'shared', type: 'text', text: path, x: 0, y: 0, width: 300, height: 200 }))
+	canvas.view = { canvas, file: files.get(path) }
+	return canvas.view
+}
+
+const a = view(A), b = view(B)
+leaves.push({ view: a }, { view: b })
+foreground = b
+const writes = new Set()
+const app = {
+	vault: {
+		getAbstractFileByPath: path => files.get(path),
+		adapter: {
+			exists: async path => writes.has(path) || !path.endsWith('.png'),
+			writeBinary: async path => { assert.ok(!writes.has(path)); writes.add(path) },
+		},
+	},
+	workspace: {
+		getLeavesOfType: () => leaves,
+		getLeaf: type => {
+			assert.equal(type, 'tab')
+			return {
+				async openFile(file, state) {
+					assert.equal(state.active, false)
+					opens++
+					await new Promise(resolve => setTimeout(resolve, 15))
+					this.view = view(file.path)
+					leaves.push(this)
+				},
+			}
+		},
+	},
+}
+const settings = {
+	providers: { openai: 'mock' },
+	providerModelPrefs: { openai: { 'gpt-image-2': true } },
+	modelPrefs: { 'gpt-image-2': { enabled: true, selectedProvider: 'openai' } },
+}
+const queue = { getSnapshots: () => [A, B].map(canvasPath => ({ canvasPath, taskId: canvasPath, startedAt: Date.now() })) }
+const assets = []
+const plugin = new BragiCanvas()
+plugin.app = app
+plugin.settings = { ...settings, generatedAssets: [], knownCanvases: [] }
+plugin.saveData = async () => {}
+const jobs = []
+getProvider('openai').makeImage = () => ({
+	generateImage: prompt => new Promise(resolve => jobs.push({ prompt, resolve })),
+})
+async function finishJobs() {
+	for (const { prompt, resolve } of jobs.splice(0).reverse()) {
+		resolve({ filePath: `_bragi/assets/${prompt[0]}-${++nextId}.png` })
+	}
+	await new Promise(resolve => setImmediate(resolve))
+}
+const server = new BragiMcpServer(
+	() => foreground?.canvas ?? null, app,
+	(node, result) => plugin.executeGeneration(node, result),
+	() => settings, queue, undefined, (file, path) => assets.push([file, path]),
+)
+
+async function rpc(method, params, session) {
+	const response = await fetch(`http://127.0.0.1:${port}/mcp`, {
+		method: method === 'close' ? 'DELETE' : 'POST',
+		headers: { 'Content-Type': 'application/json', ...(session ? { 'Mcp-Session-Id': session } : {}) },
+		body: method === 'close' ? undefined : JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+	})
+	if (method === 'close') return response.status
+	if (!response.ok) throw new Error(String(response.status))
+	const json = await response.json()
+	if (json.error) throw new Error(json.error.message)
+	return method === 'initialize' ? response.headers.get('mcp-session-id') : json.result
+}
+const client = session => async (name, args = {}) =>
+	JSON.parse((await rpc('tools/call', { name, arguments: args }, session)).content[0].text)
+
+try {
+	await server.start(port)
+	const { tools } = await rpc('tools/list')
+	assert.equal(tools.length, 29)
+	for (const tool of tools) {
+		if (!['bind_canvas', 'open_canvas', 'list_models', 'list_canvases', 'list_open_canvases'].includes(tool.name)) {
+			assert.ok(tool.inputSchema.properties.canvasPath, tool.name)
+		}
+	}
+	const sid = await rpc('initialize')
+	const x = client(sid), y = client(await rpc('initialize')), stateless = client()
+	assert.equal((await x('list_open_canvases')).find(item => item.isActive).path, B)
+	await assert.rejects(stateless('bind_canvas', { path: A }), /initialized/)
+	await Promise.all([x('bind_canvas', { path: A }), y('bind_canvas', { path: B })])
+	assert.equal((await x('get_active_canvas_info')).isActive, false)
+	assert.equal((await stateless('get_active_canvas_info')).path, B)
+	await assert.rejects(x('open_canvas', { path: '../B.canvas' }), /vault-relative/)
+	await assert.rejects(x('bind_canvas', { path: C }), /not open/)
+	const put = (call, text, extra = {}) => call('create_text_node', { x: 1, y: 2, text, ...extra })
+	const [first, second] = await Promise.all([put(x, 'alpha'), put(y, 'beta')])
+	assert.ok(a.canvas.nodes.has(first.id) && !b.canvas.nodes.has(first.id))
+	assert.ok(b.canvas.nodes.has(second.id) && !a.canvas.nodes.has(second.id))
+	await x('select_node', { id: first.id })
+	assert.equal((await x('get_selection'))[0].id, first.id)
+	assert.equal([...a.canvas.selection][0].id, 'shared')
+	assert.equal((await stateless('get_node', { id: 'shared', canvasPath: A })).node.text, A)
+	assert.equal((await x('get_node', { id: 'shared', canvasPath: B })).node.text, B)
+	assert.equal((await x('list_pending_tasks')).length, 1)
+	assert.equal((await stateless('list_pending_tasks')).length, 2)
+	assert.equal((await x('get_task_status', { taskId: B })).status, 'not_found')
+	const generate = call => call('generate', { nodeId: 'shared', modelId: 'gpt-image-2' })
+	const results = await Promise.all([generate(x), generate(y)])
+	assert.deepEqual(results.map(r => r.canvasPath), [A, B])
+	assert.deepEqual(jobs.map(job => job.prompt).sort(), [A, B])
+	foreground = a
+	await finishJobs()
+	for (const [board, label] of [[a, 'A'], [b, 'B']]) {
+		const results = board.canvas.getData().nodes.filter(node => node.type === 'file')
+		assert.equal(results.length, 1)
+		assert.ok(results[0].file.startsWith(`_bragi/assets/${label}-`))
+	}
+	assert.deepEqual(plugin.settings.generatedAssets.map(record => record.canvasPath).sort(), [A, B])
+	const upload = call => call('upload_image_as_node', { x: 10, y: 20, filename: 'ref.png', base64: 'AA==' })
+	await Promise.all([upload(x), upload(y)])
+	assert.equal(writes.size, 2)
+	assert.deepEqual(assets.map(([, path]) => path).sort(), [A, B])
+
+	// Block A at the edge barrier. B must remain usable, and a queued A call must wait.
+	let release, entered
+	const ready = new Promise(resolve => { entered = resolve })
+	a.canvas.requestFrame = () => new Promise(resolve => { release = resolve; entered() })
+	const pending = x('connect_nodes', { fromId: 'shared', toId: first.id })
+	await ready
+	await y('bind_canvas', { path: A })
+	const queued = put(y, 'queued')
+	foreground = null
+	await put(x, 'other', { canvasPath: B })
+	assert.ok(![...a.canvas.nodes.values()].some(n => n.text === 'queued'))
+	a.canvas.createTextNode({ text: 'human', focus: false })
+	release()
+	await Promise.all([pending, queued])
+	assert.ok([...a.canvas.nodes.values()].some(n => n.text === 'human'))
+	a.canvas.requestFrame = async () => {}
+	await Promise.all([generate(x), generate(y)])
+	assert.deepEqual(jobs.map(job => job.prompt), [A, A])
+	await finishJobs()
+	assert.equal(a.canvas.getData().nodes.filter(node => node.file?.startsWith('_bragi/assets/A-')).length, 3)
+	assert.equal((await y('get_selection'))[0].id, 'shared')
+	a.canvas.nodes.get('shared').isEditing = true
+	await assert.rejects(x('delete_node', { id: 'shared' }), /being edited/)
+	await assert.rejects(y('update_nodes_batch', { updates: [{ id: 'shared', x: 100 }] }), /being edited/)
+	a.canvas.nodes.get('shared').isEditing = false
+	const change = (call, text) => call('update_node', { id: 'shared', text, expectedText: A })
+	const edits = await Promise.allSettled([change(x, 'one'), change(y, 'two')])
+	assert.equal(edits.filter(item => item.status === 'fulfilled').length, 1)
+	assert.match(edits.find(item => item.status === 'rejected').reason.message, /Text changed/)
+	foreground = b
+	leaves.shift()
+	await assert.rejects(put(x, 'wrong'), /not open/)
+	assert.ok(![...b.canvas.nodes.values()].some(n => n.text === 'wrong'))
+	await Promise.all([x('open_canvas', { path: C }), y('open_canvas', { path: C })])
+	assert.equal(opens, 1)
+	assert.equal((await x('get_active_canvas_info')).path, C)
+	assert.equal(foreground, b)
+	await x('bind_canvas', { path: null })
+	assert.equal((await x('get_active_canvas_info')).path, B)
+	assert.equal(await rpc('close', {}, sid), 204)
+	await assert.rejects(put(x, 'expired'), /404/)
+	assert.equal((await y('get_active_canvas_info')).path, C)
+	console.log('Multi Canvas MCP: HTTP sessions, shared and independent canvases, foreground edits, uploads, generation, recovery and stale targets passed.')
+} finally {
+	await server.stop()
+	await cleanup()
+}

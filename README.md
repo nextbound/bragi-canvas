@@ -10,7 +10,7 @@ Bragi Canvas turns Obsidian Canvas into a node-based AI generation workspace. It
 - Batch-generate outputs from one prompt.
 - Arrange nodes, duplicate connected workflows, split images into tiles, pin generated media, and download outputs.
 - Import and export portable `.bragi` canvas workflow packages.
-- Optionally expose the active canvas through a local MCP server for agent workflows and automation.
+- Optionally expose canvases through a local MCP server for agent workflows and automation.
 
 ## Requirements
 
@@ -62,7 +62,11 @@ Image and audio file nodes can store provider-scoped Seedance Asset IDs. Right-c
 
 The MCP server is disabled by default. When enabled in settings, it listens on `127.0.0.1` and exposes canvas operations to local MCP clients. You can configure the port and an optional access token. If a token is set, clients must send `Authorization: Bearer <token>` on every request.
 
-Use the MCP server only for trusted local clients that you want to let read or modify the active Obsidian canvas.
+Only connect clients you trust to open and modify vault canvases without a confirmation dialog. Set an access token to restrict local access.
+
+### Multi Canvas MCP
+
+Use `list_open_canvases` to find an open board and `bind_canvas({ path: "Projects/A.canvas" })` to target it for the session. Use `open_canvas` to open a saved board in the background and bind it. Multiple agents can share a board or work on different ones. Send `canvasPath` on every canvas call when clients share a connection or omit session headers. An explicit path overrides the binding for one call. A closed target returns an error. Unbound calls without a path follow the active tab.
 
 ## Providers
 
