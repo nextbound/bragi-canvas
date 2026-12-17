@@ -1,4 +1,4 @@
-import { normalizePath, TFile, type App, type WorkspaceLeaf } from 'obsidian'
+import { normalizePath, TFile, WorkspaceLeaf, type App } from 'obsidian'
 import type { Canvas, CanvasView } from './types/canvas-internal'
 
 export interface CanvasSession {
@@ -24,6 +24,20 @@ export function canvasPath(value: string): string {
 function pathOf(leaf: WorkspaceLeaf): string | undefined {
 	const path = (leaf.view as CanvasView).file?.path ?? leaf.getViewState().state?.file
 	return typeof path === 'string' ? path : undefined
+}
+
+// getLeaf('tab') can activate the new tab before openFile sees active: false,
+// or reuse the user's empty tab. Append a fresh leaf without changing focus.
+// Keep the two desktop-only API details here and fail closed if unavailable.
+function backgroundLeaf(app: App): WorkspaceLeaf {
+	const tabs = app.workspace.getMostRecentLeaf()?.parent
+	if (!tabs || !('insertChild' in tabs) || typeof tabs.insertChild !== 'function') {
+		throw new Error('Background tabs unavailable. Open the canvas in Obsidian first.')
+	}
+	const Leaf = WorkspaceLeaf as unknown as new (app: App) => WorkspaceLeaf
+	const leaf = new Leaf(app)
+	tabs.insertChild(-1, leaf)
+	return leaf
 }
 
 /** Shared across all clients of one vault. Never change the foreground view to route a call. */
@@ -58,7 +72,7 @@ export class McpCanvasRouter {
 			if (!open) throw new Error(`Canvas not open: ${path}. Use open_canvas first.`)
 			const file = this.app.vault.getAbstractFileByPath(path)
 			if (!(file instanceof TFile) || file.extension !== 'canvas') throw new Error(`Canvas not found: ${path}`)
-			leaf = this.app.workspace.getLeaf('tab')
+			leaf = backgroundLeaf(this.app)
 			try {
 				await leaf.openFile(file, { active: false })
 			} catch (error) {

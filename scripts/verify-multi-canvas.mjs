@@ -42,7 +42,7 @@ function view(path) {
 		return node
 	}
 	canvas.selection.add(insert({ id: 'shared', type: 'text', text: path, x: 0, y: 0, width: 300, height: 200 }))
-	canvas.view = { canvas, file: files.get(path) }
+	canvas.view = { canvas, file: files.get(path), getViewType: () => 'canvas' }
 	return canvas.view
 }
 
@@ -60,18 +60,22 @@ const app = {
 	},
 	workspace: {
 		getLeavesOfType: () => leaves,
-		getLeaf: type => {
-			assert.equal(type, 'tab')
-			return {
-				async openFile(file, state) {
-					assert.equal(state.active, false)
-					opens++
-					await new Promise(resolve => setTimeout(resolve, 15))
-					this.view = view(file.path)
-					leaves.push(this)
+		getActiveViewOfType: () => foreground,
+		getLeaf: () => assert.fail('Normal tab creation can activate a new tab or reuse a blank one'),
+		getMostRecentLeaf: () => ({
+			parent: {
+				insertChild(index, leaf) {
+					assert.equal(index, -1)
+					leaf.openFile = async (file, state) => {
+						assert.equal(state.active, false)
+						opens++
+						await new Promise(resolve => setTimeout(resolve, 15))
+						leaf.view = view(file.path)
+						leaves.push(leaf)
+					}
 				},
-			}
-		},
+			},
+		}),
 	},
 }
 const settings = {
@@ -96,7 +100,7 @@ async function finishJobs() {
 	await new Promise(resolve => setImmediate(resolve))
 }
 const server = new BragiMcpServer(
-	() => foreground?.canvas ?? null, app,
+	() => plugin.getActiveCanvas(), app,
 	(node, result) => plugin.executeGeneration(node, result),
 	() => settings, queue, undefined, (file, path) => assets.push([file, path]),
 )
@@ -196,6 +200,12 @@ try {
 	leaves.shift()
 	await assert.rejects(put(x, 'wrong'), /not open/)
 	assert.ok(![...b.canvas.nodes.values()].some(n => n.text === 'wrong'))
+	const recent = app.workspace.getMostRecentLeaf
+	app.workspace.getMostRecentLeaf = () => ({ parent: {} })
+	await assert.rejects(x('open_canvas', { path: C }), /Background tabs unavailable/)
+	assert.equal((await x('get_active_canvas_info', { canvasPath: B })).path, B)
+	assert.equal(foreground, b)
+	app.workspace.getMostRecentLeaf = recent
 	await Promise.all([x('open_canvas', { path: C }), y('open_canvas', { path: C })])
 	assert.equal(opens, 1)
 	assert.equal((await x('get_active_canvas_info')).path, C)
