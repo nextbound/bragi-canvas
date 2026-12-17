@@ -6,6 +6,10 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.63.1 — 2026-12-17
+
+- Keep your current tab active when an MCP client opens a saved canvas, even when Obsidian normally focuses new tabs. An empty tab stays available for your own work.
+
 ## 1.63.0 — 2026-12-17
 
 - Add Multi Canvas MCP. Agents can work on one canvas together or target different canvases while you keep editing. Use `list_open_canvases`, `bind_canvas` or a per-call `canvasPath`.

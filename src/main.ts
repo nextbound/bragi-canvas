@@ -18,7 +18,7 @@ import type { AllCanvasNodeData, CanvasEdgeData } from 'obsidian/canvas'
 import { errorMessage, withTimeout } from './task-errors'
 import type { CanvasView } from './types/canvas-internal'
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access -- Obsidian Canvas internals and provider payloads are runtime-shaped data that this plugin narrows at use sites. */
-import { Plugin, Notice, requestUrl, Menu, Modal, Setting, normalizePath } from 'obsidian'
+import { Plugin, Notice, requestUrl, Menu, Modal, Setting, normalizePath, View } from 'obsidian'
 import { BragiSettings, DEFAULT_SETTINGS, BragiSettingTab, type GeneratedAssetRecord } from './settings'
 import { migrateSettings } from './settings-migrations'
 import { uploadPreparedRef, uploadRef } from './providers/upload'
@@ -274,18 +274,18 @@ export default class BragiCanvas extends Plugin {
 		this.mcpServer = null
 	}
 
+	// getLeaf(false) can activate a different tab if the current one is pinned.
+	private activeCanvasView(): CanvasView | null {
+		const view = this.app.workspace.getActiveViewOfType(View)
+		return view?.getViewType() === 'canvas' ? view : null
+	}
+
 	getActiveCanvas(): Canvas | null {
-		const leaf = this.app.workspace.getLeaf(false)
-		const view = leaf?.view as CanvasView
-		if (view?.getViewType?.() !== 'canvas' || !view.canvas) return null
-		return view.canvas
+		return this.activeCanvasView()?.canvas ?? null
 	}
 
 	getActiveCanvasPath(): string | null {
-		const leaf = this.app.workspace.getLeaf(false)
-		const view = leaf?.view as CanvasView
-		if (view?.getViewType?.() !== 'canvas') return null
-		const path = (view)?.file?.path
+		const path = this.activeCanvasView()?.file?.path
 		return typeof path === 'string' && path.endsWith('.canvas') ? path : null
 	}
 
@@ -391,10 +391,8 @@ export default class BragiCanvas extends Plugin {
 	}
 
 	tryPatchCanvas() {
-		const leaf = this.app.workspace.getLeaf(false)
-		if (!leaf) return
-		const view = leaf.view as CanvasView
-		if (view?.getViewType?.() !== 'canvas' || !view.canvas) return
+		const view = this.activeCanvasView()
+		if (!view?.canvas) return
 
 		const canvas = view.canvas
 		const canvasPath = (view)?.file?.path
