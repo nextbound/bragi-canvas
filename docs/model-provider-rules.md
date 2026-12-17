@@ -61,6 +61,7 @@ When you add a model/provider, run the check; if it fails, fix the catalog rathe
 - The standard `happywan` API reuses DashScope async submit and polling. Text and frame modes send `reference_task_type: auto`; mixed media sends `reference`. Require exactly one image for first frame and exactly two ordered images for first/last frames, with no other media in either frame mode.
 - Send Adaptive ratio for frame inputs. For text and references, use the documented ratios, 480P/720P/1080P, 2–45 seconds or Auto (`-1`), and the existing audio control. Reference counts are limited to 50 images, 10 videos and 10 audio clips, with each timed modality totaling up to 45 seconds.
 - Prime, tail-only, editing and extension are not exposed in this pairing.
+- SVRouter offers the same four modes as `sv-happywan`. The gateway holds the Model Studio key (Singapore workspace) and maps the request to the same `happywan` API, so the DashScope prompt, media and duration rules apply unchanged (`happywanUsesModelStudio`). Bragi sends `mode`, the ordered `images`/`videos`/`audios` Relay URLs, `duration` (`-1` for Auto) and `metadata.{resolution, ratio, audio, watermark}` to `POST /v1/videos`; frame modes always send the adaptive ratio. Adding the route does not enable the model or change an existing active provider.
 
 Reference: [Model Studio API](https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference).
 
