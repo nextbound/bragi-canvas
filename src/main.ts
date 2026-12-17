@@ -26,7 +26,7 @@ import { prepareReferenceUpload, sniffImageMime } from './providers/image-upload
 import { getProvider } from './providers/registry'
 import { getConnectedConfiguredProviderIds, getRefDelivery, resolveApiModelId } from './provider-model-prefs'
 import { TaskQueue, type TaskSnapshot } from './task-queue'
-import { setGeneratingStatus, getCanvasFromNode, createPlaceholderNode, replacePlaceholderWithFile, replacePlaceholderWithFiles, markNodeFailed, duplicateWithConnections, computeOutputSize, readAspectRatio, sweepInterruptedPlaceholders, rehydrateFailedPlaceholders, stopGeneratingTicker } from './canvas-ops'
+import { findFreePosition, setGeneratingStatus, getCanvasFromNode, createPlaceholderNode, replacePlaceholderWithFile, replacePlaceholderWithFiles, markNodeFailed, duplicateWithConnections, computeOutputSize, readAspectRatio, sweepInterruptedPlaceholders, rehydrateFailedPlaceholders, stopGeneratingTicker } from './canvas-ops'
 import { patchCanvasMenu, unpatchCanvasMenu, removeToolbarButtons, replaceCanvasControlIcons, replaceCanvasCardMenuIcons } from './toolbar'
 import { patchPlaceholderContextMenu, unpatchPlaceholderContextMenu } from './placeholder-context-menu'
 import { openPanoramaViewer } from './panorama'
@@ -258,8 +258,9 @@ export default class BragiCanvas extends Plugin {
 			() => this.settings,
 			this.taskQueue,
 			() => this.getOutputDir(),
-			path => this.rememberGeneratedAsset(path),
+			(path, canvasPath) => this.rememberGeneratedAsset(path, canvasPath),
 			path => this.rememberCanvasPath(path),
+			(canvas, path) => this.resumePendingTasksForCanvas(canvas, path),
 		)
 		void this.mcpServer.start(this.settings.mcpPort || 17775).catch(err => {
 			console.error('Bragi MCP server start failed:', err)
@@ -1086,7 +1087,9 @@ export default class BragiCanvas extends Plugin {
 					return
 				}
 				// Split result into multiple nodes if ---SPLIT--- is present
-				canvas.removeNode(placeholder)
+				const live = canvas.nodes.get(placeholder.id) ?? placeholder
+				const position = live.getData()
+				canvas.removeNode(live)
 				const segments = textResult.split(/\n?---SPLIT---\n?/).map((s: string) => s.trim()).filter(Boolean)
 				const currentData = canvas.getData()
 				const sourceData = node.getData()
@@ -1102,8 +1105,10 @@ export default class BragiCanvas extends Plugin {
 						type: 'text',
 						text: segments[i],
 						bragiGenerationProvider: activeProvider,
-						x: sourceData.x + sourceData.width + 50,
-						y: sourceData.y + i * 220,
+						...findFreePosition(
+							{ getData: () => ({ ...currentData, nodes: [...currentData.nodes, ...newNodes] }) },
+							position.x, position.y + i * 220, nodeWidth, 200,
+						),
 						width: nodeWidth,
 						height: 200,
 					})
@@ -1122,6 +1127,7 @@ export default class BragiCanvas extends Plugin {
 					edges: [...currentData.edges, ...newEdges],
 				})
 
+				void canvas.requestSave()
 				const countMsg = segments.length > 1 ? ` (${segments.length} nodes)` : ''
 				new Notice(`Text ready${countMsg}`)
 
