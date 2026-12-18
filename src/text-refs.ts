@@ -2,7 +2,7 @@
 import type { App } from 'obsidian'
 import type { Canvas, CanvasNode } from './types/canvas-internal'
 import { clearIncomingRefAttachments, isGeneratingPlaceholderNode } from './generating-node'
-import { beginRefDrag, endRefDrag, isRefDragActive } from './ref-drag-guard'
+import { enableRefSorting, isRefDragActive } from './ref-drag-guard'
 
 const STRIP_CLASS = 'bragi-text-ref-strip'
 const NODE_HAS_TEXT_REFS_CLASS = 'bragi-has-text-refs'
@@ -143,7 +143,7 @@ export function updateTextRefStrip(canvas: Canvas, node: CanvasNode, app: App): 
 		return
 	}
 
-	const fingerprint = refs.map(r => `${r.nodeId}:${r.preview.length}:${r.preview.substring(0, 40)}`).join('|')
+	const fingerprint = JSON.stringify(refs)
 	if (existing?.getAttribute('data-fingerprint') === fingerprint) return
 
 	existing?.remove()
@@ -157,18 +157,17 @@ export function updateTextRefStrip(canvas: Canvas, node: CanvasNode, app: App): 
 		const row = createDiv()
 		row.className = 'bragi-text-ref-row'
 		row.setAttribute('data-ref-id', ref.nodeId)
-		row.draggable = true
+		row.tabIndex = -1
 
 		const leading = createDiv()
 		leading.className = 'bragi-ref-leading'
 
 		const handle = createSpan()
 		handle.className = 'bragi-text-ref-handle'
-		handle.textContent = '⠿'
 		leading.appendChild(handle)
 
 		const badge = createSpan()
-		badge.className = 'bragi-ref-badge bragi-ref-badge-inline'
+		badge.className = 'bragi-ref-badge'
 		badge.textContent = String(i + 1)
 		leading.appendChild(badge)
 
@@ -180,51 +179,21 @@ export function updateTextRefStrip(canvas: Canvas, node: CanvasNode, app: App): 
 		preview.title = ref.preview
 		row.appendChild(preview)
 
-		row.addEventListener('dragstart', (e) => {
-			beginRefDrag()
-			e.dataTransfer!.setData('text/plain', `bragi-text-ref:${ref.nodeId}`)
-			row.classList.add('is-dragging')
-		})
-		row.addEventListener('dragend', () => {
-			endRefDrag()
-			row.classList.remove('is-dragging')
-		})
-		row.addEventListener('dragover', (e) => {
-			e.preventDefault()
-			row.classList.add('drag-over')
-		})
-		row.addEventListener('dragleave', () => {
-			row.classList.remove('drag-over')
-		})
-		row.addEventListener('drop', (e) => {
-			e.preventDefault()
-			row.classList.remove('drag-over')
-			const payload = e.dataTransfer!.getData('text/plain') || ''
-			if (!payload.startsWith('bragi-text-ref:')) return
-			const draggedId = payload.substring('bragi-text-ref:'.length)
-			if (!draggedId || draggedId === ref.nodeId) return
-
-			const order = refs.map(r => r.nodeId)
-			const fromIdx = order.indexOf(draggedId)
-			const toIdx = order.indexOf(ref.nodeId)
-			if (fromIdx === -1 || toIdx === -1) return
-			order.splice(fromIdx, 1)
-			order.splice(toIdx, 0, draggedId)
-
-			const d = node.getData()
-			node.setData({ ...d, bragiTextOrder: order })
-
-			endRefDrag()
-			updateTextRefStrip(canvas, node, app)
-		})
-
 		strip.appendChild(row)
 	}
 
-	// Insert AFTER the image strip if present, otherwise at the top
-	const imageStrip = contentEl.querySelector('.bragi-ref-strip')
-	if (imageStrip && imageStrip.parentElement === contentEl) {
-		imageStrip.insertAdjacentElement('afterend', strip)
+	enableRefSorting(strip, false, (from, gap) => {
+		const order = refs.map(r => r.nodeId)
+		const [id] = order.splice(from, 1)
+		order.splice(gap > from ? gap - 1 : gap, 0, id)
+		node.setData({ ...node.getData(), bragiTextOrder: order })
+		void canvas.requestSave()
+		updateTextRefStrip(canvas, node, app)
+	})
+	// Keep the text list below any connected media.
+	const mediaStrip = contentEl.querySelector('.bragi-ref-strip')
+	if (mediaStrip && mediaStrip.parentElement === contentEl) {
+		mediaStrip.insertAdjacentElement('afterend', strip)
 	} else {
 		contentEl.prepend(strip)
 	}
