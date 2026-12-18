@@ -1,4 +1,4 @@
-import { HAPPYWAN_ID, HAPPYWAN_RATIOS } from '../models/happywan'
+import { HAPPYWAN_4K, HAPPYWAN_4K_HDR, HAPPYWAN_ID, HAPPYWAN_PRIME_ID, HAPPYWAN_RATIOS } from '../models/happywan'
 import { validateDashScopeHappywanInputs } from './dashscope-happywan'
 import { WAN30_PRIME, resolveWan30ApiModelId } from './wan30-variant'
 import { writeTaskResult, pollRequest, assertPendingStatus, TaskPollingError } from '../task-errors'
@@ -671,12 +671,16 @@ export class DashScopeVideoProvider implements VideoProvider {
 		const input: UnknownRecord = {}
 		if (prompt.trim()) input.prompt = prompt
 		if (media.length) input.media = media
+		const resolution = stringParam(params.resolution, '1080p').trim().toLowerCase()
+		const hdr = resolution === HAPPYWAN_4K_HDR
+		const is4K = hdr || resolution === HAPPYWAN_4K
 		return {
-			model: HAPPYWAN_ID,
+			model: is4K ? HAPPYWAN_PRIME_ID : HAPPYWAN_ID,
 			input,
 			parameters: {
 				reference_task_type: mode === 'reference-to-video' ? 'reference' : 'auto',
-				resolution: normalizeResolutionTier(params.resolution),
+				resolution: is4K ? '4K' : normalizeResolutionTier(resolution),
+				...(is4K ? { dynamic_range: hdr ? 'hdr' : 'sdr', output_format: 'mp4' } : {}),
 				ratio: frames || !HAPPYWAN_RATIOS.includes(ratio) ? 'adaptive' : ratio,
 				duration: duration ?? -1,
 				audio: optionalBooleanParam(params.generate_audio ?? params.audio) ?? true,

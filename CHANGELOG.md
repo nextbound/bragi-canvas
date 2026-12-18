@@ -6,6 +6,10 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.64.0 — 2026-12-18
+
+- Choose 4K SDR or 4K HDR for Happywan on Alibaba Cloud Model Studio. Both options use HappyWan Prime and save 10-bit HEVC MP4 video; existing resolution options and Pika behavior are unchanged.
+
 ## 1.63.1 — 2026-12-17
 
 - Keep your current tab active when an MCP client opens a saved canvas, even when Obsidian normally focuses new tabs. An empty tab stays available for your own work.
