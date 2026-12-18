@@ -791,6 +791,7 @@ export function showGenerateBar(
 		}
 		// Keep Wand Vega selectable so the run button can explain incompatible connections.
 		if (m.supportedProviders.tokenhub) return true
+		if (m.id === 'pixverse-v7') return upstreamPdfCount === 0
 		// No special inputs — only text-to-video models can run without refs.
 		if (upstreamImageCount === 0 && upstreamVideoCount === 0) return m.modes.includes('text-to-video')
 		// Has video input — needs a video-input mode. Motion Control also qualifies,
@@ -1009,7 +1010,7 @@ export function showGenerateBar(
 				return
 			}
 			if (!prompt && !kling4PromptOptional(selectedModel.id, selectedMode)
-				&& !allowsEmptyPrompt(selectedModel.id, selectedMode, upstreamImageCount, upstreamVideoCount + upstreamAudioCount, upstreamPdfCount, provider)
+				&& !allowsEmptyPrompt(selectedModel.id, selectedMode, upstreamImageCount, upstreamVideoCount + upstreamAudioCount, upstreamPdfCount, provider, upstreamAudioCount)
 				&& !(canvas && (await getOrderedPrompts(canvas, node, app)).some(text => text.trim()))) {
 				new Notice('Bragi canvas: no prompt found in this node')
 				return

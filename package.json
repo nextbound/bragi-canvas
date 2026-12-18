@@ -78,7 +78,8 @@
     "check:english": "node scripts/check-english.mjs",
     "test:wan-prime-vidu": "node scripts/verify-wan-prime-vidu.mjs",
     "test:kling4": "node scripts/verify-kling4.mjs",
-    "test:sandai-magi-2": "node scripts/verify-sandai-magi-2.mjs"
+    "test:sandai-magi-2": "node scripts/verify-sandai-magi-2.mjs",
+    "test:apimart-pixverse": "node scripts/verify-apimart-pixverse.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",

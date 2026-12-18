@@ -326,3 +326,9 @@ Sources: [Wan 3.0 API](https://www.alibabacloud.com/help/en/model-studio/wan3-vi
 Keep the opt-in catalog and API ID `muse-video-2-ext` separate from legacy `muse-video-ext`. Use explicit generation types: `text_to_video`, `first_frame` (one image), `first_last` (two images ordered opening then ending), and `reference` (1–10 images). Require a prompt in every mode, submit 4–30 whole seconds, use the 720p target, and accept Auto or the eight documented ratios. Audio defaults on; send the boolean `generate_audio`. Local image inputs use the same validated Bragi Relay path and 11 MiB combined original-file limit. Video, audio and PDF inputs, editing and extension are not exposed in Bragi. Use one idempotency key per submission and reuse the standard APIMart task poll. Do not change legacy request defaults.
 
 Source: [APIMart Muse Video 2.0 Ext API](https://docs.apimart.ai/en/api-reference/videos/muse-video-ext/generation).
+
+## PixVerse V7 (APIMart)
+
+The opt-in PixVerse V7 entry sends model ID pixverse-v7 to the existing async APIMart video endpoint. Text input requires a prompt and no media; first-frame sends exactly one image and follows its framing. Fusion accepts image, video, and audio references. Explicitly select reference-to-video to use one image as a reference rather than a first frame. Use @Image1, @Video1, and @Audio1 to address the ordered media. Fusion with images or video needs a prompt; audio-only Fusion does not. Auto omits the ratio and lets the provider choose the mode-specific default. Select 3–60 whole seconds, 480p through 2K, and optional output audio. Local references use the temporary Bragi Relay. Each clip must be at least 3 seconds and total at most 30 seconds per media type.
+
+Source: [APIMart PixVerse V7](https://docs.apimart.ai/en/api-reference/videos/pixverse-v7/generation).

@@ -11,6 +11,8 @@ import { buildApimartKlingOmniRequest, KLING_OMNI_MODEL_ID } from './kling-omni-
 import { buildApimartKling4Request, KLING4_MODEL_ID } from './apimart-kling4-payload'
 import { buildApimartMinimaxH3Request, MINIMAX_H3_MODEL_ID } from './apimart-minimax-h3-payload'
 import { buildApimartSeedanceRequest, getApimartSeedanceModel } from './apimart-seedance-payload'
+import { PIXVERSE_V7_ID } from '../models/pixverse'
+import { buildApimartPixverseRequest } from './apimart-pixverse-payload'
 import { buildApimartMuseVideoRequest, buildApimartMuseVideo2Request } from './apimart-muse-video-payload'
 import { buildApimartMuseImageRequest } from './apimart-muse-image-payload'
 import { MUSE_IMAGE_ID } from '../models/muse-image'
@@ -335,6 +337,7 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 		}
 
 		const genMode = stringParam(params?.genMode, '')
+		if (modelId === PIXVERSE_V7_ID) return this.generatePixverse(prompt, params)
 		if (modelId === MUSE_VIDEO_ID || modelId === MUSE_VIDEO_2_ID) return this.generateMuseVideo(modelId, prompt, params)
 		if (modelId === VIDU_Q4_API_MODEL) return this.generateVidu(prompt, params)
 		if (modelId === KLING4_MODEL_ID) return this.generateKling4(prompt, params)
@@ -426,6 +429,26 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 		const data = recordValue(response.json).data
 		const taskId = Array.isArray(data) ? recordValue(data[0]).task_id : undefined
 		if (typeof taskId !== 'string' || !taskId.trim()) throw new Error('APIMart Seedance: no task_id in submit response.')
+		return { done: false, taskId }
+	}
+
+	private async generatePixverse(prompt: string, params?: Record<string, unknown>): Promise<GenerateVideoResult> {
+		const body = buildApimartPixverseRequest(prompt, params)
+		const urls = [
+			...(body.image_urls ?? []),
+			...[...(body.image_references ?? []), ...(body.video_references ?? []), ...(body.audio_references ?? [])].map(item => item.url),
+		]
+		if (!urls.every(isBragiRelayAssetUrl)) throw new Error('PixVerse V7 references must use Bragi Relay asset URLs.')
+		const response = await requestUrl({
+			url: API_BASE + '/videos/generations', method: 'POST',
+			headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + this.apiKey },
+			body: JSON.stringify(body), throw: false,
+		})
+		if (response.status === 401 || response.status === 403) throw new Error('APIMart denied access to PixVerse V7. Check your API key and model access.')
+		if (response.status >= 400) throw new Error('APIMart PixVerse V7: ' + parseApimartError(response))
+		const data = recordValue(response.json).data
+		const taskId = Array.isArray(data) ? recordValue(data[0]).task_id : undefined
+		if (typeof taskId !== 'string' || !taskId.trim()) throw new Error('APIMart PixVerse V7: no task_id in submit response.')
 		return { done: false, taskId }
 	}
 
