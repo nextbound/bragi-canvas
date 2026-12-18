@@ -4,7 +4,7 @@ import { requestUrl } from 'obsidian'
 import { stringParam } from './params'
 import { throwForGoogleError } from './google-errors'
 import {
-	NANO_BANANA_3_API_MODEL_ID, NANO_BANANA_3_MAX_REFERENCES, nanoBanana3AspectRatio, nanoBanana3ImageSize,
+	NANO_BANANA_3_API_MODEL_ID, NANO_BANANA_3_MAX_REFERENCES, nanoBanana3AspectRatio, nanoBanana3Background, nanoBanana3ImageSize,
 } from '../models/nano-banana'
 
 const GEMINI_INLINE_REQUEST_MAX_BYTES = 20_000_000
@@ -41,7 +41,9 @@ export function getNanoBanana3ImageConfig(params: Record<string, unknown> | unde
 	const imageSize = nanoBanana3ImageSize.options.find(option => option.value === requestedSize)?.value
 	if (!aspectRatio) throw new Error('Select a supported aspect ratio for Nano Banana 3.')
 	if (!imageSize) throw new Error('Nano Banana 3 size must be 1K, 2K, or 4K.')
-	return { aspectRatio, imageSize }
+	const background = params?.background ?? nanoBanana3Background.default
+	if (background !== 'auto' && background !== 'transparent') throw new Error('Select Auto or Transparent for the Nano Banana 3 background.')
+	return { aspectRatio, imageSize, ...(background === 'transparent' ? { background: 'TRANSPARENT' } : {}) }
 }
 
 export class GeminiProvider implements ImageProvider {
@@ -63,6 +65,8 @@ export class GeminiProvider implements ImageProvider {
 		const imageConfig = isNanoBanana3
 			? getNanoBanana3ImageConfig(params, refImages.length)
 			: { aspectRatio: params?.aspectRatio || '1:1', imageSize: params?.imageSize || '1K' }
+
+		const transparent = isNanoBanana3 && params?.background === 'transparent'
 
 		const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent`
 
@@ -121,7 +125,7 @@ export class GeminiProvider implements ImageProvider {
 				if (isNanoBanana3) {
 					if (part.thought || part.preview || !inlineData.data.trim() || typeof mimeType !== 'string') continue
 					const finalExtension = FINAL_IMAGE_EXTENSIONS.get(mimeType.split(';', 1)[0].trim().toLowerCase())
-					if (!finalExtension) continue
+					if (!finalExtension || (transparent && finalExtension !== 'png')) continue
 					extension = finalExtension
 				} else {
 					extension = !mimeType || mimeType.includes('png') ? 'png' : 'jpg'
@@ -134,6 +138,7 @@ export class GeminiProvider implements ImageProvider {
 
 		if (!imageBase64) {
 			const suffix = finishReason ? ` (finishReason: ${finishReason})` : ''
+			if (transparent) throw new Error(`Gemini returned no PNG for the transparent background request${suffix}.`)
 			throw new Error(`No image generated in Gemini response${suffix}`)
 		}
 
