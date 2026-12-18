@@ -44,7 +44,7 @@ import { refreshAllThumbnails, removeAllThumbnails, getOrderedImages, getAssetId
 import { refreshAllTextRefs, removeAllTextRefs, getOrderedPrompts } from './text-refs'
 import { getOrderedAudios, refreshAllAudioRefs, removeAllAudioRefs } from './audio-refs'
 import { startEdgeHighlight, stopEdgeHighlight } from './edge-highlight'
-import { startMediaNodeHover, stopMediaNodeHover } from './media-node-hover'
+import { CanvasMedia } from './media-node-hover'
 import { exportCanvas, importCanvas } from './import-export'
 import type { PanelResult } from './panel'
 import type { AudioProvider, VideoProvider, VoiceCloneResult } from './providers/types'
@@ -81,6 +81,7 @@ const ELEVENLABS_VOICE_CHANGER_MODEL_ID = 'eleven_multilingual_sts_v2'
 export default class BragiCanvas extends Plugin {
 	settings: BragiSettings = DEFAULT_SETTINGS
 	private thumbInterval: number | null = null
+	private readonly canvasMedia = new CanvasMedia()
 	private attachmentRedirectStop: (() => void) | null = null
 	taskQueue = new TaskQueue()
 	private mcpServer: BragiMcpServer | null = null
@@ -240,7 +241,7 @@ export default class BragiCanvas extends Plugin {
 		removeAllTextRefs()
 		removeAllAudioRefs()
 		stopEdgeHighlight()
-		stopMediaNodeHover()
+		this.canvasMedia.stop()
 		this.taskQueue.stop()
 		stopGeneratingTicker()
 		if (this.thumbInterval) window.clearInterval(this.thumbInterval)
@@ -392,8 +393,18 @@ export default class BragiCanvas extends Plugin {
 	}
 
 	tryPatchCanvas() {
+		if (this.unloaded) return
+		this.canvasMedia.sync(this.app)
 		const view = this.activeCanvasView()
-		if (!view?.canvas) return
+		if (!view?.canvas) {
+			// Drop the previous view's polling closures when leaving Canvas.
+			if (this.thumbInterval !== null) {
+				window.clearInterval(this.thumbInterval)
+				this.thumbInterval = null
+				stopEdgeHighlight()
+			}
+			return
+		}
 
 		const canvas = view.canvas
 		const canvasPath = (view)?.file?.path
@@ -476,7 +487,6 @@ export default class BragiCanvas extends Plugin {
 
 		// Highlight connected edges on node selection
 		startEdgeHighlight(canvas)
-		startMediaNodeHover(canvas, this.app)
 
 		// Replace right-side canvas control icons + bottom card menu icons
 		const containerEl = (view).containerEl

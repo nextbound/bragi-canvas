@@ -623,6 +623,16 @@
 	border-radius: 0;
 }
 
+/* Reuse rasterized pixels during a zoom. Drop the hint when the scale settles. */
+.canvas.bragi-media-zooming {
+	will-change: transform;
+}
+
+/* Keep handles, labels and interactive nodes on the live Canvas scale. */
+.canvas.bragi-media-zooming > .bragi-media-node:not(:hover, :focus-within, .is-selected, .is-focused, .bragi-inline-tool-target) > .bragi-media-container {
+	--zoom-multiplier: var(--bragi-media-zoom-multiplier);
+}
+
 .canvas-node-content.image-embed,
 .canvas-node-content.media-embed:not(.audio-embed) {
 	display: block;

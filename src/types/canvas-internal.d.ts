@@ -22,7 +22,7 @@ export interface CanvasNode {
 	x: number
 	y: number
 	zIndex: number
-	file?: { path: string }
+	file?: { path: string; stat?: TFile['stat'] }
 	subpath?: string
 	focus(): void
 	getBBox?(): { minX: number; minY: number; maxX: number; maxY: number; width: number; height: number }
@@ -67,6 +67,8 @@ export interface Canvas {
 	selection: Set<CanvasNode>
 	nodes: Map<string, CanvasNode>
 	wrapperEl: HTMLElement | null
+	/** Native layer that owns the viewport's translate/scale transform. */
+	canvasEl?: HTMLElement
 	/** Obsidian internal: center of the current viewport in canvas coordinates. */
 	posCenter?: () => { x: number; y: number }
 	/** Obsidian internal viewport state, present on some Canvas builds. */
