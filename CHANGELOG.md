@@ -4,8 +4,11 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 ## Unreleased
 
-- Show dimensions on hover or focus using media already loaded by Canvas. Reduce repeated style updates on pictures and videos while zooming.
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
+
+## 1.66.1 — 2026-12-18
+
+- Show dimensions on hover or focus using media already loaded by Canvas. Reduce repeated style updates on pictures and videos while zooming.
 
 ## 1.66.0 — 2026-12-18
 
