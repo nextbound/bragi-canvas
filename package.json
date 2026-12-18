@@ -66,6 +66,7 @@
     "test": "node scripts/test.mjs",
     "test:task-recovery": "node scripts/verify-task-recovery.mjs",
     "test:task-wait-states": "node scripts/verify-task-wait-states.mjs",
+    "test:canvas-generation-placement": "node scripts/verify-canvas-generation-placement.mjs",
     "test:multi-canvas": "node scripts/verify-multi-canvas.mjs",
     "test:canvas-media": "node scripts/verify-canvas-media.mjs",
     "test:image-generation-info": "node scripts/verify-image-generation-info.mjs",

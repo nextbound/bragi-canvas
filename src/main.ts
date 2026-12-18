@@ -15,7 +15,7 @@ import { MUSE_IMAGE_ID } from './models/muse-image'
 import { nanoBanana3 } from './models/nano-banana'
 import { getNanoBanana3ImageConfig } from './providers/gemini'
 import { resolveWan30ApiModelId } from './providers/wan30-variant'
-import type { AllCanvasNodeData, CanvasEdgeData } from 'obsidian/canvas'
+import type { CanvasEdgeData } from 'obsidian/canvas'
 import { errorMessage, withTimeout } from './task-errors'
 import type { CanvasView } from './types/canvas-internal'
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access -- Obsidian Canvas internals and provider payloads are runtime-shaped data that this plugin narrows at use sites. */
@@ -27,7 +27,7 @@ import { prepareReferenceUpload, sniffImageMime } from './providers/image-upload
 import { getProvider } from './providers/registry'
 import { getConnectedConfiguredProviderIds, getRefDelivery, resolveApiModelId } from './provider-model-prefs'
 import { TaskQueue, type TaskSnapshot } from './task-queue'
-import { findFreePosition, setGeneratingStatus, getCanvasFromNode, createPlaceholderNode, replacePlaceholderWithFile, replacePlaceholderWithFiles, markNodeFailed, duplicateWithConnections, computeOutputSize, readAspectRatio, sweepInterruptedPlaceholders, rehydrateFailedPlaceholders, stopGeneratingTicker } from './canvas-ops'
+import { placeGeneratedResult, setGeneratingStatus, getCanvasFromNode, createPlaceholderNode, replacePlaceholderWithFile, replacePlaceholderWithFiles, markNodeFailed, duplicateWithConnections, computeOutputSize, readAspectRatio, sweepInterruptedPlaceholders, rehydrateFailedPlaceholders, stopGeneratingTicker } from './canvas-ops'
 import { patchCanvasMenu, unpatchCanvasMenu, removeToolbarButtons, replaceCanvasControlIcons, replaceCanvasCardMenuIcons } from './toolbar'
 import { patchPlaceholderContextMenu, unpatchPlaceholderContextMenu } from './placeholder-context-menu'
 import { openPanoramaViewer } from './panorama'
@@ -1146,24 +1146,25 @@ export default class BragiCanvas extends Plugin {
 				const currentData = canvas.getData()
 				const sourceData = node.getData()
 				const nodeWidth = Math.max(300, sourceData.width)
-				const newNodes: AllCanvasNodeData[] = []
+				let nodes = currentData.nodes
 				const newEdges: CanvasEdgeData[] = []
 
 				for (let i = 0; i < segments.length; i++) {
 					const nodeId = Math.random().toString(36).substring(2, 18)
 					const edgeId = Math.random().toString(36).substring(2, 18)
-					newNodes.push({
+					const placement = placeGeneratedResult(
+						{ ...currentData, nodes }, node, position.x, position.y + i * 220, nodeWidth, 200,
+					)
+					nodes = [...placement.nodes, {
 						id: nodeId,
 						type: 'text',
 						text: segments[i],
 						bragiGenerationProvider: activeProvider,
-						...findFreePosition(
-							{ getData: () => ({ ...currentData, nodes: [...currentData.nodes, ...newNodes] }) },
-							position.x, position.y + i * 220, nodeWidth, 200,
-						),
+						x: placement.x,
+						y: placement.y,
 						width: nodeWidth,
 						height: 200,
-					})
+					}]
 					newEdges.push({
 						id: edgeId,
 						fromNode: node.id,
@@ -1175,7 +1176,7 @@ export default class BragiCanvas extends Plugin {
 				}
 
 				canvas.importData({
-					nodes: [...currentData.nodes, ...newNodes],
+					nodes,
 					edges: [...currentData.edges, ...newEdges],
 				})
 
