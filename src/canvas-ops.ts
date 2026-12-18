@@ -9,6 +9,7 @@ import {
 	type GeneratingOverlayElements,
 	type GeneratingStatus,
 } from './generating-overlay'
+import { getMediaKind } from './canvas-media-kind'
 import { clearIncomingRefAttachments } from './generating-node'
 import { openNodeDetails } from './ui/error-details-modal'
 import { stopSquare19Loader } from './dotm-square-19'
@@ -519,14 +520,23 @@ export function replacePlaceholderWithFile(
 	replacePlaceholderWithFiles(canvas, placeholder, [filePath], sourceNode)
 }
 
+interface ImageResultFile {
+	file: string
+	bragiGenModelName: string
+	bragiGenerationProvider: string
+	bragiGenVersion: string
+	bragiGenSentAt: number
+	bragiGenReceivedAt: number
+}
+
 /** Replace one request placeholder with its completed file outputs. */
 export function replacePlaceholderWithFiles(
 	canvas: Canvas,
 	placeholder: CanvasNode,
-	filePaths: string[],
+	outputs: (string | ImageResultFile)[],
 	sourceNode: CanvasNode,
 ): void {
-	if (!filePaths.length) throw new Error('Generation returned no files.')
+	if (!outputs.length) throw new Error('Generation returned no files.')
 	const live = livePlaceholder(placeholder, canvas)
 	// Reuse the placeholder's exact position AND size — it was sized to match the
 	// output when we created it, so there's no reason to reflow now. This avoids
@@ -546,15 +556,16 @@ export function replacePlaceholderWithFiles(
 
 	const newNodes: AllCanvasNodeData[] = []
 	const newEdges = []
-	for (const [index, filePath] of filePaths.entries()) {
+	const provider = typeof pd.bragiGenerationProvider === 'string' ? { bragiGenerationProvider: pd.bragiGenerationProvider } : {}
+	for (const [index, output] of outputs.entries()) {
 		const nodeId = generateId()
 		const position = index === 0 ? { x, y } : findFreePosition(
 			{ getData: () => ({ ...currentData, nodes: [...currentData.nodes, ...newNodes] }) },
 			x, y + index * (height + PLACEMENT_GAP), width, height,
 		)
 		newNodes.push({
-			id: nodeId, type: 'file', file: filePath, ...position, width, height, color: '',
-			...(typeof pd.bragiGenerationProvider === 'string' ? { bragiGenerationProvider: pd.bragiGenerationProvider } : {}),
+			id: nodeId, type: 'file', ...position, width, height, color: '',
+			...(typeof output === 'string' ? { file: output, ...provider } : output),
 		})
 		newEdges.push({ id: generateId(), fromNode: sourceNode.id, fromSide: 'right' as const, toNode: nodeId, toSide: 'left' as const, toEnd: 'none' as const })
 	}
@@ -655,6 +666,13 @@ export function duplicateWithConnections(canvas: Canvas, node: CanvasNode): Dupl
 	} else if (data.type === 'file') {
 		const nodeId = generateId()
 		const currentData = targetCanvas.getData()
+		// A duplicate of the same image retains its recorded generation fields.
+		const generation: Record<string, unknown> = {}
+		if (getMediaKind(data.file) === 'image') {
+			for (const key of ['bragiGenModelName', 'bragiGenerationProvider', 'bragiGenVersion', 'bragiGenSentAt', 'bragiGenReceivedAt']) {
+				if (data[key] !== undefined) generation[key] = data[key]
+			}
+		}
 		const newNodeData = {
 			id: nodeId,
 			type: 'file' as const,
@@ -665,6 +683,7 @@ export function duplicateWithConnections(canvas: Canvas, node: CanvasNode): Dupl
 			height: data.height,
 			color: data.color || '',
 			subpath: data.subpath,
+			...generation,
 		}
 
 		const incomingEdges = getIncomingEdgeData(targetCanvas, node)

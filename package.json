@@ -1,6 +1,6 @@
 {
   "name": "bragi-canvas",
-  "version": "1.66.1",
+  "version": "1.67.0",
   "description": "Obsidian Canvas AI generation pipeline",
   "license": "MPL-2.0",
   "main": "main.js",
@@ -68,6 +68,7 @@
     "test:task-wait-states": "node scripts/verify-task-wait-states.mjs",
     "test:multi-canvas": "node scripts/verify-multi-canvas.mjs",
     "test:canvas-media": "node scripts/verify-canvas-media.mjs",
+    "test:image-generation-info": "node scripts/verify-image-generation-info.mjs",
     "test:mcp-boundary": "node scripts/verify-mcp-boundary.mjs",
     "test:migration": "node scripts/verify-migration.mjs",
     "test:general-settings": "node scripts/verify-general-settings.mjs",

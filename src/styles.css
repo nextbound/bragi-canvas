@@ -696,6 +696,185 @@
 	}
 }
 
+/* Canvas uses the inverse square root of the viewport scale for native labels. */
+.bragi-media-node > button.bragi-info-button {
+	position: absolute;
+	top: 0;
+	right: 0;
+	z-index: 2;
+	transform-origin: top right;
+	transform: scale(calc(var(--zoom-multiplier, 1) * var(--zoom-multiplier, 1))) translate(-6px, 6px);
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: transparent;
+	box-shadow: none;
+	cursor: pointer;
+	opacity: 0;
+	pointer-events: none;
+}
+
+.bragi-media-node:is(:hover, :focus-within) > .bragi-info-button,
+.bragi-media-node > .bragi-info-button[aria-describedby] {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+.bragi-inline-tool-mode .bragi-info-button {
+	display: none;
+}
+
+.bragi-info-button::before,
+.bragi-info-button::after {
+	content: "";
+	position: absolute;
+	inset: 2px;
+	background: var(--bragi-pano-bg);
+	border-radius: 50%;
+	opacity: 0.54;
+}
+
+.bragi-info-button::after {
+	inset: 7px;
+	opacity: 1;
+	background: #fafafa;
+	mask: var(--bragi-info-icon) center / 18px 18px no-repeat;
+}
+
+.bragi-info-button[aria-describedby]::before {
+	opacity: 0.78;
+}
+
+.bragi-info-button[aria-pressed="true"]::before,
+.bragi-info-button:focus-visible::before {
+	opacity: 0.85;
+	box-shadow: inset 0 0 0 1px #fafafa;
+}
+
+.bragi-info-tooltip {
+	position: absolute;
+	z-index: var(--layer-popover, 30);
+	left: var(--bragi-info-x);
+	top: var(--bragi-info-y);
+	width: min(200px, calc(100% - 12px));
+	max-height: calc(100% - 12px);
+	box-sizing: border-box;
+	padding: 10px 12px;
+	border-radius: 8px;
+	color: #fafafa;
+	background: var(--background-modifier-message);
+	box-shadow: var(--bragi-shadow-sm);
+	font: 400 12px/17px var(--font-interface);
+	pointer-events: auto;
+	user-select: text;
+}
+
+.bragi-info-tooltip.is-constrained {
+	overflow-y: auto;
+}
+
+.bragi-info-tooltip:not(.is-stacked)::before {
+	content: "";
+	position: absolute;
+	left: -6px;
+	top: var(--bragi-info-arrow-y);
+	width: 8.66px;
+	height: 3.75px;
+	background: inherit;
+	mask: var(--bragi-info-arrow) center / contain no-repeat;
+	transform: translateY(-50%) rotate(-90deg);
+}
+
+.bragi-info-tooltip.is-left::before {
+	left: auto;
+	right: -6px;
+	transform: translateY(-50%) rotate(90deg);
+}
+
+/* Bridge the small gap without intercepting the rest of the image. */
+.bragi-info-tooltip:not(.is-stacked)::after {
+	content: "";
+	position: absolute;
+	right: 100%;
+	top: calc(var(--bragi-info-arrow-y) - 16px);
+	width: 18px;
+	height: 32px;
+}
+
+.bragi-info-tooltip.is-left::after {
+	right: auto;
+	left: 100%;
+}
+
+.bragi-info-group {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.bragi-info-group + .bragi-info-group {
+	margin-top: 8px;
+	border-top: 1px solid rgb(250 250 250 / 22%);
+	padding-top: 8px;
+}
+
+.bragi-info-row {
+	display: flex;
+	gap: 12px;
+	justify-content: space-between;
+	align-items: center;
+}
+
+.bragi-info-row > :first-child {
+	flex: none;
+	opacity: 0.74;
+}
+
+.bragi-info-row > :last-child {
+	font-weight: 500;
+	text-align: right;
+	overflow-wrap: anywhere;
+}
+
+.bragi-info-row.is-date {
+	min-height: 19px;
+}
+
+.bragi-info-row.is-date > :first-child {
+	font-weight: 500;
+	opacity: 1;
+}
+
+.bragi-info-row.is-date > :last-child {
+	opacity: 0.76;
+	font-weight: 400;
+}
+
+.bragi-info-row.is-time {
+	min-height: 20px;
+}
+
+.bragi-info-row.is-time > :first-child {
+	opacity: 0.84;
+}
+
+.bragi-info-row.is-time > :last-child {
+	font: 500 13px/19px var(--font-monospace);
+	font-variant-numeric: tabular-nums;
+	white-space: pre-wrap;
+}
+
+.bragi-info-row.is-extended {
+	gap: 8px;
+	font-size: 11px;
+}
+
+.bragi-info-row.is-extended > :last-child {
+	font-size: inherit;
+}
+
 /* ── Bragi Canvas — Canvas Edge (connection lines) ──────────────────── */
 /*
  * Default edges: --bragi-edge-default. User-set colors (mod-canvas-color-*):

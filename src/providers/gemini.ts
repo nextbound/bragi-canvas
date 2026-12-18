@@ -152,6 +152,6 @@ export class GeminiProvider implements ImageProvider {
 		const binary = Uint8Array.from(atob(imageBase64), c => c.charCodeAt(0))
 		await adapter.writeBinary(filePath, binary.buffer)
 
-		return { filePath }
+		return { filePath, receivedAt: timestamp }
 	}
 }

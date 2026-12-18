@@ -1059,10 +1059,18 @@ export default class BragiCanvas extends Plugin {
 				}
 				const imgParams = { ...params, modelId: apiModelId, refImages }
 				showStage('Generating image')
+				// Capture once, before the provider queues, polls or retries this request.
+				const request = {
+					bragiGenModelName: model.name,
+					bragiGenerationProvider: activeProvider,
+					bragiGenVersion: this.manifest?.version,
+					bragiGenSentAt: Date.now(),
+				}
 				const genResult = await provider.generateImage(finalPrompt, imgParams, model.id)
-
-				const files = [genResult.filePath, ...(genResult.additionalFilePaths ?? [])]
-				for (const file of files) this.rememberGeneratedAsset(file, canvasPath)
+				const files = [genResult, ...(genResult.additionalImages ?? [])].map(({ filePath, receivedAt }) => ({
+					file: filePath, ...request, bragiGenReceivedAt: receivedAt,
+				}))
+				for (const { file } of files) this.rememberGeneratedAsset(file, canvasPath)
 				if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, files, node)
 				new Notice(genResult.warning ?? (files.length === 1 ? 'Image ready' : `Images ready (${files.length})`))
 

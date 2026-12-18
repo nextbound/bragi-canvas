@@ -84,6 +84,7 @@ export class RunPodFluxImageProvider implements ImageProvider {
 
 		const outputBytes = extracted.bytes || (extracted.url ? await this.downloadImage(extracted.url) : null)
 		if (!outputBytes) throw new Error('RunPod: image output could not be decoded')
+		const receivedAt = Date.now()
 		const extension = extracted.extension || outputFormat
 
 		const fileName = `runpod_${safeId(modelId)}_${Date.now()}.${extension}`
@@ -93,7 +94,7 @@ export class RunPodFluxImageProvider implements ImageProvider {
 			await adapter.mkdir(this.outputDir)
 		}
 		await adapter.writeBinary(filePath, outputBytes)
-		return { filePath }
+		return { filePath, receivedAt }
 	}
 
 	private async run(input: Record<string, unknown>): Promise<RunPodResponse> {

@@ -132,9 +132,9 @@ export class SeedreamProvider implements ImageProvider {
 
 		// Save image to vault. Seedream returns JPEG by default, so name the file after the
 		// bytes it actually received instead of assuming PNG.
+		const timestamp = Date.now()
 		const binary = Uint8Array.from(atob(imageBase64), c => c.charCodeAt(0))
 		const ext = sniffImageMime(binary.buffer) === 'image/jpeg' ? 'jpg' : 'png'
-		const timestamp = Date.now()
 		const fileName = `img_${timestamp}.${ext}`
 		const filePath = `${this.outputDir}/${fileName}`
 
@@ -145,7 +145,7 @@ export class SeedreamProvider implements ImageProvider {
 
 		await adapter.writeBinary(filePath, binary.buffer)
 
-		return { filePath }
+		return { filePath, receivedAt: timestamp }
 	}
 }
 
