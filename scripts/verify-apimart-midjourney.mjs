@@ -29,7 +29,12 @@ assert.throws(() => buildApimartMidjourneyRequest('Test --repeat 2', {}, []), /B
 assert.throws(() => buildApimartMidjourneyRequest('Test --r 2', {}, []), /Bragi count control/)
 
 const paths = []
-const app = { vault: { adapter: { exists: async () => true, writeBinary: async path => paths.push(path) } } }
+const start = Date.now()
+let clock = start
+const app = { vault: { adapter: {
+	exists: async () => true,
+	writeBinary: async path => { paths.push(path); clock += 500 },
+} } }
 const provider = new APIMartProvider('test-key', app, 'assets')
 const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]).buffer
 const jpeg = new Uint8Array([255, 216, 255, 224]).buffer
@@ -49,6 +54,7 @@ globalThis.bragiMidjourneyRequest = async options => {
 		return response(200, { data: ++submissions === 1 ? [{ task_id: 'task_test' }] : { task_id: 'task_test' } })
 	}
 	if (options.url.endsWith('/tasks/task_test')) {
+		clock += 1000
 		if (++statusReads === 1) return response(503)
 		return response(200, { data: { status: 'completed', result: { images: [{ url: [url('grid')] }] } } })
 	}
@@ -57,23 +63,35 @@ globalThis.bragiMidjourneyRequest = async options => {
 		: response(502)
 	assert.equal(options.headers, undefined)
 	if (options.url === url('second') && !secondDownloadWorks) return response(403)
+	// The first URL finishes last. Keep the timestamp paired with its own file.
+	if (options.url === url('first')) await new Promise(resolve => setImmediate(resolve))
+	clock += 100
 	return response(200, {}, options.url === url('second') ? jpeg : png)
 }
 
 const options = { modelId: 'midjourney', version: 'v8.2', refImages: [styleImage], reference_kind: 'style', style: 'raw', speed: 'fast', ar: '16:9', stylize: '250' }
-const result = await provider.generateImage('Clay fox', options)
-assert.deepEqual([result.filePath, ...result.additionalFilePaths], ['assets/mj_task_test_1.png', 'assets/mj_task_test_2.jpg'])
-assert.deepEqual(paths, [result.filePath, ...result.additionalFilePaths])
+const now = Date.now
+let result
+try {
+	Date.now = () => clock
+	result = await provider.generateImage('Clay fox', options)
+} finally {
+	Date.now = now
+}
+const outputs = [result, ...result.additionalImages]
+assert.deepEqual(outputs.map(image => image.filePath), ['assets/mj_task_test_1.png', 'assets/mj_task_test_2.jpg'])
+assert.deepEqual(paths, outputs.map(image => image.filePath).reverse())
+assert.deepEqual(outputs.map(image => image.receivedAt - start), [2700, 2100])
 assert.equal(submissions, 1)
 assert.equal(statusReads, 2)
 
 secondDownloadWorks = false
 const partial = await provider.generateImage('Clay fox', options)
-assert.deepEqual(partial.additionalFilePaths, [])
+assert.deepEqual(partial.additionalImages, [])
 assert.match(partial.warning, /Saved 1 of 2 Midjourney images \(task task_test\)/)
 
 detailAvailable = false
 const fallback = await provider.generateImage('Clay fox', options)
 assert.match(fallback.filePath, /mj_task_test_1\.png$/)
-assert.deepEqual(fallback.additionalFilePaths, [])
+assert.deepEqual(fallback.additionalImages, [])
 console.log('APIMart Midjourney request, polling, and image result checks passed.')

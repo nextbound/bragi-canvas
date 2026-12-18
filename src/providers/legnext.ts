@@ -153,7 +153,7 @@ export class LegnextProvider implements ImageProvider {
 		}
 
 		await adapter.writeBinary(filePath, imgResponse.arrayBuffer)
-		return { filePath }
+		return { filePath, receivedAt: timestamp }
 	}
 
 	private async pollForResult(jobId: string): Promise<string> {

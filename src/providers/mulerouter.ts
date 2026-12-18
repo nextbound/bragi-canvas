@@ -245,11 +245,12 @@ export class MuleRouterImageProvider implements ImageProvider {
 
 	private async downloadImage(url: string, basename: string): Promise<GenerateImageResult> {
 		const resp = await requestUrl({ url })
+		const receivedAt = Date.now()
 		const adapter = this.app.vault.adapter
 		if (!await adapter.exists(this.outputDir)) await adapter.mkdir(this.outputDir)
 		const filePath = `${this.outputDir}/mulerouter_${basename}_${Date.now()}.${imageExtFromUrl(url)}`
 		await adapter.writeBinary(filePath, resp.arrayBuffer)
-		return { filePath }
+		return { filePath, receivedAt }
 	}
 }
 

@@ -268,7 +268,7 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 			const mime = sniffImageMime(arrayBuffer)
 			if (!mime) throw new Error('The result could not be recognized as an image.')
 			const fileName = `apimart_muse_${encodeURIComponent(taskId)}.${extensionFromMime(mime, 'image')}`
-			return await this.writeBytes(new Uint8Array(arrayBuffer), fileName)
+			return await this.writeBytes(new Uint8Array(arrayBuffer), Date.now(), fileName)
 		} catch (error) {
 			throw new Error(`APIMart Muse Image task ${taskId}: ${errorMessage(error)}`)
 		}
@@ -310,17 +310,18 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 			const outputId = taskId.replace(/[^a-z\d_-]/gi, '_')
 			const settled = await Promise.allSettled(urls.map(async (url, index) => {
 				const response = await pollRequest({ url })
+				const receivedAt = Date.now()
 				const mime = sniffImageMime(response.arrayBuffer)
 				if (!mime) throw new Error('Midjourney returned an invalid image.')
 				const filePath = `${this.outputDir}/mj_${outputId}_${index + 1}.${extensionFromMime(mime, 'image')}`
 				await writeTaskResult(adapter, filePath, response.arrayBuffer)
-				return filePath
+				return { filePath, receivedAt }
 			}))
 			const files = settled.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])
 			if (!files.length) throw new Error('Could not download any result images.')
-			const [filePath, ...additionalFilePaths] = files
+			const [first, ...additionalImages] = files
 			const warning = files.length === urls.length ? undefined : `Saved ${files.length} of ${urls.length} Midjourney images (task ${taskId}).`
-			return { filePath, additionalFilePaths, warning }
+			return { ...first, additionalImages, warning }
 		} catch (error) {
 			throw new Error(`APIMart Midjourney task ${taskId}: ${error instanceof Error ? error.message : 'Could not retrieve the images.'}`)
 		}
@@ -691,18 +692,19 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 	}
 
 	private async writeB64(b64: string): Promise<GenerateImageResult> {
+		const receivedAt = Date.now()
 		const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
-		return this.writeBytes(bytes)
+		return this.writeBytes(bytes, receivedAt)
 	}
 
-	private async writeBytes(bytes: Uint8Array, fileName = `img_${Date.now()}.png`): Promise<GenerateImageResult> {
+	private async writeBytes(bytes: Uint8Array, receivedAt = Date.now(), fileName = `img_${receivedAt}.png`): Promise<GenerateImageResult> {
 		const filePath = `${this.outputDir}/${fileName}`
 		const adapter = this.app.vault.adapter
 		if (!await adapter.exists(this.outputDir)) {
 			await adapter.mkdir(this.outputDir)
 		}
 		await adapter.writeBinary(filePath, new Uint8Array(bytes).buffer)
-		return { filePath }
+		return { filePath, receivedAt }
 	}
 
 	private async downloadVideo(url: string): Promise<string> {

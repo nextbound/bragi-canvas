@@ -475,6 +475,7 @@ export class SvNewApiImageProvider implements ImageProvider {
 	}
 
 	private async saveImage(source: string): Promise<GenerateImageResult> {
+		const receivedAt = Date.now()
 		const adapter = this.app.vault.adapter
 		if (!await adapter.exists(this.outputDir)) await adapter.mkdir(this.outputDir)
 
@@ -483,16 +484,17 @@ export class SvNewApiImageProvider implements ImageProvider {
 			if (!decoded) throw new Error('SV NewAPI image: invalid data URI')
 			const filePath = `${this.outputDir}/svnewapi_${Date.now()}.${decoded.ext}`
 			await adapter.writeBinary(filePath, copyToArrayBuffer(decoded.bytes))
-			return { filePath }
+			return { filePath, receivedAt }
 		}
 
 		if (!isHttpUrl(source)) throw new Error('SV NewAPI image: unsupported image source')
 		const imageResp = await requestUrl({ url: source })
+		const downloadedAt = Date.now()
 		const mime = stringParam(imageResp.headers?.['content-type'] || imageResp.headers?.['Content-Type']).split(';')[0].toLowerCase()
 		const ext = ['image/png', 'image/jpeg', 'image/webp'].includes(mime) ? extensionForMime(mime) : imageExtFromUrl(source)
 		const filePath = `${this.outputDir}/svnewapi_${Date.now()}.${ext}`
 		await adapter.writeBinary(filePath, imageResp.arrayBuffer)
-		return { filePath }
+		return { filePath, receivedAt: downloadedAt }
 	}
 }
 

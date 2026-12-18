@@ -1,28 +1,18 @@
 import { around } from 'monkey-around'
 import type { App } from 'obsidian'
 import type { Canvas, CanvasNode, CanvasView } from './types/canvas-internal'
+import { getMediaKind, type MediaKind } from './canvas-media-kind'
 import { watchMediaZoom } from './canvas-media-zoom'
-
-const IMAGE_EXT = /\.(png|jpe?g|webp|gif|svg|bmp|avif)$/i
-const VIDEO_EXT = /\.(mp4|mov|webm|mkv|m4v)$/i
-const AUDIO_EXT = /\.(mp3|wav|flac|m4a|ogg|aac|opus)$/i
+import { ImageGenerationTooltip } from './ui/image-generation-tooltip'
 
 const MEDIA_NODE_CLASS = 'bragi-media-node'
 const MEDIA_CONTAINER_CLASS = 'bragi-media-container'
 const META_LABEL_CLASS = 'bragi-media-meta-label'
 
-type MediaKind = 'image' | 'video' | 'audio'
 type FileNode = CanvasNode & { labelEl?: HTMLElement }
 type FileNodePrototype = {
 	render: (...args: unknown[]) => unknown
 	updateNodeLabel: (...args: unknown[]) => unknown
-}
-
-function getMediaKind(filePath: string): MediaKind | null {
-	if (IMAGE_EXT.test(filePath)) return 'image'
-	if (VIDEO_EXT.test(filePath)) return 'video'
-	if (AUDIO_EXT.test(filePath)) return 'audio'
-	return null
 }
 
 function formatExtensionLabel(filePath: string): string {
@@ -121,6 +111,7 @@ function watchHover(app: App, canvas: Canvas, wrapper: HTMLElement, nodes: WeakM
 interface MediaBinding {
 	wrapper: HTMLElement
 	layer?: HTMLElement
+	info: ImageGenerationTooltip
 	dispose: () => void
 }
 
@@ -161,13 +152,14 @@ export class CanvasMedia {
 		const layer = canvas.canvasEl
 		// A hot reload from a separate settings window can leave legacy labels behind.
 		wrapper.querySelectorAll(`.${META_LABEL_CLASS}[data-meta-key]`).forEach(el => el.remove())
+		const info = new ImageGenerationTooltip(wrapper)
 		const stopHover = watchHover(app, canvas, wrapper, this.nodes)
 		const stopZoom = layer && watchMediaZoom(canvas, layer)
 		const register = (node: CanvasNode) => {
 			const data = node.getData()
 			if (data.type !== 'file') return
 			this.patchFileNode(node)
-			this.decorate(node, data)
+			this.decorate(node, info, data)
 		}
 
 		// A new board may have no file nodes until the first drop or MCP import.
@@ -180,23 +172,26 @@ export class CanvasMedia {
 		})
 		for (const node of canvas.nodes.values()) register(node)
 		return {
-			wrapper, layer,
+			wrapper, layer, info,
 			dispose: () => {
 				if (unpatch) unpatch()
 				stopHover()
 				stopZoom?.()
-				for (const node of canvas.nodes.values()) this.clear(node)
+				info.close()
+				for (const node of canvas.nodes.values()) this.clear(node, info)
 			},
 		}
 	}
 
-	private decorate(node: FileNode, data = node.getData()): void {
-		if (data.type !== 'file') return this.clear(node)
+	private decorate(node: FileNode, info: ImageGenerationTooltip, data = node.getData()): void {
+		if (data.type !== 'file') return this.clear(node, info)
 		const kind = getMediaKind(data.file)
-		if (!kind) return this.clear(node)
+		if (!kind) return this.clear(node, info)
 		const el = node.nodeEl
 		if (!el) return
 		this.nodes.set(el, node)
+		if (kind === 'image') info.sync(node, data)
+		else info.clear(el)
 		if (!el.classList.contains(MEDIA_NODE_CLASS)) el.classList.add(MEDIA_NODE_CLASS)
 		node.containerEl?.classList.toggle(MEDIA_CONTAINER_CLASS, kind !== 'audio')
 		const label = this.nativeLabel(node)
@@ -207,9 +202,10 @@ export class CanvasMedia {
 		}
 	}
 
-	private clear(node: FileNode): void {
+	private clear(node: FileNode, info: ImageGenerationTooltip): void {
 		const el = node.nodeEl
 		if (!el || !this.nodes.delete(el)) return
+		info.clear(el)
 		el.classList.remove(MEDIA_NODE_CLASS)
 		node.containerEl?.classList.remove(MEDIA_CONTAINER_CLASS)
 		el.querySelector(`:scope > .${META_LABEL_CLASS}`)?.remove()
@@ -229,7 +225,8 @@ export class CanvasMedia {
 		const proto = Object.getPrototypeOf(sample) as FileNodePrototype | null
 		if (!proto?.render || !proto.updateNodeLabel || this.patches.has(proto)) return
 		const decorate = (node: CanvasNode) => {
-			if (this.bindings.has(node.canvas)) this.decorate(node)
+			const binding = this.bindings.get(node.canvas)
+			if (binding) this.decorate(node, binding.info)
 		}
 		const afterRender = (next: (...args: unknown[]) => unknown) => function (this: CanvasNode, ...args: unknown[]) {
 			const result = next.apply(this, args)

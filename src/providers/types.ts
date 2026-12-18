@@ -1,9 +1,14 @@
 import type { SeedanceDraftMetadata, SeedanceFinalResolution } from '../seedance-draft'
 import type { AudioMode } from '../models/types'
 
-export interface GenerateImageResult {
+export interface GeneratedImage {
 	filePath: string
-	additionalFilePaths?: string[]
+	/** Wall time when this image reached the client, before writing it to the vault. */
+	receivedAt: number
+}
+
+export interface GenerateImageResult extends GeneratedImage {
+	additionalImages?: GeneratedImage[]
 	warning?: string
 }
 
