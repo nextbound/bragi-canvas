@@ -9,6 +9,7 @@ import {
 	type GeneratingOverlayElements,
 	type GeneratingStatus,
 } from './generating-overlay'
+import { applyGenerationFramePlacement, planFramedGeneration } from './canvas-generation-placement'
 import { getMediaKind } from './canvas-media-kind'
 import { clearIncomingRefAttachments } from './generating-node'
 import { openNodeDetails } from './ui/error-details-modal'
@@ -167,6 +168,25 @@ export function findFreePosition(
 	// Fallback: far below everything (should never happen given 1681 candidates)
 	const maxY = existing.reduce((m, e) => Math.max(m, e.y + e.h), initialY)
 	return { x: initialX, y: maxY + PLACEMENT_GAP }
+}
+
+/** Keep a generated node in its source frame without treating that frame as solid. */
+export function placeGeneratedResult(
+	data: ReturnType<Canvas['getData']>,
+	source: CanvasNode,
+	x: number, y: number, width: number, height: number,
+	requireRoom = false,
+): { x: number; y: number; nodes: AllCanvasNodeData[] } {
+	const sourceData = data.nodes.find(node => node.id === source.id) ?? source.getData()
+	const plan = planFramedGeneration(data.nodes, sourceData, { x, y }, width, height)
+	if (plan.placement) return {
+		x: plan.placement.x, y: plan.placement.y,
+		nodes: applyGenerationFramePlacement(data.nodes, plan.placement),
+	}
+	if (plan.framed && requireRoom) throw new Error('There is no room in this frame. Resize the frame or move some nodes, then generate again.')
+	// Concurrent edits or a split response can consume the original space.
+	// Keep completed outputs on the canvas rather than dropping paid results.
+	return { ...findFreePosition({ getData: () => data }, x, y, width, height), nodes: data.nodes }
 }
 
 // ── Generating overlay + ticker ──────────────────────────────────────────
@@ -461,7 +481,8 @@ export function createPlaceholderNode(
 	const h = targetSize?.h ?? 300
 	const initialX = sourceData.x + sourceData.width + 50
 	const initialY = sourceData.y
-	const { x, y } = findFreePosition(canvas, initialX, initialY, w, h)
+	const data = canvas.getData()
+	const { x, y, nodes: placementNodes } = placeGeneratedResult(data, sourceNode, initialX, initialY, w, h, true)
 
 	const node = canvas.createTextNode({
 		text: '',
@@ -477,9 +498,10 @@ export function createPlaceholderNode(
 	// importData with a stale nodes snapshot can otherwise clobber custom
 	// fields like bragiGenerating.
 	const currentData = canvas.getData()
+	const resized = placementNodes === data.nodes ? null : placementNodes.find((node, i) => node !== data.nodes[i])
 	const edgeId = generateId()
 	canvas.importData({
-		nodes: currentData.nodes,
+		nodes: resized ? currentData.nodes.map(node => node.id === resized.id ? resized : node) : currentData.nodes,
 		edges: [...currentData.edges, {
 			id: edgeId,
 			fromNode: sourceNode.id,
@@ -554,24 +576,23 @@ export function replacePlaceholderWithFiles(
 
 	const currentData = canvas.getData()
 
-	const newNodes: AllCanvasNodeData[] = []
+	let nodes = currentData.nodes
 	const newEdges = []
 	const provider = typeof pd.bragiGenerationProvider === 'string' ? { bragiGenerationProvider: pd.bragiGenerationProvider } : {}
 	for (const [index, output] of outputs.entries()) {
 		const nodeId = generateId()
-		const position = index === 0 ? { x, y } : findFreePosition(
-			{ getData: () => ({ ...currentData, nodes: [...currentData.nodes, ...newNodes] }) },
-			x, y + index * (height + PLACEMENT_GAP), width, height,
+		const position = index === 0 ? { x, y, nodes } : placeGeneratedResult(
+			{ ...currentData, nodes }, sourceNode, x, y + index * (height + PLACEMENT_GAP), width, height,
 		)
-		newNodes.push({
-			id: nodeId, type: 'file', ...position, width, height, color: '',
+		nodes = [...position.nodes, {
+			id: nodeId, type: 'file', x: position.x, y: position.y, width, height, color: '',
 			...(typeof output === 'string' ? { file: output, ...provider } : output),
-		})
+		}]
 		newEdges.push({ id: generateId(), fromNode: sourceNode.id, fromSide: 'right' as const, toNode: nodeId, toSide: 'left' as const, toEnd: 'none' as const })
 	}
 
 	canvas.importData({
-		nodes: [...currentData.nodes, ...newNodes],
+		nodes,
 		edges: [...currentData.edges, ...newEdges],
 	})
 
