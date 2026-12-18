@@ -4,6 +4,7 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 ## Unreleased
 
+- Dubbing and Separate the soundtrack now check for audio before opening the video tools or creating a result node. Videos without audio show a notice instead of leaving a failed task on the canvas.
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
 ## 1.66.0 — 2026-12-18

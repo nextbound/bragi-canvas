@@ -145,7 +145,7 @@ try {
 
 	// The video toolbar actions follow the model's active provider instead of assuming BytePlus.
 	const main = await readFile('src/main.ts', 'utf8')
-	const action = main.slice(main.indexOf('private openVideoAudioAction'), main.indexOf('private canFinalizeDraftNode'))
+	const action = main.slice(main.search(/private (?:async )?openVideoAudioAction\(/), main.indexOf('private canFinalizeDraftNode'))
 	assert.match(action, /activeProvider: provider, apiModelId: resolveApiModelId\(this\.settings, provider, model\)/)
 	assert.doesNotMatch(action, /'byteplus'/)
 	assert.match(main, /return provider === 'byteplus' \|\| provider === 'svnewapi' \? provider : null/)
