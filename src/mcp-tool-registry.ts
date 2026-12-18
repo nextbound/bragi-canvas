@@ -12,6 +12,7 @@ import type { PanelResult } from './panel'
 import { getModelById, getActiveProvider, getEnabledModels, getProviderModes } from './models/index'
 import { applyProviderOverride, applyVersionOptions, getModelVersionParam, paramSupportsVersion } from './models/params'
 import { legacyMidjourneyVersion, MIDJOURNEY_ID } from './models/midjourney'
+import { PIXVERSE_V7_ID } from './models/pixverse'
 import { MUSE_VIDEO_ID, MUSE_VIDEO_2_ID } from './models/muse-video'
 import { getTextInputCapability, listSupportedInputLabels, listUnsupportedInputLabels } from './models/text-input-capabilities'
 import { getConnectedConfiguredProviderIds, resolveApiModelId } from './provider-model-prefs'
@@ -565,12 +566,12 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 		canvasTool({
 			category: 'Generation',
 			name: 'generate',
-			description: 'Trigger AI generation on a node. Use a text or .md prompt node. Supported Kling 4.0, Vidu Q4 Preview, MAGI-2, and Wand Vega media modes permit empty text with valid references. Connect upstream nodes for media or additional prompt text. Returns immediately for sync results (image/text) or with a task status for async results (video).',
+			description: 'Trigger AI generation on a node. Use a text or .md prompt node. Supported Kling 4.0, Vidu Q4 Preview, MAGI-2, Wand Vega, and PixVerse V7 media modes permit empty text with valid references. Connect upstream nodes for media or additional prompt text. Returns immediately for sync results (image/text) or with a task status for async results (video).',
 			inputSchema: {
 				nodeId: z.string().describe('ID of a text or Markdown prompt node; supported Kling 4.0, Vidu, MAGI-2, and Wand Vega modes allow empty text'),
 				modelId: z.string().describe('Model ID (from list_models)'),
 				provider: z.string().min(1).optional().describe('Connected provider ID from list_models.providers. Defaults to the model default provider in settings.'),
-				mode: z.string().optional().describe('Generation mode (e.g. text-to-image, first-frame, tts). Defaults to the first provider mode. Vidu Q4 Preview, MAGI-2, and Wand Vega infer from references.'),
+				mode: z.string().optional().describe('Generation mode (e.g. text-to-image, first-frame, tts). Defaults to the first provider mode. Vidu Q4 Preview, MAGI-2, Wand Vega, and PixVerse V7 infer from references.'),
 				params: z.record(z.union([z.string(), z.number()])).optional().describe('Model-specific parameters (from list_models params)'),
 				batchCount: z.number().optional().default(1).describe('Number of parallel generations (1-4)'),
 			},
@@ -616,11 +617,12 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 					throw new Error(`Mode "${mode}" is not supported by ${provider} for ${modelId}. Supported modes: ${providerModes.join(', ')}`)
 				}
 				const isMuseVideo = model.id === MUSE_VIDEO_ID || model.id === MUSE_VIDEO_2_ID
+				const isPixverse = model.id === PIXVERSE_V7_ID
 				const isTokenHub = provider === 'tokenhub'
 				if (isTokenHub && params && Object.keys(params).some(key => !model.params.some(param => param.id === key))) {
 					throw new Error('An unsupported Wand Vega parameter was supplied. Connect media references with canvas arrows.')
 				}
-				const inferFromUpstream = (model.id === HAPPYWAN_ID && provider === 'dashscope') || isMuseVideo || isTokenHub || model.id === 'vidu-q4-preview' || model.id === 'magi-2' || model.id === 'seed-audio-1.5'
+				const inferFromUpstream = (model.id === HAPPYWAN_ID && provider === 'dashscope') || isMuseVideo || isPixverse || isTokenHub || model.id === 'vidu-q4-preview' || model.id === 'magi-2' || model.id === 'seed-audio-1.5'
 				const promptInputs = inferFromUpstream ? getUpstreamInputs(canvas, node) : null
 				const selectedMode = (mode as Mode) || (promptInputs
 					? inferMode(providerModes, getOrderedImages(canvas, node).length, promptInputs.videos.length, promptInputs.audios.length)
@@ -630,7 +632,7 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 					&& !kling4PromptOptional(model.id, selectedMode)
 					&& !(promptInputs && allowsEmptyPrompt(
 						model.id, selectedMode, getOrderedImages(canvas, node).length,
-						promptInputs.videos.length + promptInputs.audios.length, promptInputs.pdfs.length, provider,
+						promptInputs.videos.length + promptInputs.audios.length, promptInputs.pdfs.length, provider, promptInputs.audios.length,
 					))
 					&& !(await getOrderedPrompts(canvas, node, ctx.app)).some(text => text.trim())
 				) throw new Error('Node contains no prompt text')
@@ -658,7 +660,7 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 						throw new Error(`Value "${value}" is not supported for ${p.label} in ${model.name} ${version}.`)
 					}
 					resolvedParams[p.id] = (p.type === 'range' || p.type === 'number')
-						? model.id === 'kling-4.0' || isMuseVideo ? value : normalizeNumericParamValue(p, value)
+						? model.id === 'kling-4.0' || isMuseVideo || isPixverse ? value : normalizeNumericParamValue(p, value)
 						: value
 				}
 

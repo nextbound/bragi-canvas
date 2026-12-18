@@ -8,6 +8,7 @@ import { validateSandAiInputs } from './providers/sandai'
 import { buildApimartSeedanceRequest, getApimartSeedanceModel } from './providers/apimart-seedance-payload'
 import { buildApimartViduRequest } from './providers/apimart-vidu-payload'
 import { buildApimartMuseImageRequest } from './providers/apimart-muse-image-payload'
+import { buildApimartPixverseRequest, validatePixverseDurations } from './providers/apimart-pixverse-payload'
 import { buildApimartMuseVideoRequest, buildApimartMuseVideo2Request } from './providers/apimart-muse-video-payload'
 import { prepareMuseReferenceImages } from './muse-references'
 import { MUSE_IMAGE_ID } from './models/muse-image'
@@ -524,7 +525,7 @@ export default class BragiCanvas extends Plugin {
 			}
 			if (!prompt && !kling4PromptOptional(result.model.id, result.mode)) {
 				const upstream = getUpstreamInputs(getCanvasFromNode(node), node)
-				if (!allowsEmptyPrompt(result.model.id, result.mode, upstream.images.length, upstream.videos.length + upstream.audios.length, upstream.pdfs.length, result.activeProvider)) return
+				if (!allowsEmptyPrompt(result.model.id, result.mode, upstream.images.length, upstream.videos.length + upstream.audios.length, upstream.pdfs.length, result.activeProvider, upstream.audios.length)) return
 			}
 			await this.executeGeneration(node, { ...result, prompt })
 		})
@@ -615,6 +616,14 @@ export default class BragiCanvas extends Plugin {
 		}
 
 		let capturedImages: string[] | undefined
+		if (model.id === 'pixverse-v7' && result.activeProvider === 'apimart') {
+			if (upstream.otherFiles?.length) throw new Error('PixVerse V7 accepts only connected images, video, and audio.')
+			capturedImages = getOrderedImages(canvas, node)
+			buildApimartPixverseRequest(finalPrompt, {
+				...result.params, genMode: result.mode, refImages: capturedImages, refVideos: [...new Set(upstream.videos)],
+				refAudios: [...new Set(getOrderedAudios(canvas, node))], refPdfs: upstream.pdfs,
+			})
+		}
 		const isKlingLongImage = result.activeProvider === 'apimart' && model.id === KLING_LONG_IMAGE_ID
 		const isMuseImage = result.activeProvider === 'apimart' && model.id === MUSE_IMAGE_ID
 		if (isKlingLongImage || isMuseImage) {
@@ -634,7 +643,7 @@ export default class BragiCanvas extends Plugin {
 			getNanoBanana3ImageConfig(result.params, capturedImages.length)
 		}
 
-		if (!specialVideoRefs && !finalPrompt.trim() && !kling4PromptOptional(model.id, result.mode) && !allowsEmptyPrompt(model.id, result.mode, upstream.images.length, upstream.videos.length + upstream.audios.length, upstream.pdfs.length, result.activeProvider)) {
+		if (!specialVideoRefs && !finalPrompt.trim() && !kling4PromptOptional(model.id, result.mode) && !allowsEmptyPrompt(model.id, result.mode, upstream.images.length, upstream.videos.length + upstream.audios.length, upstream.pdfs.length, result.activeProvider, upstream.audios.length)) {
 			new Notice('No prompt to generate from')
 			return null
 		}
@@ -793,6 +802,28 @@ export default class BragiCanvas extends Plugin {
 				for (const path of specialVideoRefs.audios) refAudios.push(await this.prepareReferenceMedia(activeProvider, model, 'audio', path))
 			} else if (model.type === 'image' && activeProvider === 'apimart' && model.id === MUSE_IMAGE_ID) {
 				refImages = await prepareMuseReferenceImages(this.app, uniqueImages, 'Muse Image')
+			} else if (model.id === 'pixverse-v7' && activeProvider === 'apimart') {
+				const videos = await Promise.all(uniqueVideos.map(path => readKling4MediaDuration(this.app, path, 'video')))
+				const audios = await Promise.all(uniqueAudios.map(path => readKling4MediaDuration(this.app, path, 'audio')))
+				validatePixverseDurations(videos, 'video')
+				validatePixverseDurations(audios, 'audio')
+				const uploads = []
+				for (const [paths, urls, kind, mimeType, extensions, maxMiB] of [
+					[uniqueImages, refImages, 'image', imageMimeType, /\.(?:jpe?g|png|webp)$/i, 20],
+					[uniqueVideos, refVideos, 'video', videoMimeType, /\.(?:mp4|mov)$/i, 50],
+					[uniqueAudios, refAudios, 'audio', audioMimeType, /\.(?:mp3|m4a|wav|aac)$/i, 15],
+				] as const) {
+					for (const path of paths) {
+						if (!extensions.test(path)) throw new Error('Unsupported PixVerse V7 reference ' + kind + ' format.')
+						const bytes = await this.app.vault.adapter.readBinary(normalizePath(path))
+						if (!bytes.byteLength || bytes.byteLength > maxMiB * 1024 * 1024) throw new Error('PixVerse V7 ' + kind + ' references must be nonempty and no larger than ' + maxMiB + ' MiB.')
+						const mime = kind === 'image' ? sniffImageMime(bytes) : /\.aac$/i.test(path) ? 'audio/aac' : mimeType(path)
+						if (!mime || (kind === 'image' && !['image/jpeg', 'image/png', 'image/webp'].includes(mime))) throw new Error('PixVerse V7 image references must be JPEG, PNG, or WebP.')
+						const upload = await prepareReferenceUpload(bytes, 'ref.' + getFileExtension(path, 'png'), mime, 'PixVerse V7 reference')
+						uploads.push({ upload, urls })
+					}
+				}
+				for (const { upload, urls } of uploads) urls.push(await uploadPreparedRef(upload))
 			} else if (model.id === 'muse-video-2-ext' && activeProvider === 'apimart') {
 				if (apiModelId !== model.id) throw new Error('Muse Video 2.0 requires the matching APIMart model ID.')
 				if (upstream.otherFiles?.length) throw new Error('Muse Video 2.0 accepts only image inputs in Bragi.')

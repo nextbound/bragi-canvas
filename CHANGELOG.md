@@ -6,6 +6,10 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.66.0 — 2026-12-18
+
+- Add PixVerse V7 as an opt-in APIMart model for text, first frame, and mixed image, video, and audio Fusion references. Choose 3–60 seconds, 480p through 2K, and optional output sound.
+
 ## 1.65.0 — 2026-12-18
 
 - Add **Muse Video 2.0 Ext** on APIMart for text, image references, first frames and first-to-last transitions. Choose 4–30 seconds at 720p, with or without audio. Existing Muse Video stays separate.
