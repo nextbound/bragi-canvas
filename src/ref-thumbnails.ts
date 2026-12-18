@@ -1,206 +1,129 @@
-/* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access -- Obsidian Canvas internals and provider payloads are runtime-shaped data that this plugin narrows at use sites. */
 import type { App } from 'obsidian'
 import type { Canvas, CanvasNode } from './types/canvas-internal'
 import { getUpstreamInputs } from './edge-parser'
 import { clearIncomingRefAttachments, isGeneratingPlaceholderNode } from './generating-node'
-import { beginRefDrag, endRefDrag, isRefDragActive } from './ref-drag-guard'
+import { cancelRefSorting, enableRefSorting, isRefDragActive } from './ref-drag-guard'
 import { findFileNodeByPath, getAssetIdsForFiles, getNodeAssetIdMap } from './asset-ids'
+import { moveMedia, type MediaReference } from './media-references'
+import { missingPreview, releasePreviews, watchPreview } from './reference-preview'
 
 const STRIP_CLASS = 'bragi-ref-strip'
 const NODE_HAS_REFS_CLASS = 'bragi-has-refs'
 
-const adjustedNodes = new Set<string>()
-
-/**
- * Get the ordered image list for a node.
- * Uses bragiImageOrder from node metadata if available, otherwise upstream order.
- * Falls back to legacy ovidImageOrder for vaults created before the rename.
- */
 export function getOrderedImages(canvas: Canvas, node: CanvasNode): string[] {
-	const upstream = getUpstreamInputs(canvas, node)
-	const uniqueImages = [...new Set(upstream.images)]
+	return getUpstreamInputs(canvas, node).images
+}
 
-	const nodeData = node.getData()
-	const savedOrder: string[] | undefined = nodeData.bragiImageOrder || nodeData.ovidImageOrder
-
-	if (savedOrder && savedOrder.length > 0) {
-		// Use saved order, but only for images that still exist in upstream
-		const ordered: string[] = []
-		for (const path of savedOrder) {
-			if (uniqueImages.includes(path)) {
-				ordered.push(path)
-			}
-		}
-		// Append any new images not in saved order
-		for (const path of uniqueImages) {
-			if (!ordered.includes(path)) {
-				ordered.push(path)
-			}
-		}
-		return ordered
+function enableReorder(strip: HTMLElement, refs: MediaReference[], canvas: Canvas, node: CanvasNode, app: App): void {
+	const slots = Array.from(strip.children) as HTMLElement[]
+	const commit = (source: number, position: number) => {
+		const order = moveMedia(refs, source, position)
+		if (!order) return
+		const data = { ...node.getData() }
+		delete data.ovidImageOrder
+		const paths = (kind: MediaReference['kind']) => order.filter(path => refs.some(ref => ref.kind === kind && ref.path === path))
+		node.setData({ ...data, bragiMediaOrder: order, bragiImageOrder: paths('image'), bragiAudioOrder: paths('audio') })
+		void canvas.requestSave()
+		updateRefThumbnails(canvas, node, app)
 	}
 
-	return uniqueImages
+	slots.forEach((slot, i) => {
+		slot.tabIndex = 0
+		slot.setAttribute('aria-label', refs[i].label + ', ' + slot.title + '. Use Alt and arrow keys to reorder.')
+		slot.addEventListener('keydown', e => {
+			if (!e.altKey || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return
+			e.preventDefault()
+			e.stopPropagation()
+			const target = i + (e.key === 'ArrowLeft' ? -1 : 1)
+			if (target < 0 || target >= slots.length) return
+			commit(i, target < i ? target : target + 1)
+			const newStrip = node.contentEl.querySelector<HTMLElement>('.' + STRIP_CLASS)
+			newStrip?.querySelectorAll<HTMLElement>('.bragi-ref-thumb-wrapper')[target]?.focus()
+		})
+	})
+	enableRefSorting(strip, true, commit)
 }
 
 export function updateRefThumbnails(canvas: Canvas, node: CanvasNode, app: App): void {
-	if (isRefDragActive()) return // Don't rebuild during an active reorder drag
+	if (isRefDragActive()) return
+	const data = node.getData()
+	if (data.type !== 'text' && !(data.type === 'file' && /\.md$/i.test(data.file))) return
 	if (isGeneratingPlaceholderNode(node)) {
 		clearIncomingRefAttachments(node)
 		return
 	}
-
-	const nodeData = node.getData()
-	if (nodeData.type !== 'text' && !(nodeData.type === 'file' && nodeData.file?.endsWith('.md'))) {
-		return
-	}
-
-	const contentEl = node.contentEl
+	const content = node.contentEl
+	if (!content) return
 	const nodeEl = node.nodeEl || node.containerEl
-	if (!contentEl) return
-
-	const existing = contentEl.querySelector(`.${STRIP_CLASS}`)
-	const orderedImages = getOrderedImages(canvas, node)
-
-	if (orderedImages.length === 0) {
+	// Older plugin versions could leave their standalone audio row on open canvases.
+	if (nodeEl?.hasClass('bragi-has-audio-refs')) {
+		content.querySelector('.bragi-audio-ref-strip')?.remove()
+		nodeEl.removeClass('bragi-has-audio-refs')
+	}
+	const existing = content.querySelector<HTMLElement>('.' + STRIP_CLASS)
+	const refs = getUpstreamInputs(canvas, node).mediaRefs ?? []
+	if (!refs.length) {
 		if (existing) {
+			releasePreviews(existing)
 			existing.remove()
-			nodeEl?.classList.remove(NODE_HAS_REFS_CLASS)
-			adjustedNodes.delete(node.id)
 		}
+		nodeEl?.removeClass(NODE_HAS_REFS_CLASS)
 		return
 	}
-
-	const fingerprint = orderedImages.join('|')
-	if (existing?.getAttribute('data-fingerprint') === fingerprint) {
-		return
+	const files = refs.map(ref => app.vault.getFileByPath(ref.path))
+	const fingerprint = JSON.stringify(refs.map(({ path }, i) => [path, files[i]?.stat.mtime, files[i]?.stat.size]))
+	if (existing?.dataset.fingerprint === fingerprint) return
+	const scroll = existing?.scrollLeft ?? 0
+	if (existing) {
+		releasePreviews(existing)
+		existing.remove()
 	}
-
-	existing?.remove()
-
-	const strip = createDiv()
-	strip.className = STRIP_CLASS
-	strip.setAttribute('data-fingerprint', fingerprint)
-
-	for (let i = 0; i < orderedImages.length; i++) {
-		const imgPath = orderedImages[i]
-
-		const wrapper = createDiv()
-		wrapper.className = 'bragi-ref-thumb-wrapper'
-		wrapper.setAttribute('data-img-path', imgPath)
-		wrapper.draggable = true
-
-		const img = createEl('img')
-		img.className = 'bragi-ref-thumb'
-		img.src = app.vault.adapter.getResourcePath(imgPath)
-		img.title = `#${i + 1} — ${imgPath.split('/').pop() || imgPath}`
-		img.draggable = false // prevent native img drag
-		wrapper.appendChild(img)
-
-		const badge = createDiv()
-		badge.className = 'bragi-ref-badge'
-		badge.textContent = String(i + 1)
-		wrapper.appendChild(badge)
-
-		// Asset ID indicator — read from the source image node
-		const sourceImageNode = findFileNodeByPath(canvas, imgPath)
-		const assetIds = sourceImageNode ? getNodeAssetIdMap(sourceImageNode) : {}
-		const assetIdCount = Object.keys(assetIds).length
-
-		if (assetIdCount > 0) {
-			const assetDot = createDiv()
-			assetDot.className = 'bragi-asset-dot'
-			assetDot.title = Object.entries(assetIds)
-				.map(([provider, id]) => `${provider}: ${id}`)
-				.join('\n')
-			wrapper.appendChild(assetDot)
-		}
-
-		// Drag events
-		wrapper.addEventListener('dragstart', (e) => {
-			beginRefDrag()
-			e.dataTransfer!.setData('text/plain', imgPath)
-			wrapper.classList.add('is-dragging')
-		})
-
-		wrapper.addEventListener('dragend', () => {
-			endRefDrag()
-			wrapper.classList.remove('is-dragging')
-		})
-
-		wrapper.addEventListener('dragover', (e) => {
-			e.preventDefault()
-			wrapper.classList.add('drag-over')
-		})
-
-		wrapper.addEventListener('dragleave', () => {
-			wrapper.classList.remove('drag-over')
-		})
-
-		wrapper.addEventListener('drop', (e) => {
-			e.preventDefault()
-			wrapper.classList.remove('drag-over')
-			const draggedPath = e.dataTransfer!.getData('text/plain')
-			if (!draggedPath || draggedPath === imgPath) return
-
-			// Reorder
-			const newOrder = [...orderedImages]
-			const fromIdx = newOrder.indexOf(draggedPath)
-			const toIdx = newOrder.indexOf(imgPath)
-			if (fromIdx === -1 || toIdx === -1) return
-
-			newOrder.splice(fromIdx, 1)
-			newOrder.splice(toIdx, 0, draggedPath)
-
-			// Save to node metadata (drop legacy key so it doesn't drift)
-			const data = node.getData()
-			const rest = { ...data }
-			delete rest.ovidImageOrder
-			node.setData({ ...rest, bragiImageOrder: newOrder })
-
-			// Force rebuild
-			endRefDrag()
-			updateRefThumbnails(canvas, node, app)
-		})
-
-		strip.appendChild(wrapper)
-	}
-
-	contentEl.prepend(strip)
-	nodeEl?.classList.add(NODE_HAS_REFS_CLASS)
-
-	adjustedNodes.add(node.id)
+	const strip = createDiv({ cls: STRIP_CLASS })
+	strip.dataset.fingerprint = fingerprint
+	refs.forEach(({ path, kind, label }, i) => {
+		const file = files[i]
+		const slot = strip.createDiv({ cls: 'bragi-ref-thumb-wrapper' })
+		slot.title = file?.name ?? path.split('/').pop() ?? path
+		const preview = slot.createDiv({ cls: 'bragi-ref-preview' })
+		if (!file) missingPreview(preview, true)
+		else if (kind === 'image') {
+			const img = preview.createEl('img', { cls: 'bragi-ref-thumb' })
+			img.draggable = false
+			img.alt = slot.title
+			img.loading = 'lazy'
+			img.decoding = 'async'
+			img.onerror = () => missingPreview(preview, false)
+			img.src = app.vault.getResourcePath(file)
+			const source = findFileNodeByPath(canvas, path)
+			const ids = source ? Object.entries(getNodeAssetIdMap(source)) : []
+			if (ids.length) {
+				const dot = preview.createSpan({ cls: 'bragi-asset-dot' })
+				dot.title = ids.map(([provider, id]) => provider + ': ' + id).join('\n')
+			}
+		} else watchPreview(preview, app, file, kind === 'video')
+		slot.createSpan({ cls: 'bragi-ref-grip' })
+		slot.createSpan({ cls: 'bragi-ref-name', text: label })
+	})
+	enableReorder(strip, refs, canvas, node, app)
+	content.prepend(strip)
+	nodeEl?.addClass(NODE_HAS_REFS_CLASS)
+	strip.scrollLeft = scroll
 }
 
-/**
- * Get asset ID map for a node's upstream images.
- * Reads provider-scoped bragiAssetIds first; legacy bragiAssetId only falls
- * back for Volcengine/BytePlus compatibility.
- */
 export function getAssetIds(canvas: Canvas, node: CanvasNode, providerId?: string): Record<string, string> {
 	return getAssetIdsForFiles(canvas, getOrderedImages(canvas, node), providerId)
 }
 
 export function refreshAllThumbnails(canvas: Canvas, app: App): void {
-	if (isRefDragActive()) return
-	if (!canvas.nodes) return
-
-	const nodes = canvas.nodes instanceof Map
-		? Array.from(canvas.nodes.values())
-		: canvas.nodes
-
-	for (const node of nodes) {
-		const data = node.getData()
-		if (data.type === 'text' || (data.type === 'file' && data.file?.endsWith('.md'))) {
-			updateRefThumbnails(canvas, node, app)
-		}
+	if (isRefDragActive() || !canvas.nodes) return
+	for (const node of canvas.nodes.values()) {
+		if (node.contentEl) updateRefThumbnails(canvas, node, app)
 	}
 }
 
 export function removeAllThumbnails(): void {
-	activeDocument.querySelectorAll(`.${STRIP_CLASS}`).forEach(el => el.remove())
-	activeDocument.querySelectorAll(`.${NODE_HAS_REFS_CLASS}`).forEach(el => el.classList.remove(NODE_HAS_REFS_CLASS))
-	adjustedNodes.clear()
+	cancelRefSorting()
+	releasePreviews()
+	activeDocument.querySelectorAll('.' + STRIP_CLASS).forEach(el => el.remove())
+	activeDocument.querySelectorAll('.' + NODE_HAS_REFS_CLASS).forEach(el => el.removeClass(NODE_HAS_REFS_CLASS))
 }
-
-/* eslint-enable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access -- Resume strict linting after the runtime-shaped data boundary. */
