@@ -21,7 +21,6 @@ import { getUpstreamInputs } from './edge-parser'
 import { kling4PromptOptional } from './kling-keyframes'
 import { getOrderedPrompts, getOrderedTextRefs } from './text-refs'
 import { getOrderedImages } from './ref-thumbnails'
-import { getOrderedAudios } from './audio-refs'
 import type { TaskQueue, TaskSnapshot } from './task-queue'
 import type { BragiSettings } from './settings'
 import { getSeedanceAssetMediaKind, setNodeAssetId } from './asset-ids'
@@ -551,12 +550,12 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 				const node = findNode(canvas, id)
 				const upstream = getUpstreamInputs(canvas, node)
 				const textRefs = getOrderedTextRefs(canvas, node)
-				const orderedImages = getOrderedImages(canvas, node)
 				return ok({
 					prompts: upstream.prompts,
-					images: orderedImages,
+					images: upstream.images,
+					mediaRefs: upstream.mediaRefs,
 					videos: upstream.videos,
-					audios: [...new Set(getOrderedAudios(canvas, node))],
+					audios: upstream.audios,
 					pdfs: upstream.pdfs,
 					textRefs: textRefs.map(r => ({ nodeId: r.nodeId, preview: r.preview, kind: r.kind, mdPath: r.mdPath })),
 				})

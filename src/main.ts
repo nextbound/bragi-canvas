@@ -42,7 +42,8 @@ import { buildApimartKlingLongImageRequest } from './providers/apimart-kling-lon
 import { KLING_LONG_IMAGE_ID } from './models/kling-long-image'
 import { refreshAllThumbnails, removeAllThumbnails, getOrderedImages, getAssetIds } from './ref-thumbnails'
 import { refreshAllTextRefs, removeAllTextRefs, getOrderedPrompts } from './text-refs'
-import { getOrderedAudios, refreshAllAudioRefs, removeAllAudioRefs } from './audio-refs'
+import { getOrderedAudios } from './audio-refs'
+import { resolveReferencePrompt } from './reference-prompt'
 import { startEdgeHighlight, stopEdgeHighlight } from './edge-highlight'
 import { CanvasMedia } from './media-node-hover'
 import { exportCanvas, importCanvas } from './import-export'
@@ -239,7 +240,6 @@ export default class BragiCanvas extends Plugin {
 		hideGenerateBar()
 		removeAllThumbnails()
 		removeAllTextRefs()
-		removeAllAudioRefs()
 		stopEdgeHighlight()
 		this.canvasMedia.stop()
 		this.taskQueue.stop()
@@ -377,7 +377,6 @@ export default class BragiCanvas extends Plugin {
 		const refresh = () => {
 			refreshAllThumbnails(canvas, this.app)
 			refreshAllTextRefs(canvas, this.app)
-			refreshAllAudioRefs(canvas, this.app)
 		}
 		window.requestAnimationFrame(() => {
 			refresh()
@@ -478,11 +477,9 @@ export default class BragiCanvas extends Plugin {
 		if (this.thumbInterval) window.clearInterval(this.thumbInterval)
 		refreshAllThumbnails(canvas, this.app)
 		refreshAllTextRefs(canvas, this.app)
-		refreshAllAudioRefs(canvas, this.app)
 		this.thumbInterval = window.setInterval(() => {
 			refreshAllThumbnails(canvas, this.app)
 			refreshAllTextRefs(canvas, this.app)
-			refreshAllAudioRefs(canvas, this.app)
 		}, 1000)
 
 		// Highlight connected edges on node selection
@@ -596,15 +593,18 @@ export default class BragiCanvas extends Plugin {
 		const allPrompts = model.type === 'audio' && voiceMode === 'design'
 			? [prompt].filter(Boolean)
 			: [...upstreamPrompts, prompt].filter(Boolean)
-		const finalPrompt = allPrompts.join('\n')
+		const writtenPrompt = allPrompts.join('\n')
+		const finalPrompt = writtenPrompt.includes('@')
+			? resolveReferencePrompt(writtenPrompt, upstream, model, result.activeProvider)
+			: writtenPrompt
 
 		const isHappywan = model.id === HAPPYWAN_ID
 		const happywanDashScope = isHappywan && result.activeProvider === 'dashscope'
 		const isTokenHub = result.activeProvider === 'tokenhub'
 		const specialVideoRefs = model.id === 'magi-2' || isHappywan || isTokenHub ? {
-			images: getOrderedImages(canvas, node),
-			videos: [...new Set(upstream.videos)],
-			audios: [...new Set(getOrderedAudios(canvas, node))],
+			images: upstream.images,
+			videos: upstream.videos,
+			audios: upstream.audios,
 			pdfs: [...new Set(upstream.pdfs)],
 		} : undefined
 		if (specialVideoRefs) {
@@ -628,16 +628,16 @@ export default class BragiCanvas extends Plugin {
 		let capturedImages: string[] | undefined
 		if (model.id === 'pixverse-v7' && result.activeProvider === 'apimart') {
 			if (upstream.otherFiles?.length) throw new Error('PixVerse V7 accepts only connected images, video, and audio.')
-			capturedImages = getOrderedImages(canvas, node)
+			capturedImages = upstream.images
 			buildApimartPixverseRequest(finalPrompt, {
-				...result.params, genMode: result.mode, refImages: capturedImages, refVideos: [...new Set(upstream.videos)],
-				refAudios: [...new Set(getOrderedAudios(canvas, node))], refPdfs: upstream.pdfs,
+				...result.params, genMode: result.mode, refImages: capturedImages, refVideos: upstream.videos,
+				refAudios: upstream.audios, refPdfs: upstream.pdfs,
 			})
 		}
 		const isKlingLongImage = result.activeProvider === 'apimart' && model.id === KLING_LONG_IMAGE_ID
 		const isMuseImage = result.activeProvider === 'apimart' && model.id === MUSE_IMAGE_ID
 		if (isKlingLongImage || isMuseImage) {
-			capturedImages = getOrderedImages(canvas, node)
+			capturedImages = upstream.images
 			if (isMuseImage && upstream.otherFiles?.length) throw new Error('Muse Image accepts only image references. Remove any unsupported connected files.')
 			const validateImageRequest = isMuseImage ? buildApimartMuseImageRequest : buildApimartKlingLongImageRequest
 			validateImageRequest(finalPrompt, {
@@ -649,7 +649,7 @@ export default class BragiCanvas extends Plugin {
 			if (upstream.videos.length || upstream.audios.length || upstream.pdfs.length || upstream.otherFiles?.length) {
 				throw new Error('Nano Banana 3 accepts only image references. Remove any unsupported connected files.')
 			}
-			capturedImages = getOrderedImages(canvas, node)
+			capturedImages = upstream.images
 			getNanoBanana3ImageConfig(result.params, capturedImages.length)
 		}
 
@@ -659,10 +659,10 @@ export default class BragiCanvas extends Plugin {
 		}
 
 		if (model.id === 'kling-4.0' && result.activeProvider === 'apimart') {
-			const images = getOrderedImages(canvas, node)
+			const images = upstream.images
 			capturedImages = [...images]
 			if (result.mode === 'keyframes') assertKeyframeBindings(finalPrompt, images, node.getData().bragiKeyframeImages)
-			buildApimartKling4Request(finalPrompt, { ...result.params, genMode: result.mode, refImages: images, refVideos: [...new Set(upstream.videos)], refAudios: [...new Set(getOrderedAudios(canvas, node))], refPdfs: upstream.pdfs })
+			buildApimartKling4Request(finalPrompt, { ...result.params, genMode: result.mode, refImages: images, refVideos: upstream.videos, refAudios: upstream.audios, refPdfs: upstream.pdfs })
 			if (result.mode === 'keyframes' && !node.getData().bragiKeyframeImages) {
 				node.setData({ ...node.getData(), bragiKeyframeImages: [...images] })
 				await canvas.requestSave()
@@ -683,7 +683,7 @@ export default class BragiCanvas extends Plugin {
 		new Notice(`Generating ${model.name}${inputInfo}…`)
 
 		// Fire the provider call in the background — placeholder id is returned immediately.
-		void this.runSingleGeneration(node, result, canvas, placeholder, finalPrompt, upstream, upstreamPrompts, canvasPath, outputDir, capturedImages, specialVideoRefs, videoAction)
+		void this.runSingleGeneration(node, result, canvas, placeholder, finalPrompt, upstream, upstreamPrompts, canvasPath, outputDir, capturedImages ?? upstream.images, specialVideoRefs, videoAction)
 			.catch((err: unknown) => {
 				console.error('Bragi Canvas generation error:', err)
 				if (this.getCanvasPath(canvas) === canvasPath) markNodeFailed(placeholder, errorMessage(err))
@@ -758,7 +758,7 @@ export default class BragiCanvas extends Plugin {
 				throw new Error('Draft resolution is only supported by Seedance 2.5 on BytePlus or SVRouter.')
 			}
 
-			// Read reference images in user-defined order (from thumbnail drag)
+			// Keep the submission snapshot stable while preparing references.
 			const showStage = (label: string) => {
 				if (this.getCanvasPath(canvas) === canvasPath) setGeneratingStatus(placeholder, { label })
 			}
@@ -766,7 +766,7 @@ export default class BragiCanvas extends Plugin {
 			const uniqueImages = videoAction ? [] : capturedImages || getOrderedImages(canvas, node)
 			const uniqueVideos = [...new Set(upstream.videos)]
 			const isReactorModel = activeProvider === 'svnewapi' && model.id === 'fast-h3-omni'
-			const uniqueAudios = videoAction ? [] : [...new Set(getOrderedAudios(canvas, node))]
+			const uniqueAudios = videoAction ? [] : upstream.mediaRefs ? upstream.audios : getOrderedAudios(canvas, node)
 			const uniquePdfs = [...new Set(upstream.pdfs)]
 			if (model.id === 'kling-4.0' && activeProvider === 'apimart') {
 				const videos = await Promise.all(uniqueVideos.map(path => readKling4MediaDuration(this.app, path, 'video')))
@@ -1216,7 +1216,7 @@ export default class BragiCanvas extends Plugin {
 				let customVoiceRecord: CustomVoiceRecord | null = null
 				if (mode === 'tts' && voiceMode === 'reference') {
 					const refIndex = readVoiceRefAudioIndex(audioParams.voiceRefAudioIndex)
-					customVoiceRecord = await applyUpstreamVoiceReference(this.app, canvas, provider, activeProvider, this.settings, audioModelId, getOrderedAudios(canvas, node), refIndex, audioParams)
+					customVoiceRecord = await applyUpstreamVoiceReference(this.app, canvas, provider, activeProvider, this.settings, audioModelId, uniqueAudios, refIndex, audioParams)
 				} else if (mode === 'tts' && voiceMode === 'design') {
 					const promptIndex = readVoiceDesignTextIndex(audioParams.voiceDesignTextIndex)
 					customVoiceRecord = await applyVoiceDesign(provider, activeProvider, this.settings, audioModelId, upstreamPrompts, promptIndex, finalPrompt, audioParams)
