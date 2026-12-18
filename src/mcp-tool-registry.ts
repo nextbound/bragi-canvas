@@ -12,7 +12,7 @@ import type { PanelResult } from './panel'
 import { getModelById, getActiveProvider, getEnabledModels, getProviderModes } from './models/index'
 import { applyProviderOverride, applyVersionOptions, getModelVersionParam, paramSupportsVersion } from './models/params'
 import { legacyMidjourneyVersion, MIDJOURNEY_ID } from './models/midjourney'
-import { MUSE_VIDEO_ID } from './models/muse-video'
+import { MUSE_VIDEO_ID, MUSE_VIDEO_2_ID } from './models/muse-video'
 import { getTextInputCapability, listSupportedInputLabels, listUnsupportedInputLabels } from './models/text-input-capabilities'
 import { getConnectedConfiguredProviderIds, resolveApiModelId } from './provider-model-prefs'
 import type { GenerationType, Mode, ModelParam } from './models/types'
@@ -615,7 +615,7 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 				if (mode && !providerModes.includes(mode as Mode)) {
 					throw new Error(`Mode "${mode}" is not supported by ${provider} for ${modelId}. Supported modes: ${providerModes.join(', ')}`)
 				}
-				const isMuseVideo = model.id === MUSE_VIDEO_ID
+				const isMuseVideo = model.id === MUSE_VIDEO_ID || model.id === MUSE_VIDEO_2_ID
 				const isTokenHub = provider === 'tokenhub'
 				if (isTokenHub && params && Object.keys(params).some(key => !model.params.some(param => param.id === key))) {
 					throw new Error('An unsupported Wand Vega parameter was supplied. Connect media references with canvas arrows.')

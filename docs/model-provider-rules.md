@@ -320,3 +320,9 @@ Sources: [Wan 3.0 API](https://www.alibabacloud.com/help/en/model-studio/wan3-vi
 - References allow ten images, five videos totaling at most 30 seconds, three audio clips of 5–30 seconds each, and fifteen files overall. Editing requires one source video of at least three seconds and may add reference images; upstream trims beyond 30 seconds. Extension requires one source video plus at most one target last-frame image and returns the original followed by the new segment.
 - Probe local media metadata on an unattached element created with global `createEl`, not `Document.createEl` (which appends a new document root). Upload image/video/audio through Bragi Relay. Reject unsupported V3 controls and audio-off fields.
 - Run `npm run test:kling4` for offline coverage. `scripts/verify-kling4-live.mjs` is an explicit billable acceptance runner for a dedicated synthetic QA vault, and is deliberately excluded from `npm test`.
+
+## Muse Video 2.0 Ext (APIMart)
+
+Keep the opt-in catalog and API ID `muse-video-2-ext` separate from legacy `muse-video-ext`. Use explicit generation types: `text_to_video`, `first_frame` (one image), `first_last` (two images ordered opening then ending), and `reference` (1–10 images). Require a prompt in every mode, submit 4–30 whole seconds, use the 720p target, and accept Auto or the eight documented ratios. Audio defaults on; send the boolean `generate_audio`. Local image inputs use the same validated Bragi Relay path and 11 MiB combined original-file limit. Video, audio and PDF inputs, editing and extension are not exposed in Bragi. Use one idempotency key per submission and reuse the standard APIMart task poll. Do not change legacy request defaults.
+
+Source: [APIMart Muse Video 2.0 Ext API](https://docs.apimart.ai/en/api-reference/videos/muse-video-ext/generation).

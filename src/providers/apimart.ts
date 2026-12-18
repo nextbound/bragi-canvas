@@ -11,10 +11,10 @@ import { buildApimartKlingOmniRequest, KLING_OMNI_MODEL_ID } from './kling-omni-
 import { buildApimartKling4Request, KLING4_MODEL_ID } from './apimart-kling4-payload'
 import { buildApimartMinimaxH3Request, MINIMAX_H3_MODEL_ID } from './apimart-minimax-h3-payload'
 import { buildApimartSeedanceRequest, getApimartSeedanceModel } from './apimart-seedance-payload'
-import { buildApimartMuseVideoRequest } from './apimart-muse-video-payload'
+import { buildApimartMuseVideoRequest, buildApimartMuseVideo2Request } from './apimart-muse-video-payload'
 import { buildApimartMuseImageRequest } from './apimart-muse-image-payload'
 import { MUSE_IMAGE_ID } from '../models/muse-image'
-import { MUSE_VIDEO_ID } from '../models/muse-video'
+import { MUSE_VIDEO_ID, MUSE_VIDEO_2_ID } from '../models/muse-video'
 import { buildApimartMidjourneyRequest, readApimartMidjourneyDetail, readApimartMidjourneyTaskImages } from './apimart-midjourney'
 import { sniffImageMime } from './image-upload-prep'
 import { recordValue } from '../runtime-values'
@@ -335,7 +335,7 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 		}
 
 		const genMode = stringParam(params?.genMode, '')
-		if (modelId === MUSE_VIDEO_ID) return this.generateMuseVideo(prompt, params)
+		if (modelId === MUSE_VIDEO_ID || modelId === MUSE_VIDEO_2_ID) return this.generateMuseVideo(modelId, prompt, params)
 		if (modelId === VIDU_Q4_API_MODEL) return this.generateVidu(prompt, params)
 		if (modelId === KLING4_MODEL_ID) return this.generateKling4(prompt, params)
 		if (modelId === MINIMAX_H3_MODEL_ID) {
@@ -429,15 +429,19 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 		return { done: false, taskId }
 	}
 
-	private async generateMuseVideo(prompt: string, params?: Record<string, unknown>): Promise<GenerateVideoResult> {
-		const body = buildApimartMuseVideoRequest(prompt, params)
+	private async generateMuseVideo(modelId: string, prompt: string, params?: Record<string, unknown>): Promise<GenerateVideoResult> {
+		const isVersion2 = modelId === MUSE_VIDEO_2_ID
+		const body = isVersion2 ? buildApimartMuseVideo2Request(prompt, params) : buildApimartMuseVideoRequest(prompt, params)
 		// Relay uploads and public downloads use distinct, trusted origins.
 		if (body.image_urls?.some(url => !isBragiRelayUrl(url) && !url.startsWith(`${BRAGI_RELAY_PUBLIC_ORIGIN}/`))) {
 			throw new Error('Muse Video references must use Bragi Relay URLs.')
 		}
 		const resp = await requestUrl({
 			url: `${API_BASE}/videos/generations`, method: 'POST',
-			headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.apiKey}` },
+			headers: {
+				'Content-Type': 'application/json', 'Authorization': `Bearer ${this.apiKey}`,
+				...(isVersion2 ? { 'Idempotency-Key': crypto.randomUUID() } : {}),
+			},
 			body: JSON.stringify(body), throw: false,
 		})
 		if (resp.status === 401 || resp.status === 403) throw new Error('APIMart: invalid API key')

@@ -8,7 +8,7 @@ import { validateSandAiInputs } from './providers/sandai'
 import { buildApimartSeedanceRequest, getApimartSeedanceModel } from './providers/apimart-seedance-payload'
 import { buildApimartViduRequest } from './providers/apimart-vidu-payload'
 import { buildApimartMuseImageRequest } from './providers/apimart-muse-image-payload'
-import { buildApimartMuseVideoRequest } from './providers/apimart-muse-video-payload'
+import { buildApimartMuseVideoRequest, buildApimartMuseVideo2Request } from './providers/apimart-muse-video-payload'
 import { prepareMuseReferenceImages } from './muse-references'
 import { MUSE_IMAGE_ID } from './models/muse-image'
 import { nanoBanana3 } from './models/nano-banana'
@@ -793,6 +793,11 @@ export default class BragiCanvas extends Plugin {
 				for (const path of specialVideoRefs.audios) refAudios.push(await this.prepareReferenceMedia(activeProvider, model, 'audio', path))
 			} else if (model.type === 'image' && activeProvider === 'apimart' && model.id === MUSE_IMAGE_ID) {
 				refImages = await prepareMuseReferenceImages(this.app, uniqueImages, 'Muse Image')
+			} else if (model.id === 'muse-video-2-ext' && activeProvider === 'apimart') {
+				if (apiModelId !== model.id) throw new Error('Muse Video 2.0 requires the matching APIMart model ID.')
+				if (upstream.otherFiles?.length) throw new Error('Muse Video 2.0 accepts only image inputs in Bragi.')
+				buildApimartMuseVideo2Request(finalPrompt, { ...params, genMode: mode, refImages: uniqueImages, refAudios: uniqueAudios, refVideos: uniqueVideos, refPdfs: uniquePdfs })
+				refImages = await prepareMuseReferenceImages(this.app, uniqueImages, 'Muse Video 2.0')
 			} else if (model.id === 'muse-video-ext' && activeProvider === 'apimart') {
 				if (upstream.otherFiles?.length) throw new Error('Muse Video accepts only image references. Remove any unsupported connected files.')
 				buildApimartMuseVideoRequest(finalPrompt, { ...params, genMode: mode, refImages: uniqueImages, refAudios: uniqueAudios, refVideos: uniqueVideos, refPdfs: uniquePdfs })
