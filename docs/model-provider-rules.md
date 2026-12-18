@@ -144,6 +144,12 @@ Reference [APIMart Kling 4.0 long image](https://docs.apimart.ai/en/api-referenc
 - Image-reference generation accepts up to nine images and three ordered audios through temporary HTTPS Relay URLs. Native prompt syntax names refs `<Picture 1>` / `<Audio 1>`. Audio requires an appearance image. First/last frame controls also require appearance references; video references, arbitrary resolution, and cross-session continuation are unsupported.
 - The worker owns the upstream Reactor API key and one bounded GPU session per job. The gateway reserves its configured session cap and settles measured GPU seconds; output clip length is a separate value. As of plugin 1.43.0, completed live MP4 validation remains unverified after an upstream GPU execution failure. Offline client tests do not establish gateway deployment or upstream availability.
 
+## HappyWan Prime 4K (Model Studio)
+
+- Keep the existing opt-in Happywan pairing and Model Studio workspace endpoint. Through 1080p, submit to `happywan` without an explicit dynamic range or output format.
+- DashScope-only resolution choices `4k` and `4k-hdr` select `happywan-prime`, send `resolution: "4K"` and `output_format: "mp4"`, and request `dynamic_range: "sdr"` and `"hdr"` respectively. Frame modes continue to use Adaptive ratio; do not send separate UHD/DCI codes for them. The existing task polling and file download are unchanged.
+- Neither choice is offered on Pika. No worker, settings migration, or provider switch is required.
+
 ## HappyHorse 1.1 (DashScope)
 
 - Bragi model ID: `happyhorse-1.1`, aggregated on DashScope. The canvas mode selects the upstream id inside `DashScopeVideoProvider`: `text-to-video` → `happyhorse-1.1-t2v`, `first-frame` → `happyhorse-1.1-i2v`, `image-ref` → `happyhorse-1.1-r2v`, `video-edit` → `happyhorse-1.0-video-edit`.
