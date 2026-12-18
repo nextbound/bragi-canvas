@@ -6,6 +6,10 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.67.1 — 2026-12-18
+
+- Add Auto and Transparent background choices for Nano Banana 3 on Google Gemini. Transparent requests a PNG with an alpha channel.
+
 ## 1.67.0 — 2026-12-18
 
 - Hover over a generated image to check its model, provider and total time. Pin the details to see local request and receipt times and the Bragi Canvas version used. Older results show only what was recorded.

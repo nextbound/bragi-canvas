@@ -96,11 +96,19 @@ export const nanoBanana3ImageSize = {
 	id: 'imageSize', label: 'Size', type: 'select', options: STANDARD_IMAGE_SIZES, default: '1K',
 } satisfies ModelParam
 
+export const nanoBanana3Background = {
+	id: 'background',
+	label: 'Background',
+	type: 'select',
+	options: [{ label: 'Auto', value: 'auto' }, { label: 'Transparent', value: 'transparent' }],
+	default: 'auto',
+} satisfies ModelParam
+
 export const nanoBanana3: ModelConfig = {
 	id: 'nano-banana-3',
 	name: 'Nano Banana 3',
 	type: 'image',
 	supportedProviders: { gemini: { apiModelId: NANO_BANANA_3_API_MODEL_ID } },
 	modes: ['text-to-image'],
-	params: [nanoBanana3AspectRatio, nanoBanana3ImageSize],
+	params: [nanoBanana3AspectRatio, nanoBanana3ImageSize, nanoBanana3Background],
 }

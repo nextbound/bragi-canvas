@@ -123,7 +123,7 @@ try {
 	assert.equal(listed.provider, 'gemini')
 	assert.deepEqual(listed.modes, ['text-to-image'])
 	assert.deepEqual(listed.params.map(param => [param.id, param.default, param.options.map(option => option.value)]), [
-		['aspectRatio', '1:1', ratios], ['imageSize', '1K', sizes],
+		['aspectRatio', '1:1', ratios], ['imageSize', '1K', sizes], ['background', 'auto', ['auto', 'transparent']],
 	])
 
 	async function runCanvas(params, expectedBody, expectedBytes, extension) {
@@ -198,6 +198,16 @@ try {
 			assert.deepEqual(writes.at(-1), { path: output.filePath, bytes: jpeg })
 		}
 	}
+
+	response = result(inlineData('image/jpeg', jpeg), inlineData('image/png', png))
+	const transparentBody = body('1:1', '1K')
+	transparentBody.generationConfig.imageConfig.background = 'TRANSPARENT'
+	await runCanvas({ background: 'transparent' }, transparentBody, png, 'png')
+	await runCanvas({ background: 'auto' }, body('1:1', '1K'), jpeg, 'jpg')
+	await assert.rejects(() => generate({ ...args, params: { background: 'opaque' } }), /Select Auto or Transparent/)
+	await assert.rejects(() => provider.generateImage(prompt, { modelId: apiId, background: 'opaque' }), /Select Auto or Transparent/)
+	response = result(inlineData('image/jpeg', jpeg))
+	await assert.rejects(() => provider.generateImage(prompt, { modelId: apiId, background: 'transparent' }), /returned no PNG/)
 
 	const writesBeforeMissingFinal = writes.length
 	response = { status: 200, json: { candidates: [{ finishReason: 'IMAGE_SAFETY', content: { parts: [thought, preview] } }] } }
