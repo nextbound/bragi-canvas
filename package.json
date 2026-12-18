@@ -68,6 +68,7 @@
     "test:task-recovery": "node scripts/verify-task-recovery.mjs",
     "test:task-wait-states": "node scripts/verify-task-wait-states.mjs",
     "test:multi-canvas": "node scripts/verify-multi-canvas.mjs",
+    "test:canvas-media": "node scripts/verify-canvas-media.mjs",
     "test:mcp-boundary": "node scripts/verify-mcp-boundary.mjs",
     "test:migration": "node scripts/verify-migration.mjs",
     "test:general-settings": "node scripts/verify-general-settings.mjs",

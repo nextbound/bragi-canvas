@@ -1,7 +1,7 @@
-/* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return -- Obsidian Canvas file nodes are runtime-shaped internals. */
 import { around } from 'monkey-around'
-import type { App, TFile } from 'obsidian'
-import type { Canvas, CanvasNode } from './types/canvas-internal'
+import type { App } from 'obsidian'
+import type { Canvas, CanvasNode, CanvasView } from './types/canvas-internal'
+import { watchMediaZoom } from './canvas-media-zoom'
 
 const IMAGE_EXT = /\.(png|jpe?g|webp|gif|svg|bmp|avif)$/i
 const VIDEO_EXT = /\.(mp4|mov|webm|mkv|m4v)$/i
@@ -12,21 +12,10 @@ const MEDIA_CONTAINER_CLASS = 'bragi-media-container'
 const META_LABEL_CLASS = 'bragi-media-meta-label'
 
 type MediaKind = 'image' | 'video' | 'audio'
-
-interface MediaNodeInternals extends CanvasNode {
-	labelEl?: HTMLElement
-	metaLabelEl?: HTMLElement
-	file?: TFile
-}
-
-let renderPatchUninstall: (() => void) | null = null
-let refreshInterval: number | null = null
-let activeApp: App | null = null
-
-function getFilePath(node: CanvasNode): string {
-	const data = node.getData()
-	if (data.type !== 'file') return ''
-	return data.file || ''
+type FileNode = CanvasNode & { labelEl?: HTMLElement }
+type FileNodePrototype = {
+	render: (...args: unknown[]) => unknown
+	updateNodeLabel: (...args: unknown[]) => unknown
 }
 
 function getMediaKind(filePath: string): MediaKind | null {
@@ -52,34 +41,6 @@ function formatFileSize(bytes: number | null | undefined): string {
 	return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`
 }
 
-function formatDimensions(width: number, height: number): string {
-	if (!width || !height) return ''
-	return `${width}×${height}`
-}
-
-function formatMetaLabel(kind: MediaKind, dimensions: string, size: string): string {
-	if (kind === 'audio') return size
-	if (dimensions && size) return `${dimensions} · ${size}`
-	return dimensions || size
-}
-
-async function getFileSize(app: App, node: MediaNodeInternals, filePath: string): Promise<number | null> {
-	const fromNode = node.file?.stat?.size
-	if (typeof fromNode === 'number') return fromNode
-
-	const abstract = app.vault.getFileByPath(filePath)
-	if (abstract && 'stat' in abstract && abstract.stat) {
-		return abstract.stat.size
-	}
-
-	try {
-		const stat = await app.vault.adapter.stat(filePath)
-		return stat?.size ?? null
-	} catch {
-		return null
-	}
-}
-
 export function findMediaElement(node: CanvasNode, kind: MediaKind): HTMLImageElement | HTMLVideoElement | null {
 	const root = node.contentEl || node.containerEl || node.nodeEl
 	if (!root) return null
@@ -88,270 +49,193 @@ export function findMediaElement(node: CanvasNode, kind: MediaKind): HTMLImageEl
 	return null
 }
 
-function probeImageDimensions(app: App, filePath: string): Promise<string> {
-	const url = app.vault.adapter.getResourcePath(filePath)
-	return new Promise((resolve) => {
-		const img = new Image()
-		let settled = false
-		const finish = () => {
-			if (settled) return
-			settled = true
-			resolve(formatDimensions(img.naturalWidth, img.naturalHeight))
+// Only the host owns the source and its lifetime. An unmounted or unready embed
+// can show file size immediately and supply dimensions on its native load event.
+function mediaLabel(app: App, node: CanvasNode): string {
+	const data = node.getData()
+	if (data.type !== 'file') return ''
+	const kind = getMediaKind(data.file)
+	if (!kind) return ''
+	const stat = node.file?.path === data.file ? node.file.stat : undefined
+	const size = formatFileSize(stat?.size ?? app.vault.getFileByPath(data.file)?.stat?.size)
+	const media = findMediaElement(node, kind)
+	if (!media?.isConnected || !node.nodeEl.contains(media)) return size
+
+	const width = 'naturalWidth' in media ? media.naturalWidth : media.videoWidth
+	const height = 'naturalHeight' in media ? media.naturalHeight : media.videoHeight
+	if (!width || !height) return size
+	return [`${width}×${height}`, size].filter(Boolean).join(' · ')
+}
+
+function watchHover(app: App, canvas: Canvas, wrapper: HTMLElement, nodes: WeakMap<Element, CanvasNode>): () => void {
+	let hovered: HTMLElement | null = null
+	let focused: HTMLElement | null = null
+
+	function remove(el: HTMLElement | null) {
+		el?.querySelector(`:scope > .${META_LABEL_CLASS}`)?.remove()
+	}
+
+	function update(el: HTMLElement) {
+		const node = nodes.get(el)
+		if (!node || node.nodeEl !== el || canvas.nodes.get(node.id) !== node || !el.isConnected) return
+		const text = mediaLabel(app, node)
+		if (!text) return remove(el)
+		const label = el.querySelector<HTMLElement>(`:scope > .${META_LABEL_CLASS}`) ??
+			el.createDiv({ cls: `canvas-node-label ${META_LABEL_CLASS} mod-hover-label` })
+		if (label.textContent !== text) label.setText(text)
+	}
+
+	function interaction(event: PointerEvent | FocusEvent) {
+		const el = (event.target as Element | null)?.closest?.<HTMLElement>('.canvas-node')
+		if (!el || !nodes.has(el) || el.closest('.canvas-wrapper') !== wrapper) return
+		const other = event.relatedTarget as Node | null
+		if (other?.nodeType && el.contains(other)) return
+		const pointer = event.type.startsWith('pointer')
+		const previous = pointer ? hovered : focused
+		const next = event.type === 'pointerover' || event.type === 'focusin' ? el : null
+		if (pointer) hovered = next
+		else focused = next
+		if (previous !== hovered && previous !== focused) remove(previous)
+		if (next) update(next)
+	}
+
+	function ready(event: Event) {
+		if (!hovered && !focused) return
+		const target = event.target as Element
+		if (hovered?.contains(target)) update(hovered)
+		if (focused !== hovered && focused?.contains(target)) update(focused)
+	}
+
+	const interactions = ['pointerover', 'pointerout', 'focusin', 'focusout'] as const
+	const readiness = ['load', 'loadedmetadata', 'emptied', 'error'] as const
+	for (const type of interactions) wrapper.addEventListener(type, interaction, true)
+	for (const type of readiness) wrapper.addEventListener(type, ready, true)
+	return () => {
+		for (const type of interactions) wrapper.removeEventListener(type, interaction, true)
+		for (const type of readiness) wrapper.removeEventListener(type, ready, true)
+		remove(hovered)
+		remove(focused)
+	}
+}
+
+interface MediaBinding {
+	wrapper: HTMLElement
+	layer?: HTMLElement
+	dispose: () => void
+}
+
+/** Each live Canvas gets its own delegated listeners. File prototypes are shared. */
+export class CanvasMedia {
+	private readonly bindings = new Map<Canvas, MediaBinding>()
+	private readonly patches = new Map<FileNodePrototype, () => void>()
+	private readonly nodes = new WeakMap<Element, CanvasNode>()
+	private readonly originalLabels = new WeakMap<HTMLElement, { native: string; extension: string }>()
+
+	sync(app: App): void {
+		const live = new Set<Canvas>()
+		for (const leaf of app.workspace.getLeavesOfType('canvas')) {
+			if (leaf.isDeferred) continue
+			const canvas = (leaf.view as CanvasView).canvas
+			if (!canvas?.wrapperEl) continue
+			live.add(canvas)
+			const current = this.bindings.get(canvas)
+			if (current?.wrapper === canvas.wrapperEl && current.layer === canvas.canvasEl) continue
+			current?.dispose()
+			this.bindings.set(canvas, this.bind(app, canvas, canvas.wrapperEl))
 		}
-		img.addEventListener('load', finish, { once: true })
-		img.addEventListener('error', () => {
-			if (settled) return
-			settled = true
-			resolve('')
-		}, { once: true })
-		window.setTimeout(finish, 5000)
-		img.src = url
-	})
-}
-
-function probeVideoDimensions(app: App, filePath: string): Promise<string> {
-	const url = app.vault.adapter.getResourcePath(filePath)
-	return new Promise((resolve) => {
-		const video = createEl('video')
-		video.preload = 'metadata'
-		let settled = false
-		const finish = () => {
-			if (settled) return
-			settled = true
-			resolve(formatDimensions(video.videoWidth, video.videoHeight))
-		}
-		video.addEventListener('loadedmetadata', finish, { once: true })
-		video.addEventListener('error', () => {
-			if (settled) return
-			settled = true
-			resolve('')
-		}, { once: true })
-		window.setTimeout(finish, 5000)
-		video.src = url
-	})
-}
-
-function readImageDimensions(node: CanvasNode, app: App, filePath: string): Promise<string> {
-	const img = findMediaElement(node, 'image') as HTMLImageElement | null
-	if (!img) return probeImageDimensions(app, filePath)
-
-	if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-		return Promise.resolve(formatDimensions(img.naturalWidth, img.naturalHeight))
-	}
-
-	return new Promise((resolve) => {
-		let settled = false
-		const finish = async () => {
-			if (settled) return
-			settled = true
-			const fromDom = formatDimensions(img.naturalWidth, img.naturalHeight)
-			if (fromDom) {
-				resolve(fromDom)
-				return
-			}
-			resolve(await probeImageDimensions(app, filePath))
-		}
-		if (img.complete) {
-			void finish()
-			return
-		}
-		img.addEventListener('load', () => { void finish() }, { once: true })
-		img.addEventListener('error', () => { void finish() }, { once: true })
-		window.setTimeout(() => { void finish() }, 5000)
-	})
-}
-
-function readVideoDimensions(node: CanvasNode, app: App, filePath: string): Promise<string> {
-	const video = findMediaElement(node, 'video') as HTMLVideoElement | null
-	if (!video) return probeVideoDimensions(app, filePath)
-
-	if (video.videoWidth > 0 && video.videoHeight > 0) {
-		return Promise.resolve(formatDimensions(video.videoWidth, video.videoHeight))
-	}
-
-	return new Promise((resolve) => {
-		let settled = false
-		const finish = async () => {
-			if (settled) return
-			settled = true
-			const fromDom = formatDimensions(video.videoWidth, video.videoHeight)
-			if (fromDom) {
-				resolve(fromDom)
-				return
-			}
-			resolve(await probeVideoDimensions(app, filePath))
-		}
-		if (video.readyState >= 1) {
-			void finish()
-			return
-		}
-		video.addEventListener('loadedmetadata', () => { void finish() }, { once: true })
-		video.addEventListener('error', () => { void finish() }, { once: true })
-		window.setTimeout(() => { void finish() }, 5000)
-	})
-}
-
-async function resolveMediaMeta(app: App, node: CanvasNode, kind: MediaKind, filePath: string): Promise<string> {
-	const size = formatFileSize(await getFileSize(app, node as MediaNodeInternals, filePath))
-	let dimensions = ''
-	if (kind === 'image') dimensions = await readImageDimensions(node, app, filePath)
-	if (kind === 'video') dimensions = await readVideoDimensions(node, app, filePath)
-	return formatMetaLabel(kind, dimensions, size)
-}
-
-function metaIsComplete(kind: MediaKind, metaText: string): boolean {
-	if (kind === 'audio') return Boolean(metaText)
-	return metaText.includes('×')
-}
-
-function ensureMetaLabel(node: MediaNodeInternals): HTMLElement | null {
-	const nodeEl = node.nodeEl
-	if (!nodeEl) return null
-
-	if (node.metaLabelEl?.isConnected) return node.metaLabelEl
-
-	const existing = nodeEl.querySelector<HTMLElement>(`.${META_LABEL_CLASS}`)
-	if (existing) {
-		node.metaLabelEl = existing
-		return existing
-	}
-
-	const metaEl = nodeEl.createDiv({
-		cls: `canvas-node-label ${META_LABEL_CLASS} mod-hover-label`,
-	})
-	node.metaLabelEl = metaEl
-	return metaEl
-}
-
-function getLabelEl(node: MediaNodeInternals): HTMLElement | null {
-	if (node.labelEl?.isConnected) return node.labelEl
-	return node.nodeEl?.querySelector<HTMLElement>('.canvas-node-label:not(.bragi-media-meta-label)') ?? null
-}
-
-async function syncMediaNode(node: CanvasNode): Promise<void> {
-	const app = activeApp
-	if (!app) return
-
-	const filePath = getFilePath(node)
-	const kind = getMediaKind(filePath)
-	const nodeEl = node.nodeEl
-	if (!kind || !nodeEl) {
-		nodeEl?.classList.remove(MEDIA_NODE_CLASS)
-		node.containerEl?.classList.remove(MEDIA_CONTAINER_CLASS)
-		return
-	}
-
-	nodeEl.classList.add(MEDIA_NODE_CLASS)
-	if (kind === 'image' || kind === 'video') {
-		node.containerEl?.classList.add(MEDIA_CONTAINER_CLASS)
-	} else {
-		node.containerEl?.classList.remove(MEDIA_CONTAINER_CLASS)
-	}
-
-	const extLabel = formatExtensionLabel(filePath)
-	const labelEl = getLabelEl(node as MediaNodeInternals)
-	if (labelEl && labelEl.textContent !== extLabel) {
-		labelEl.empty()
-		labelEl.setText(extLabel)
-	}
-
-	const metaEl = ensureMetaLabel(node as MediaNodeInternals)
-	if (!metaEl) return
-
-	const cacheKey = `${node.id}:${filePath}:${kind}`
-	const cached = metaEl.getAttribute('data-meta-key')
-	const metaComplete = metaEl.getAttribute('data-meta-complete') === '1'
-	if (cached === cacheKey && metaEl.textContent && metaComplete) return
-
-	const metaText = await resolveMediaMeta(app, node, kind, filePath)
-	if (!metaText) return
-
-	const complete = metaIsComplete(kind, metaText)
-	metaEl.setAttribute('data-meta-key', cacheKey)
-	metaEl.setAttribute('data-meta-complete', complete ? '1' : '0')
-	metaEl.empty()
-	metaEl.setText(metaText)
-}
-
-function syncAllMediaNodes(canvas: Canvas): void {
-	for (const node of canvas.nodes.values()) {
-		const kind = getMediaKind(getFilePath(node))
-		if (kind) void syncMediaNode(node)
-	}
-}
-
-function findFileNodePrototype(canvas: Canvas): object | null {
-	for (const node of canvas.nodes.values()) {
-		if (node.getData().type === 'file') {
-			return Object.getPrototypeOf(node) as object
+		for (const [canvas, binding] of this.bindings) {
+			if (live.has(canvas)) continue
+			binding.dispose()
+			this.bindings.delete(canvas)
 		}
 	}
-	return null
-}
 
-function tryInstallRenderPatch(canvas: Canvas): boolean {
-	if (renderPatchUninstall) return true
+	stop(): void {
+		for (const unpatch of this.patches.values()) unpatch()
+		this.patches.clear()
+		for (const binding of this.bindings.values()) binding.dispose()
+		this.bindings.clear()
+	}
 
-	const proto = findFileNodePrototype(canvas) as { render: (...args: unknown[]) => unknown; updateNodeLabel: (...args: unknown[]) => unknown } | null
-	if (!proto?.render) return false
+	private bind(app: App, canvas: Canvas, wrapper: HTMLElement): MediaBinding {
+		const layer = canvas.canvasEl
+		// A hot reload from a separate settings window can leave legacy labels behind.
+		wrapper.querySelectorAll(`.${META_LABEL_CLASS}[data-meta-key]`).forEach(el => el.remove())
+		const stopHover = watchHover(app, canvas, wrapper, this.nodes)
+		const stopZoom = layer && watchMediaZoom(canvas, layer)
+		const register = (node: CanvasNode) => {
+			const data = node.getData()
+			if (data.type !== 'file') return
+			this.patchFileNode(node)
+			this.decorate(node, data)
+		}
 
-	renderPatchUninstall = around(proto, {
-		render(next) {
-			return function (this: CanvasNode, ...args: unknown[]) {
-				const result = next.call(this, ...args)
-				const filePath = getFilePath(this)
-				if (getMediaKind(filePath)) {
-					void syncMediaNode(this)
-				}
+		// A new board may have no file nodes until the first drop or MCP import.
+		const unpatch = typeof canvas.addNode === 'function' && around(canvas, {
+			addNode: next => function (this: Canvas, ...args: Parameters<Canvas['addNode']>) {
+				const result = next.apply(this, args)
+				register(args[0])
 				return result
-			}
-		},
-		updateNodeLabel(next) {
-			return function (this: CanvasNode, text: unknown, ...args: unknown[]) {
-				const filePath = getFilePath(this)
-				const kind = getMediaKind(filePath)
-				if (kind) {
-					const result = next.call(this, formatExtensionLabel(filePath), ...args)
-					void syncMediaNode(this)
-					return result
-				}
-				return next.call(this, text, ...args)
-			}
-		},
-	})
-
-	return true
-}
-
-export function startMediaNodeHover(canvas: Canvas, app: App): void {
-	activeApp = app
-	tryInstallRenderPatch(canvas)
-	syncAllMediaNodes(canvas)
-
-	if (refreshInterval) window.clearInterval(refreshInterval)
-	refreshInterval = window.setInterval(() => {
-		tryInstallRenderPatch(canvas)
-		syncAllMediaNodes(canvas)
-	}, 1000)
-}
-
-export function stopMediaNodeHover(): void {
-	if (refreshInterval) {
-		window.clearInterval(refreshInterval)
-		refreshInterval = null
+			},
+		})
+		for (const node of canvas.nodes.values()) register(node)
+		return {
+			wrapper, layer,
+			dispose: () => {
+				if (unpatch) unpatch()
+				stopHover()
+				stopZoom?.()
+				for (const node of canvas.nodes.values()) this.clear(node)
+			},
+		}
 	}
 
-	renderPatchUninstall?.()
-	renderPatchUninstall = null
-	activeApp = null
+	private decorate(node: FileNode, data = node.getData()): void {
+		if (data.type !== 'file') return this.clear(node)
+		const kind = getMediaKind(data.file)
+		if (!kind) return this.clear(node)
+		const el = node.nodeEl
+		if (!el) return
+		this.nodes.set(el, node)
+		if (!el.classList.contains(MEDIA_NODE_CLASS)) el.classList.add(MEDIA_NODE_CLASS)
+		node.containerEl?.classList.toggle(MEDIA_CONTAINER_CLASS, kind !== 'audio')
+		const label = this.nativeLabel(node)
+		const ext = formatExtensionLabel(data.file)
+		if (label && label.textContent !== ext) {
+			this.originalLabels.set(label, { native: label.textContent ?? '', extension: ext })
+			label.setText(ext)
+		}
+	}
 
-	activeDocument.querySelectorAll(`.${META_LABEL_CLASS}`).forEach((el) => el.remove())
-	activeDocument.querySelectorAll(`.${MEDIA_NODE_CLASS}`).forEach((el) => {
+	private clear(node: FileNode): void {
+		const el = node.nodeEl
+		if (!el || !this.nodes.delete(el)) return
 		el.classList.remove(MEDIA_NODE_CLASS)
-	})
-	activeDocument.querySelectorAll(`.${MEDIA_CONTAINER_CLASS}`).forEach((el) => {
-		el.classList.remove(MEDIA_CONTAINER_CLASS)
-	})
-}
+		node.containerEl?.classList.remove(MEDIA_CONTAINER_CLASS)
+		el.querySelector(`:scope > .${META_LABEL_CLASS}`)?.remove()
+		const label = this.nativeLabel(node)
+		if (label) {
+			const saved = this.originalLabels.get(label)
+			if (saved && label.textContent === saved.extension) label.setText(saved.native)
+			this.originalLabels.delete(label)
+		}
+	}
 
-/* eslint-enable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return -- Resume strict linting after the runtime-shaped data boundary. */
+	private nativeLabel(node: FileNode): HTMLElement | null {
+		return node.labelEl ?? node.nodeEl.querySelector<HTMLElement>(`:scope > .canvas-node-label:not(.${META_LABEL_CLASS})`)
+	}
+
+	private patchFileNode(sample: CanvasNode): void {
+		const proto = Object.getPrototypeOf(sample) as FileNodePrototype | null
+		if (!proto?.render || !proto.updateNodeLabel || this.patches.has(proto)) return
+		const decorate = (node: CanvasNode) => {
+			if (this.bindings.has(node.canvas)) this.decorate(node)
+		}
+		const afterRender = (next: (...args: unknown[]) => unknown) => function (this: CanvasNode, ...args: unknown[]) {
+			const result = next.apply(this, args)
+			decorate(this)
+			return result
+		}
+		this.patches.set(proto, around(proto, { render: afterRender, updateNodeLabel: afterRender }))
+	}
+}
