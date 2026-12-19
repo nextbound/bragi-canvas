@@ -181,8 +181,8 @@ interface Actions {
 }
 
 export function composing(e: KeyboardEvent) {
-	// eslint-disable-next-line @typescript-eslint/no-deprecated -- Some IMEs clear isComposing on the committing keydown but still send 229.
-	return e.isComposing || e.keyCode === 229
+	// Some input methods report Process before the first compositionstart.
+	return e.isComposing || e.key === 'Process'
 }
 
 /** Keep the editor mounted across incoming messages, including during IME input. */

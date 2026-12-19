@@ -6,6 +6,10 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.70.1 — 2026-12-20
+
+- Use standard input method events when writing comments and captions. Open the current Canvas help page when the native help control is unavailable. These changes address two Obsidian Community review errors.
+
 ## 1.70.0 — 2026-12-20
 
 - Press **C** to leave comments on nodes, frames or open canvas space. The compact comment cursor places the pin at the tip of the bubble. Reply in place, choose from an agent's suggestions and add captions to media.
