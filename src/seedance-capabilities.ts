@@ -9,7 +9,7 @@ export function isSeedance25ModelId(modelId: string): boolean {
 }
 
 export function getSeedanceReferenceLimits(modelId: string): SeedanceReferenceLimits {
-	return isSeedance25ModelId(modelId)
+	return isSeedance25ModelId(modelId) || modelId === 'seedance-2.6'
 		? { images: 30, videos: 10, audios: 10 }
 		: { images: 9, videos: 3, audios: 3 }
 }
