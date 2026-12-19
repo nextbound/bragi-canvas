@@ -142,6 +142,33 @@ function frameChecks() {
 	assert.ok(canvas.ty < canvas.y, 'Reserve space for the title and selection menu')
 	restore()
 	assert.deepEqual([canvas.tx, canvas.ty, canvas.tZoom, canvas.saves], [30, -20, 0, 2])
+	wrapper.querySelectorAll = selector => selector.includes('data-bragi-viewport-edge') ? [{
+		dataset: { bragiViewportEdge: 'left' },
+		getBoundingClientRect: () => ({ left: 280, right: 460, top: 50, width: 180, height: 800 }),
+	}] : []
+	wrapper.hasAttribute = () => true
+	wrapper.closest = () => null
+	Object.assign(large, { id: 'large', moveAndResize() {}, getData: () => ({ type: 'group' }) })
+	canvas.selection = new Set([large])
+	canvas.nodes.set(large.id, large)
+	const menu = canvas.menu.menuEl = element()
+	const native = { colo: element(), align: element(), background: element() }
+	tools.renderFrameMenu(menu, canvas, large, key => native[key])
+	assert.deepEqual(menu.children.map(el => el.attributes.get('aria-label')), ['Fit to content', 'Focus', 'Remove frame'])
+	assert.equal(native.background.dataset.bragiFrameAction, 'background')
+	menu.children[1].fire('click')
+	assert.ok(2 ** canvas.tZoom * large.width < 780 && canvas.tx < canvas.x, 'Keep a left sidebar clear')
+	wrapper.dataset.bragiMediaGesture = 'seek'
+	wrapper.fire('keydown', { key: 'Escape' })
+	assert.ok(canvas.tx < canvas.x, 'Escape belongs to an active gesture first')
+	delete wrapper.dataset.bragiMediaGesture
+	wrapper.fire('keydown', { key: 'Escape' })
+	assert.equal(canvas.tx, canvas.x)
+	menu.children[1].fire('click')
+	wrapper.fire('pointerdown', { target: { closest: () => wrapper, matches: () => true } })
+	assert.equal(canvas.tZoom, canvas.zoom)
+	assert.equal(canvas.saves, 2, 'Focus and dismissal never edit the board')
+	canvas.menu = undefined
 
 	let cleared = 0
 	canvas.endSnapPointRendering = () => cleared++
@@ -245,6 +272,10 @@ function playerChecks() {
 	visible(true)
 	assert.equal(containerEl.children.length, 1)
 	assert.equal(media.controls, false)
+	containerEl.children[0].isConnected = false
+	visible(true)
+	assert.equal(containerEl.children.length, 1)
+	assert.ok(containerEl.children[0].isConnected, 'Rebind a host-replaced player layer')
 	const [slider, toggle, time] = containerEl.children[0].children
 	assert.equal(time.textContent, '0:00 / 1:01:04')
 	slider.fire('pointerdown', { clientX: 150 })
@@ -300,7 +331,7 @@ async function waveChecks() {
 	const drain = () => new Promise(resolve => setImmediate(resolve))
 	globalThis.OfflineAudioContext = class {
 		decodeAudioData() {
-			return { duration: 32, length: 500, getChannelData: () => new Float32Array(500).fill(1, 250) }
+			return { duration: 32, length: 500, numberOfChannels: 2, getChannelData: index => new Float32Array(500).fill(index, 250) }
 		}
 	}
 	queue.request(file, 2000, 240, draw)

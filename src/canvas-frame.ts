@@ -5,7 +5,7 @@ import { getActiveInteractionTool } from './canvas-interaction-tool'
 
 type Box = Pick<CanvasNode, 'x' | 'y' | 'width' | 'height'>
 const INSET = 20
-const focused = new WeakMap<HTMLElement, () => void>()
+const focused = new WeakMap<HTMLElement, { nodeId: string; close: (restoreView?: boolean) => void }>()
 
 /** Use the same whole-node containment as generation. Nested groups contribute
  * their own bounds, not just their children. No reparenting or node movement. */
@@ -49,7 +49,8 @@ export function editFrame(canvas: Canvas, node: CanvasNode, action: 'fit' | 'rem
 			new Notice('Disconnect the frame before removing it. Connections between cards can stay.')
 			return
 		}
-		focused.get(wrapper)?.()
+		const focus = focused.get(wrapper)
+		if (focus?.nodeId === node.id) focus.close(false)
 		canvas.removeNode(node)
 	}
 	// requestSave snapshots the canvas and queues native history itself.
@@ -58,19 +59,20 @@ export function editFrame(canvas: Canvas, node: CanvasNode, action: 'fit' | 'rem
 }
 
 function toggleFocus(canvas: Canvas, node: CanvasNode, wrapper: HTMLElement): void {
-	const exit = focused.get(wrapper)
-	if (exit) return exit()
+	const previous = focused.get(wrapper)
+	if (previous?.nodeId === node.id) return previous.close()
+	previous?.close(false)
 	const restore = focusFrameViewport(canvas, node)
 	if (!restore) return
 	const hadTabIndex = wrapper.hasAttribute('tabindex')
 	if (!hadTabIndex) wrapper.tabIndex = -1
 	wrapper.focus({ preventScroll: true })
-	const close = () => {
+	const close = (restoreView = true) => {
 		focused.delete(wrapper)
 		wrapper.removeEventListener('keydown', key, true)
 		wrapper.removeEventListener('pointerdown', blank, true)
 		if (!hadTabIndex) wrapper.removeAttribute('tabindex')
-		if (canvas.wrapperEl === wrapper) restore()
+		if (restoreView && canvas.wrapperEl === wrapper) restore()
 	}
 	const key = (event: KeyboardEvent) => {
 		if (event.key !== 'Escape' || wrapper.dataset.bragiMediaGesture || wrapper.matches('.bragi-inline-tool-mode, .is-dragging') ||
@@ -83,9 +85,11 @@ function toggleFocus(canvas: Canvas, node: CanvasNode, wrapper: HTMLElement): vo
 		const target = event.target as Element
 		if (event.button !== 0 || target.closest('.canvas-wrapper') !== wrapper ||
 			!target.matches('.canvas-wrapper, .canvas, .canvas-background, .canvas-edges, .canvas-background *')) return
+		event.stopPropagation()
+		event.preventDefault()
 		close()
 	}
-	focused.set(wrapper, close)
+	focused.set(wrapper, { nodeId: node.id, close })
 	wrapper.addEventListener('keydown', key, true)
 	wrapper.addEventListener('pointerdown', blank, true)
 }
@@ -147,7 +151,7 @@ export function watchFrameCanvas(canvas: Canvas, wrapper: HTMLElement): () => vo
 	wrapper.addEventListener('pointercancel', clear, true)
 	win.addEventListener('blur', clear)
 	return () => {
-		focused.get(wrapper)?.()
+		focused.get(wrapper)?.close()
 		if (canvas.menu?.menuEl && wrapper.contains(canvas.menu.menuEl)) clearFrameMenu(canvas.menu.menuEl)
 		wrapper.classList.remove('bragi-frame-media')
 		wrapper.removeEventListener('keydown', key, true)

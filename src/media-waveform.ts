@@ -6,13 +6,17 @@ const MAX_BYTES = 10 * 1024 * 1024
 const MAX_SECONDS = 120
 const MAX_CACHED_WAVES = 24
 
-export function waveformBins(samples: Float32Array, count: number): number[] {
-	const bars = Array.from({ length: Math.min(count, samples.length) }, (_, index) => {
-		const start = Math.floor(index * samples.length / count)
-		const end = Math.floor((index + 1) * samples.length / count)
+function waveformBins(audio: AudioBuffer, requested: number): number[] {
+	const count = Math.min(requested, audio.length)
+	const channels = Array.from({ length: audio.numberOfChannels }, (_, i) => audio.getChannelData(i))
+	const bars = Array.from({ length: count }, (_, index) => {
+		const start = Math.floor(index * audio.length / count)
+		const end = Math.floor((index + 1) * audio.length / count)
 		let power = 0
-		for (let i = start; i < end; i++) power += samples[i] ** 2
-		return Math.sqrt(power / Math.max(1, end - start))
+		for (const samples of channels) {
+			for (let i = start; i < end; i++) power += samples[i] ** 2
+		}
+		return Math.sqrt(power / ((end - start) * channels.length))
 	})
 	const peak = Math.max(0.001, ...bars)
 	return bars.map(value => Math.max(1, Math.round(17 * value / peak)))
@@ -41,7 +45,7 @@ export class WaveformQueue {
 				if (this.disposed || !active || bytes.byteLength > MAX_BYTES) return
 				const decoded = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(bytes)
 				if (this.disposed || !active || decoded.duration > MAX_SECONDS) return
-				bars = waveformBins(decoded.getChannelData(0), Math.min(decoded.length, count))
+				bars = waveformBins(decoded, count)
 				this.cache.set(key, bars)
 				const oldest = this.cache.keys().next()
 				if (this.cache.size > MAX_CACHED_WAVES && !oldest.done) this.cache.delete(oldest.value)

@@ -4386,7 +4386,7 @@ button.bragi-remove-key {
 }
 
 .theme-dark .canvas-wrapper.bragi-frame-media {
-	--bragi-frame-surface: #262626;
+	--bragi-frame-surface: #282828;
 }
 
 /* Obsidian supplies the inverse square root of scale. Keep strokes and
@@ -4448,6 +4448,7 @@ button.bragi-remove-key {
 	padding: 4px 8px;
 	color: white;
 	background-color: color-mix(in srgb, rgb(var(--canvas-color)) 46%, black);
+	background-color: hsl(from rgb(var(--canvas-color)) h min(s, 37) min(l, 27.25));
 }
 
 .bragi-canvas-menu.bragi-frame-menu {
@@ -4580,10 +4581,13 @@ button.bragi-remove-key {
 	border-radius: 0;
 }
 
-.bragi-inline-tool-mode .bragi-player,
-.bragi-canvas-hand-tool .bragi-player,
-.canvas.is-connecting .bragi-player {
+.bragi-inline-tool-target .bragi-player {
 	display: none;
+}
+
+.bragi-frame-media:is(.bragi-canvas-hand-tool, .bragi-inline-tool-mode) .bragi-player :is(.bragi-player-control, .bragi-player-seek),
+.canvas.is-connecting .bragi-player :is(.bragi-player-control, .bragi-player-seek) {
+	pointer-events: none;
 }
 
 .bragi-media-node .bragi-player.is-video {

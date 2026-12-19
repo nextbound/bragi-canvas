@@ -18,6 +18,7 @@ function drawWave(slider: HTMLElement, bars: number[]) {
 
 interface Player {
 	media: HTMLMediaElement
+	root: HTMLElement
 	dispose(): void
 }
 
@@ -57,13 +58,16 @@ function mountPlayer(
 		}, 150)
 	}
 	const paint = (seconds: number) => {
-		const { current, fraction, label, ready } = playbackPosition(seconds, media.duration)
+		const { current, fraction, label } = playbackPosition(seconds, media.duration)
 		slider.style.setProperty('--bragi-elapsed', `${fraction * 100}%`)
 		if (label !== time.textContent) {
 			time.setText(label)
 			slider.setAttribute('aria-valuetext', label)
 		}
-		slider.setAttribute('aria-valuenow', current.toFixed(2))
+		slider.setAttribute('aria-valuenow', String(current))
+	}
+	const duration = () => {
+		const { ready } = playbackPosition(media.currentTime, media.duration)
 		slider.setAttribute('aria-valuemax', String(ready ? media.duration : 0))
 		slider.setAttribute('aria-disabled', String(!ready))
 	}
@@ -73,7 +77,8 @@ function mountPlayer(
 		paint(media.currentTime)
 		tick = win.requestAnimationFrame(animate)
 	}
-	const sync = () => {
+	const sync = (event?: Event) => {
+		if (!event || event.type === 'durationchange' || event.type === 'loadedmetadata') duration()
 		paint(media.currentTime)
 		const active = !media.paused && !media.ended
 		if (playing !== active) {
@@ -118,7 +123,7 @@ function mountPlayer(
 	media.controls = false
 	sync()
 	return {
-		media,
+		media, root,
 		dispose() {
 			disposed = true
 			if (tick) win.cancelAnimationFrame(tick)
@@ -143,6 +148,7 @@ export function watchMediaPlayers(app: App, canvas: Canvas, wrapper: HTMLElement
 	const players = new Map<Element, Player>()
 	const visible = new Set<Element>()
 	const waves = new WaveformQueue(app)
+	let disposed = false
 	const release = (el: Element) => {
 		players.get(el)?.dispose()
 		players.delete(el)
@@ -153,12 +159,18 @@ export function watchMediaPlayers(app: App, canvas: Canvas, wrapper: HTMLElement
 			!wrapper.contains(el) || !node.containerEl || node.nodeEl !== el) return release(el)
 		const media = node.contentEl?.querySelector<HTMLMediaElement>('audio,video')
 		if (!media || media.error || !media.play || !media.pause || !el.contains(media)) return release(el)
-		if (players.get(el)?.media === media) return
+		const current = players.get(el)
+		if (current?.media === media && current.root.isConnected && node.containerEl.contains(current.root)) {
+			// Some file views reapply the controls attribute during render.
+			if (media.controls) media.controls = false
+			return
+		}
 		release(el)
 		if (wrapper.classList.contains('bragi-inline-tool-mode') || !media.controls) return
 		players.set(el, mountPlayer(app, wrapper, node, media, waves))
 	}
 	const visibility = new win.IntersectionObserver(entries => {
+		if (disposed) return
 		for (const { target, isIntersecting } of entries) {
 			if (isIntersecting) visible.add(target)
 			else visible.delete(target)
@@ -190,7 +202,8 @@ export function watchMediaPlayers(app: App, canvas: Canvas, wrapper: HTMLElement
 			// File views may swap a native embed without replacing the node.
 			const target = record.target as Element
 			const el = target.closest?.('.bragi-audio-node, .bragi-video-node')
-			if (el && !target.closest('.bragi-player') && target.closest('.canvas-node-content')) refresh(el)
+			if (el && !target.closest('.bragi-player') &&
+				(target.closest('.canvas-node-content') || (target === nodes.get(el)?.containerEl && players.has(el)))) refresh(el)
 		}
 	})
 	const ready = (event: Event) => {
@@ -210,6 +223,7 @@ export function watchMediaPlayers(app: App, canvas: Canvas, wrapper: HTMLElement
 	mounted.observe(layer, { childList: true, subtree: true })
 	mounted.observe(wrapper, { attributes: true, attributeFilter: ['class'] })
 	return () => {
+		disposed = true
 		visibility.disconnect()
 		mounted.disconnect()
 		for (const type of events) wrapper.removeEventListener(type, ready, true)

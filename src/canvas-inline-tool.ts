@@ -366,7 +366,7 @@ function measureTopChromeOverlap(wrapper: HTMLElement): number {
 		const rect = el.getBoundingClientRect()
 		if (rect.width <= 0 || rect.height <= 0) continue
 		const intersectsHorizontally = rect.right > wrapperRect.left && rect.left < wrapperRect.right
-		if (!intersectsHorizontally || rect.bottom <= wrapperRect.top) continue
+		if (!intersectsHorizontally || rect.bottom <= wrapperRect.top || rect.top > wrapperRect.top) continue
 		overlap = Math.max(overlap, rect.bottom - wrapperRect.top)
 	}
 	return Math.max(0, overlap)
@@ -396,6 +396,8 @@ function measureBottomChromeTop(wrapper: HTMLElement, visibleRect: ScreenRect): 
 type ToolbarMetrics = {
 	topReserve: number
 	bottomReserve: number
+	leftReserve?: number
+	rightReserve?: number
 }
 
 function calculateSafeScreenRect(
@@ -414,8 +416,8 @@ function calculateSafeScreenRect(
 		? visibleRect.bottom - focusOptions.bottomMarginPx
 		: visibleRect.bottom - INLINE_TOOL_BOTTOM_GAP_PX - metrics.bottomReserve
 	const bottom = Math.min(viewportBottom, bottomChromeTop - INLINE_TOOL_BOTTOM_GAP_PX)
-	const left = visibleRect.left + sideMargin
-	const right = visibleRect.right - sideMargin
+	const left = visibleRect.left + sideMargin + (metrics.leftReserve ?? 0)
+	const right = visibleRect.right - sideMargin - (metrics.rightReserve ?? 0)
 	return screenRectFromBounds(
 		Math.min(left, right - 1),
 		Math.min(top, bottom - 1),
@@ -431,16 +433,19 @@ export function focusFrameViewport(canvas: Canvas, node: CanvasNode): (() => voi
 	const before = snapshotViewport(canvas)
 	const menu = measureElementHeight(getSelectionMenuEl(canvas))
 	const title = measureElementHeight(node.nodeEl.querySelector('.canvas-group-label'))
-	let top = menu + title + 2 * NODE_TOOLBAR_GAP
-	let bottom = 0
-	const bounds = wrapper.getBoundingClientRect()
+	const top = menu + title + 2 * NODE_TOOLBAR_GAP
+	const metrics = { topReserve: top, bottomReserve: 0, leftReserve: 0, rightReserve: 0 }
+	const bounds = getVisibleViewportRect(wrapper)
 	for (const el of wrapper.querySelectorAll<HTMLElement>('[data-bragi-viewport-edge], .canvas-controls')) {
 		const rect = el.getBoundingClientRect()
 		if (!rect.width || !rect.height) continue
-		if (el.dataset.bragiViewportEdge === 'bottom') bottom = Math.max(bottom, bounds.bottom - rect.top)
-		else if (rect.top < bounds.top + top) top = Math.max(top, rect.bottom - bounds.top + menu + title + NODE_TOOLBAR_GAP)
+		const edge = el.dataset.bragiViewportEdge
+		if (edge === 'left') metrics.leftReserve = Math.max(metrics.leftReserve, rect.right - bounds.left)
+		else if (edge === 'right') metrics.rightReserve = Math.max(metrics.rightReserve, bounds.right - rect.left)
+		else if (edge === 'bottom') metrics.bottomReserve = Math.max(metrics.bottomReserve, bounds.bottom - rect.top)
+		else if (rect.top < bounds.top + top) metrics.topReserve = Math.max(metrics.topReserve, rect.bottom - bounds.top + top)
 	}
-	const target = calculateFocusTarget(canvas, node, wrapper, undefined, { topReserve: top, bottomReserve: bottom }, true)
+	const target = calculateFocusTarget(canvas, node, wrapper, undefined, metrics, true)
 	animateViewportTo(canvas, target.x, target.y, target.zoom)
 	return () => { restoreViewport(canvas, before) }
 }
