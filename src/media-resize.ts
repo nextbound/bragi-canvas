@@ -10,10 +10,15 @@ const MIN_SIDE = 48
 /** Project the pointer delta onto the original diagonal. Round the dimensions
  * before computing the origin because the host rounds all four fields. */
 export function resizedBox(start: Box, corner: Corner, dx: number, dy: number, scale: number): Box {
-	const { x, y, width, height } = start
+	const { width, height } = start
 	const west = corner.endsWith('w'), north = corner.startsWith('n')
 	const along = (west ? -dx : dx) * width + (north ? -dy : dy) * height
 	const factor = Math.max(Math.min(1, MIN_SIDE / Math.min(width, height)), 1 + along / scale / (width ** 2 + height ** 2))
+	return scaledBox(start, corner, factor)
+}
+
+function scaledBox({ x, y, width, height }: Box, corner: Corner, factor: number): Box {
+	const west = corner.endsWith('w'), north = corner.startsWith('n')
 	const w = Math.round(width * factor), h = Math.round(height * factor)
 	return { x: west ? x + width - w : x, y: north ? y + height - h : y, width: w, height: h }
 }
@@ -23,18 +28,119 @@ function same(a: Box, b: Box): boolean {
 	return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
 }
 
-export function beginResize(canvas: Canvas, node: CanvasNode, corner: Corner, down: PointerEvent, scale: number) {
+type Match = { peer: CanvasNode; before: Box; box: Box; distance: number }
+
+/** A proportional resize has just one degree of freedom. Index possible sizes
+ * once on pointerdown so moves never measure or walk the canvas. */
+function resizeGuides(canvas: Canvas, node: CanvasNode, start: Box, corner: Corner, scale: number, layer: HTMLElement) {
+	if (canvas.options?.snapToObjects === false) return
+	const west = corner.endsWith('w'), north = corner.startsWith('n')
+	const fixedX = start.x + (west ? start.width : 0), fixedY = start.y + (north ? start.height : 0)
+	const minimum = Math.min(MIN_SIDE, start.width, start.height)
+	const matches = new Map<number, Match>()
+	for (const peer of canvas.getViewportNodes?.(true) ?? canvas.nodes.values()) {
+		if (peer === node || !peer.nodeEl?.isConnected || peer.width <= 0 || peer.height <= 0) continue
+		const before = snapshot(peer)
+		const { x, y, width, height } = before
+		const distance = (x + width / 2 - fixedX) ** 2 + (y + height / 2 - fixedY) ** 2
+		if (!Number.isFinite(distance)) continue
+		const add = (factor: number) => {
+			const box = scaledBox(start, corner, factor)
+			if (Math.min(box.width, box.height) < minimum) return
+			const key = Math.max(box.width, box.height)
+			const old = matches.get(key)
+			if (!old || distance < old.distance) matches.set(key, { peer, before, box, distance })
+		}
+		for (const edge of [x, x + width]) add((edge - fixedX) / (west ? -start.width : start.width))
+		for (const edge of [y, y + height]) add((edge - fixedY) / (north ? -start.height : start.height))
+		if (!peer.nodeEl.classList.contains('canvas-node-group')) {
+			add(width / start.width)
+			add(height / start.height)
+		}
+	}
+	if (!matches.size) return
+	const sizes = Array.from(matches.keys()).sort((a, b) => a - b)
+	const tolerance = Math.min(6 / scale, canvas.snapDistance ?? Infinity)
+	const guides: HTMLElement[] = []
+	let shown: Match | undefined
+	function clear() {
+		for (const line of guides) line.remove()
+		guides.length = 0
+		shown = undefined
+	}
+	function draw(hit: Match) {
+		const { box, before: other } = hit
+		const line = (vertical: boolean, x: number, y: number, length: number) => {
+			const el = layer.createDiv({ cls: 'bragi-resize-guide', attr: { 'aria-hidden': 'true' } })
+			el.classList.toggle('is-vertical', vertical)
+			el.setCssStyles({
+				transform: `translate(${x - box.x}px, ${y - box.y}px)`,
+				[vertical ? 'height' : 'width']: `${length}px`,
+			})
+			guides.push(el)
+		}
+		const x = west ? box.x : box.x + box.width, y = north ? box.y : box.y + box.height
+		const left = Math.min(box.x, other.x), top = Math.min(box.y, other.y)
+		if (x === other.x || x === other.x + other.width) {
+			line(true, x, top, Math.max(box.y + box.height, other.y + other.height) - top)
+		}
+		if (y === other.y || y === other.y + other.height) {
+			line(false, left, y, Math.max(box.x + box.width, other.x + other.width) - left)
+		}
+		// Offset parallel spans show a size match even on staggered cards.
+		if (!guides.length && (box.width === other.width || box.height === other.height)) {
+			const vertical = box.width !== other.width
+			const gap = 6 / scale
+			for (const b of [box, other]) {
+				if (vertical) line(true, b.x - gap, b.y, b.height)
+				else line(false, b.x, b.y - gap, b.width)
+			}
+		}
+		shown = hit
+	}
+	return {
+		clear,
+		snap(box: Box, event: PointerEvent) {
+			const size = Math.max(box.width, box.height)
+			let lo = 0, hi = sizes.length
+			while (lo < hi) {
+				const mid = (lo + hi) >>> 1
+				if (sizes[mid] < size) lo = mid + 1
+				else hi = mid
+			}
+			const useLower = lo > 0 && (lo === sizes.length || size - sizes[lo - 1] <= sizes[lo] - size)
+			const key = sizes[useLower ? lo - 1 : lo]
+			const hit = matches.get(key)
+			if (!hit || Math.abs(size - key) > tolerance || same(start, box) || canvas.canSnap?.(event) === false ||
+				canvas.options?.snapToObjects === false || canvas.nodes.get(hit.peer.id) !== hit.peer ||
+				!hit.peer.nodeEl.isConnected || !same(hit.peer, hit.before)) {
+				clear()
+				return box
+			}
+			if (hit !== shown) {
+				clear()
+				draw(hit)
+			}
+			return hit.box
+		},
+	}
+}
+
+export function beginResize(canvas: Canvas, node: CanvasNode, corner: Corner, down: PointerEvent, scale: number, layer?: HTMLElement) {
 	const start = snapshot(node)
+	const guides = layer && resizeGuides(canvas, node, start, corner, scale, layer)
 	let finished = false
 	return {
 		move(event: PointerEvent) {
 			if (finished) return
-			const box = resizedBox(start, corner, event.clientX - down.clientX, event.clientY - down.clientY, scale)
+			const raw = resizedBox(start, corner, event.clientX - down.clientX, event.clientY - down.clientY, scale)
+			const box = guides?.snap(raw, event) ?? raw
 			if (!same(node, box)) node.moveAndResize(box)
 		},
 		end(commit: boolean) {
 			if (finished) return
 			finished = true
+			guides?.clear()
 			if (same(start, node)) return
 			if (commit && canvas.nodes.get(node.id) === node) void canvas.requestSave()
 			else node.moveAndResize(start)
@@ -111,7 +217,7 @@ export function watchMediaResize(canvas: Canvas, wrapper: HTMLElement, nodes: We
 		down.preventDefault()
 		handle.focus({ preventScroll: true })
 		handle.setPointerCapture(down.pointerId)
-		const resize = beginResize(canvas, node, corner, down, canvas.scale)
+		const resize = beginResize(canvas, node, corner, down, canvas.scale, controls)
 		wrapper.dataset.bragiMediaGesture = 'resize'
 		const move = (event: PointerEvent) => {
 			if (event.pointerId !== down.pointerId) return

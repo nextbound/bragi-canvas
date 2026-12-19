@@ -161,6 +161,25 @@
 	pointer-events: none;
 }
 
+/* In the transformed handle layer, independent of the host's drag-only SVG. */
+.bragi-resize-layer .bragi-resize-guide {
+	--bragi-dash: calc(4px * var(--bragi-inverse-scale));
+	--bragi-direction: to right;
+	position: absolute;
+	inset: 0 auto auto 0;
+	width: calc(1px * var(--bragi-inverse-scale));
+	height: calc(1px * var(--bragi-inverse-scale));
+	background: repeating-linear-gradient(var(--bragi-direction), var(--color-accent) 0 var(--bragi-dash),
+		transparent var(--bragi-dash) calc(2 * var(--bragi-dash)));
+	opacity: 0.64;
+	pointer-events: none;
+	z-index: -1;
+}
+
+.bragi-resize-guide.is-vertical {
+	--bragi-direction: to bottom;
+}
+
 .bragi-frame-media:is(.bragi-inline-tool-mode, .mod-readonly, .bragi-canvas-hand-tool) .bragi-resize-layer,
 .bragi-frame-media .canvas.is-connecting .bragi-resize-layer {
 	display: none;

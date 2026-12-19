@@ -71,6 +71,10 @@ export interface Canvas {
 	readonly?: boolean
 	zIndexCounter?: number
 	getContainingNodes?(bounds: CanvasBounds): CanvasNode[]
+	getViewportNodes?(excludeSelection: boolean): CanvasNode[]
+	options?: { snapToObjects?: boolean }
+	canSnap?(event: PointerEvent): boolean
+	snapDistance?: number
 	clearSnapPoints?(): void
 	endSnapPointRendering?(): void
 	nodeInteractionLayer?: { target?: CanvasNode; interactionEl: HTMLElement; setTarget(node: CanvasNode | null): void }

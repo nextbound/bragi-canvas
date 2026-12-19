@@ -287,6 +287,21 @@ function resizeChecks() {
 	const handles = layer.children[0].children
 	assert.equal(handles.length, 4)
 	const grip = handles[3]
+	const neighbor = { id: 'near', nodeEl: element(), x: 600, y: 196, width: 480, height: 156 }
+	canvas.nodes.set(neighbor.id, neighbor)
+	for (const cancel of [() => wrapper.fire('keydown', { key: 'Escape' }), () => grip.fire('pointercancel'),
+		() => grip.fire('lostpointercapture'), () => win.fire('blur')]) {
+		grip.fire('pointerdown')
+		assert.equal(handles.length, 4, 'No guides on press alone')
+		grip.fire('pointermove', { clientX: 78, clientY: 44 })
+		assert.equal(handles.length, 6, 'Matching widths on offset cards show two spans')
+		assert.equal(node.width, 480)
+		cancel()
+		assert.equal(node.width, 400)
+		assert.equal(handles.length, 4)
+		assert.equal(canvas.saves, 0)
+	}
+	canvas.nodes.delete(neighbor.id)
 	const drag = () => {
 		assert.ok(grip.fire('pointerdown').stopped)
 		grip.fire('pointermove', { clientX: 400, clientY: 225 })
@@ -317,6 +332,73 @@ function resizeChecks() {
 	assert.equal(canvas.saves, 1)
 	stop()
 	assert.equal(win.listeners.size + wrapper.listeners.size, 0)
+}
+
+function resizeGuideChecks() {
+	for (const scale of [0.25, 1, 2.5]) {
+		for (const corner of ['nw', 'ne', 'sw', 'se']) {
+			const { canvas, layer } = board()
+			const west = corner.endsWith('w'), north = corner.startsWith('n')
+			const sx = west ? -1 : 1, sy = north ? -1 : 1
+			const start = { x: -120, y: -220, width: 400, height: 200 }
+			const node = { id: 'a', nodeEl: element(), ...start, moveAndResize(box) { Object.assign(this, box) } }
+			const peer = { id: 'b', nodeEl: element(), x: 750, y: 510, width: 500, height: 120 }
+			const before = { ...peer }
+			canvas.nodes.set('a', node)
+			canvas.nodes.set('b', peer)
+			let scans = 0
+			canvas.getViewportNodes = exclude => { scans++; assert.ok(exclude); return [node, peer] }
+			canvas.canSnap = event => !event.ctrlKey
+			const pointer = (screenGap, ctrlKey = false) => ({
+				clientX: sx * (100 * scale - screenGap), clientY: sy * (100 * scale - screenGap) / 2, ctrlKey,
+			})
+			const drag = tools.beginResize(canvas, node, corner, { clientX: 0, clientY: 0 }, scale, layer)
+			drag.move(pointer(9))
+			assert.equal(layer.children.length, 0)
+			drag.move(pointer(4))
+			assert.deepEqual([node.x, node.y, node.width, node.height], [west ? -220 : -120, north ? -270 : -220, 500, 250])
+			assert.deepEqual(layer.children.map(el => el.styles.width), ['500px', '500px'])
+			const line = layer.children[0]
+			for (let n = 0; n < 120; n++) drag.move(pointer(3))
+			assert.equal(scans, 1, 'No canvas query during movement')
+			assert.equal(layer.children[0], line, 'Reuse a held match')
+			drag.move(pointer(4, true))
+			assert.notEqual(node.width, 500)
+			assert.equal(layer.children.length, 0)
+			drag.move(pointer(3))
+			drag.end(true)
+			assert.equal(canvas.saves, 1)
+			assert.equal(layer.children.length, 0)
+			assert.deepEqual(peer, before)
+			Object.assign(node, start)
+			peer.width = 130
+			peer.x = west ? -220 : 250
+			const edgeDrag = tools.beginResize(canvas, node, corner, { clientX: 0, clientY: 0 }, scale, layer)
+			edgeDrag.move(pointer(4))
+			assert.equal(node.width, 500)
+			assert.equal(layer.children.length, 1)
+			assert.ok(layer.children[0].classList.contains('is-vertical'))
+			peer.x += 50
+			edgeDrag.move(pointer(4))
+			assert.equal(layer.children.length, 0, 'A moved peer is no longer a valid guide')
+			edgeDrag.end(false)
+			peer.x = 750
+			peer.y = north ? -270 : -90
+			const horizontal = tools.beginResize(canvas, node, corner, { clientX: 0, clientY: 0 }, scale, layer)
+			horizontal.move(pointer(3))
+			assert.equal(node.height, 250)
+			assert.equal(layer.children.length, 1)
+			assert.ok(!layer.children[0].classList.contains('is-vertical'))
+			horizontal.end(false)
+			canvas.options = { snapToObjects: false }
+			const free = tools.beginResize(canvas, node, corner, { clientX: 0, clientY: 0 }, scale, layer)
+			free.move(pointer(4))
+			assert.notEqual(node.width, 500)
+			assert.equal(layer.children.length, 0)
+			free.end(false)
+			assert.equal(canvas.saves, 1)
+		}
+	}
 }
 
 function playerChecks() {
@@ -428,6 +510,7 @@ try {
 	await frameAppearanceChecks()
 	frameChecks()
 	resizeChecks()
+	resizeGuideChecks()
 	playerChecks()
 	await waveChecks()
 	const css = readFileSync('src/canvas-frame-media.css', 'utf8')
