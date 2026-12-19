@@ -1,6 +1,7 @@
 import { around } from 'monkey-around'
 import type { Canvas, CanvasNode } from './types/canvas-internal'
 import { canEditCanvas } from './canvas-frame'
+import { trackMediaPointer } from './media-pointer'
 
 type Box = Pick<CanvasNode, 'x' | 'y' | 'width' | 'height'>
 const corners = ['nw', 'ne', 'sw', 'se'] as const
@@ -249,8 +250,7 @@ export function watchMediaResize(canvas: Canvas, wrapper: HTMLElement, nodes: We
 			if (!cancel) return
 			cancel = undefined
 			delete wrapper.dataset.bragiMediaGesture
-			handle.removeEventListener('pointermove', move)
-			for (const type of endings) handle.removeEventListener(type, finish)
+			untrack()
 			wrapper.removeEventListener('keydown', key, true)
 			win.removeEventListener('blur', stop)
 			if (handle.hasPointerCapture(down.pointerId)) handle.releasePointerCapture(down.pointerId)
@@ -258,9 +258,7 @@ export function watchMediaResize(canvas: Canvas, wrapper: HTMLElement, nodes: We
 			position(node)
 		}
 		cancel = stop
-		const endings = ['pointerup', 'pointercancel', 'lostpointercapture'] as const
-		handle.addEventListener('pointermove', move)
-		for (const type of endings) handle.addEventListener(type, finish)
+		const untrack = trackMediaPointer(win, handle, move, finish)
 		wrapper.addEventListener('keydown', key, true)
 		win.addEventListener('blur', stop)
 	}

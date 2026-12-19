@@ -146,7 +146,8 @@ function mountPlayer(
 		const rect = more.getBoundingClientRect()
 		menu.showAtPosition({ x: rect.left, y: rect.bottom }, root.ownerDocument)
 	})
-	for (const type of ['pointerdown', 'mousedown', 'pointerup', 'click', 'dblclick', 'contextmenu', 'keydown']) {
+	// Native drags that started outside the player must see their release.
+	for (const type of ['pointerdown', 'mousedown', 'click', 'dblclick', 'contextmenu', 'keydown']) {
 		root.addEventListener(type, event => event.stopPropagation())
 	}
 	const stopSeek = bindMediaSeek(wrapper, slider, media, paint, play)

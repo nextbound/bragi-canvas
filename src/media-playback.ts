@@ -1,3 +1,5 @@
+import { trackMediaPointer } from './media-pointer'
+
 export function playbackTime(seconds: number): string {
 	if (!Number.isFinite(seconds) || seconds < 0) return '--:--'
 	const whole = Math.floor(seconds)
@@ -21,7 +23,7 @@ export function bindMediaSeek(
 	wrapper: HTMLElement, slider: HTMLElement, media: HTMLMediaElement, paint: (time: number) => void, play: () => void,
 ): () => void {
 	const win = wrapper.ownerDocument.defaultView
-	let drag: { pointer: number; playing: boolean; initial: number } | null = null
+	let drag: { pointer: number; playing: boolean; initial: number; untrack: () => void } | null = null
 	const seek = (time: number) => {
 		const { ready, current } = playbackPosition(time, media.duration)
 		if (!ready) return
@@ -41,6 +43,7 @@ export function bindMediaSeek(
 	const end = (restore: boolean, resume: boolean) => {
 		if (!drag) return
 		const { pointer, playing, initial } = drag
+		drag.untrack()
 		drag = null
 		delete wrapper.dataset.bragiMediaGesture
 		win?.removeEventListener('blur', cancel)
@@ -57,13 +60,16 @@ export function bindMediaSeek(
 	}
 	const down = (event: PointerEvent) => {
 		event.stopPropagation()
-		if (drag || !event.isPrimary || event.button !== 0 || wrapper.dataset.bragiMediaGesture
+		if (!win || drag || !event.isPrimary || event.button !== 0 || wrapper.dataset.bragiMediaGesture
 			|| !playbackPosition(media.currentTime, media.duration).ready) return
 		event.preventDefault()
 		slider.focus({ preventScroll: true })
 		slider.setPointerCapture(event.pointerId)
 		wrapper.dataset.bragiMediaGesture = 'seek'
-		drag = { pointer: event.pointerId, playing: !media.paused && !media.ended, initial: media.currentTime }
+		drag = {
+			pointer: event.pointerId, playing: !media.paused && !media.ended, initial: media.currentTime,
+			untrack: trackMediaPointer(win, slider, move, finish),
+		}
 		if (drag.playing) media.pause()
 		win?.addEventListener('blur', cancel)
 		move(event)
@@ -81,16 +87,11 @@ export function bindMediaSeek(
 		event.stopPropagation()
 		event.preventDefault()
 	}
-	const endings = ['pointerup', 'pointercancel', 'lostpointercapture'] as const
 	slider.addEventListener('pointerdown', down)
-	slider.addEventListener('pointermove', move)
 	slider.addEventListener('keydown', key)
-	for (const type of endings) slider.addEventListener(type, finish)
 	return () => {
 		end(false, media.isConnected && wrapper.contains(media))
 		slider.removeEventListener('pointerdown', down)
-		slider.removeEventListener('pointermove', move)
 		slider.removeEventListener('keydown', key)
-		for (const type of endings) slider.removeEventListener(type, finish)
 	}
 }

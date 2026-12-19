@@ -239,7 +239,9 @@
 .bragi-media-node .bragi-player {
 	position: absolute;
 	inset: 0;
-	z-index: 1;
+	/* Keep the controls above the native content blocker even before hover.
+	   The rest of the card still passes through to native selection. */
+	z-index: calc(var(--layer-cover, 5) + 1);
 	pointer-events: none;
 	color: var(--bragi-text);
 	container-type: size;
