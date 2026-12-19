@@ -202,6 +202,12 @@ try {
 	}
 	assert.equal(help, 1)
 	assert.deepEqual(urls, ['https://www.bragi.now/changelog'])
+	const nativeHelp = one('[aria-label="Canvas help"]')
+	nativeHelp.removeAttribute('aria-label')
+	one('.bragi-file-trigger').click()
+	all('.bragi-file-action')[2].click()
+	assert.equal(urls.at(-1), 'https://obsidian.md/help/plugins/canvas')
+	nativeHelp.setAttribute('aria-label', 'Canvas help')
 	assert.deepEqual(commands, ['bragi-canvas:bragi-import-merge', 'bragi-canvas:bragi-export-canvas', 'bragi-canvas:bragi-check-for-updates'])
 	assert.match(modal.textContent, /9\.8\.7/)
 	assert.match(modal.textContent, /Made by Nextbound/)

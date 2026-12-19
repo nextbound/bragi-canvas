@@ -196,8 +196,7 @@ class Chrome {
 		item('Canvas help', 'help-circle', () => {
 			const help = this.controls?.querySelector<HTMLElement>('[aria-label^="Canvas help" i]')
 			if (help) help.click()
-			// eslint-disable-next-line obsidianmd/hardcoded-config-path -- This is the public Canvas help URL, not a vault path.
-			else window.open('https://help.obsidian.md/plugins/canvas', '_blank')
+			else window.open('https://obsidian.md/help/plugins/canvas', '_blank', 'noopener,noreferrer')
 		})
 		item('What’s new', 'external-link', () => window.open('https://www.bragi.now/changelog', '_blank'))
 		item('Check for updates', 'refresh-cw', () => command('bragi-check-for-updates'))
