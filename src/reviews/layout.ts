@@ -60,9 +60,9 @@ export function screenPoint(world: Point, view: Pick<Rect, 'width' | 'height'>, 
 	}
 }
 
-// Same 16 px inset, 36 px rows and 8 px vertical gaps as the canvas chrome.
+// Same 16 px inset, 46 px rows and 8 px vertical gaps as the canvas chrome.
 export function topClearance(width: number, following = false) {
-	return 16 + (36 + 8) * (1 + Number(width < 460) + Number(width < 670 && following))
+	return 16 + (46 + 8) * (1 + Number(width < 460) + Number(width < 670 && following))
 }
 
 // Prefer beside the marker. Near an edge, minimize coverage of actual candidates,

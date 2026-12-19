@@ -1317,7 +1317,7 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 
 /* Canvas chrome. Inset borders keep the design's padding inside the given sizes. */
 .canvas-wrapper {
-	--bragi-topbar-height: 36px;
+	--bragi-topbar-height: 46px;
 	--bragi-topbar-inset: 16px;
 	--bragi-topbar-step: calc(var(--bragi-topbar-height) + 8px);
 	--bragi-below-topbar: calc(var(--bragi-topbar-inset) + var(--bragi-topbar-step));
@@ -1329,7 +1329,7 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	box-sizing: border-box;
 	height: var(--bragi-topbar-height);
 	border: 0;
-	border-radius: 8px;
+	border-radius: 14px;
 	box-shadow: inset 0 0 0 1px var(--bragi-border), var(--bragi-shadow-sm);
 	background: var(--bragi-surface);
 	color: var(--bragi-text);
@@ -1350,8 +1350,9 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	bottom: auto;
 	flex-direction: row;
 	gap: 0;
-	width: 211px;
-	padding: 0 4px;
+	/* 5 × 32 + 42 + 1 separator, with the same inset on all four sides. */
+	width: 217px;
+	padding: 7px;
 	pointer-events: auto;
 	z-index: var(--bragi-hand-layer, 10);
 }
@@ -1497,8 +1498,7 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	top: var(--bragi-topbar-step);
 	left: 0;
 	height: auto;
-	border-radius: 12px;
-	max-height: max(36px, calc(var(--bragi-board-height, 100vh) - var(--bragi-below-topbar) - 78px));
+	max-height: max(var(--bragi-topbar-height), calc(var(--bragi-board-height, 100vh) - var(--bragi-below-topbar) - 78px));
 	overflow: auto;
 	overscroll-behavior: contain;
 	z-index: 6;
@@ -1681,7 +1681,7 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	left: 0;
 	height: var(--bragi-topbar-height);
 	border: 1px solid var(--bragi-border);
-	border-radius: 8px;
+	border-radius: 14px;
 	box-shadow: var(--bragi-shadow-sm);
 	background: var(--bragi-surface);
 	max-width: calc(var(--bragi-board-width) - var(--bragi-below-topbar) - var(--bragi-topbar-inset));
@@ -4462,8 +4462,13 @@ button.bragi-remove-key {
 	cursor: default;
 }
 
-.bragi-review-layer :is(.bragi-review-control, .bragi-review-item, .bragi-review-title):hover {
+.bragi-review-layer :is(.bragi-review-control, .bragi-review-item):hover {
 	background: var(--bragi-hover);
+}
+
+.bragi-review-layer button.bragi-review-title:is(:hover, :active, :focus) {
+	background: transparent;
+	box-shadow: none;
 }
 
 .bragi-review-peek,
@@ -4510,7 +4515,6 @@ button.bragi-remove-key {
 
 .bragi-review-list.is-collapsed {
 	width: var(--bragi-list-width);
-	border-radius: 8px;
 }
 
 .bragi-review-layer button.bragi-review-title,

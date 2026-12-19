@@ -105,13 +105,13 @@ try {
 	assert.equal(optionGrid(canvas, two).columns, 2)
 	assert.equal(optionGrid(canvas, [options[1], options[3]]).columns, 1)
 	assert.deepEqual(optionGrid(canvas, options).ordered.map(o => o.nodeId), ['a', 'b', 'c', 'd'])
-	assert.equal(topClearance(960), 60)
-	assert.equal(topClearance(420), 104)
-	assert.equal(topClearance(640, true), 104)
-	assert.equal(topClearance(420, true), 148)
+	assert.equal(topClearance(960), 70)
+	assert.equal(topClearance(420), 124)
+	assert.equal(topClearance(640, true), 124)
+	assert.equal(topClearance(420, true), 178)
 	for (const x of [0, 960]) for (const y of [0, 720]) {
 		const pos = threadPosition({ width: 960, height: 720 }, { width: 336, height: 290 }, { x, y }, [])
-		assert.ok(pos.x >= 6 && pos.x + 336 <= 954 && pos.y >= 60 && pos.y + 290 <= 642)
+		assert.ok(pos.x >= 6 && pos.x + 336 <= 954 && pos.y >= 70 && pos.y + 290 <= 642)
 	}
 	await assert.rejects(store.agent(target, { ...create, options: [two[0], two[0]] }, agent, 'bad'), /distinct/)
 	await assert.rejects(store.local(target, { kind: 'caption', nodeId: 'frame', text: 'No', expectedRevision: 0 }), /media|image/)
@@ -225,7 +225,7 @@ try {
 	// When the pin is under the list, reserve space for both surfaces and
 	// keep the user's existing zoom and selection intact.
 	frameNode.x = 640
-	q('.bragi-review-list').getBoundingClientRect = () => new win.DOMRect(608, 60, 336, 290)
+	q('.bragi-review-list').getBoundingClientRect = () => new win.DOMRect(608, 70, 336, 290)
 	Object.assign(canvas, { x: 0, y: 0, zoom: 1, scale: 2, markViewportChanged() {}, requestFrame() {} })
 	q('.bragi-review-item').click()
 	await flush(0)
