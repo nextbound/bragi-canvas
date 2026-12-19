@@ -143,7 +143,7 @@ function snapshotViewport(canvas: Canvas): CanvasViewportSnapshot {
 	return snapshot
 }
 
-function animateViewportTo(canvas: Canvas, x: number, y: number, zoom: number): CanvasViewportTarget | null {
+export function animateViewportTo(canvas: Canvas, x: number, y: number, zoom: number): CanvasViewportTarget | null {
 	const internals = canvas as CanvasViewportInternals
 	if (typeof internals.markViewportChanged !== 'function') return null
 	internals.tx = x
@@ -156,7 +156,7 @@ function animateViewportTo(canvas: Canvas, x: number, y: number, zoom: number): 
 	return { x, y, zoom, scale: resolveViewportScale(zoom, internals.scale) }
 }
 
-function readViewport(canvas: Canvas): CanvasViewportTarget | null {
+export function readViewport(canvas: Canvas): CanvasViewportTarget | null {
 	const internals = canvas as CanvasViewportInternals
 	if (
 		typeof internals.x !== 'number'
@@ -262,7 +262,7 @@ function isLogarithmicZoom(viewport: Pick<CanvasViewportTarget, 'zoom' | 'scale'
 	return Math.abs(Math.log2(viewport.scale) - viewport.zoom) <= 0.05
 }
 
-function scaleToZoom(scale: number, reference: Pick<CanvasViewportTarget, 'zoom' | 'scale'> | null): number {
+export function scaleToZoom(scale: number, reference: Pick<CanvasViewportTarget, 'zoom' | 'scale'> | null): number {
 	const safeScale = Math.max(0.001, scale)
 	if (!reference || isLogarithmicZoom(reference)) return Math.log2(safeScale)
 	if (reference.zoom > 0 && Math.abs(reference.scale - reference.zoom) <= Math.max(0.02, reference.scale * 0.05)) {

@@ -1,0 +1,299 @@
+import assert from 'node:assert/strict'
+import { Window } from 'happy-dom'
+import { testRuntime } from './test-runtime.mjs'
+
+const host = new Window()
+const { document, HTMLElement, MutationObserver, CustomEvent, Event } = host
+const runtime = await testRuntime(`
+	export { Modal, Setting } from 'obsidian'
+	export { CanvasChrome } from './src/ui/canvas-chrome'
+	export { ReviewUI } from './src/reviews/view'
+	export { ReviewStore } from './src/reviews/store'
+	export { agentAuthor } from './src/reviews/identity'
+	export { McpPresence, getSessionIdentity } from './src/mcp-presence'
+	export { invitationPrompt, renderInvitation } from './src/ui/mcp-invitation'
+	export { default as Plugin } from './src/main'
+`)
+const { Modal, Setting, CanvasChrome, McpPresence, getSessionIdentity, invitationPrompt, renderInvitation, Plugin } = runtime.module
+
+// Minimal Obsidian DOM extensions; animation frames advance only on demand.
+const frames = new Map()
+let frame = 0
+let clipboard
+const win = {
+	requestAnimationFrame(fn) { frames.set(++frame, fn); return frame },
+	cancelAnimationFrame(id) { frames.delete(id) },
+	navigator: { clipboard: { writeText: async value => { clipboard = value } } },
+	setTimeout: () => 1,
+}
+function tick() {
+	const batch = [...frames.values()]
+	frames.clear()
+	batch.forEach(fn => fn())
+}
+Object.assign(globalThis, {
+	MutationObserver, CustomEvent,
+	ResizeObserver: class { constructor(fn) { this.fn = fn } observe() { this.fn() } disconnect() {} },
+})
+function createChild(tag, { cls, text, attr } = {}) {
+	const el = this.ownerDocument.createElement(tag)
+	if (cls) el.className = cls
+	if (text) el.textContent = text
+	for (const [key, value] of Object.entries(attr ?? {})) el.setAttribute(key, value)
+	return this.appendChild(el)
+}
+Object.assign(HTMLElement.prototype, {
+	win,
+	createEl: createChild,
+	createDiv(opts) { return createChild.call(this, 'div', opts) },
+	createSpan(opts) { return createChild.call(this, 'span', opts) },
+	addClass(...names) { this.classList.add(...names) },
+	removeClass(...names) { this.classList.remove(...names) },
+	toggleClass(name, on) { this.classList.toggle(name, on) },
+	setText(text) { this.textContent = text },
+	empty() { this.replaceChildren() },
+	setCssProps(props) { for (const [k, v] of Object.entries(props)) this.style.setProperty(k, v) },
+})
+const modal = document.body.createDiv()
+Object.assign(Modal.prototype, {
+	modalEl: modal, titleEl: modal.createDiv(), contentEl: modal.createDiv(),
+	open() { this.onOpen?.() }, close() { this.onClose?.() },
+})
+let description
+Object.assign(Setting.prototype, {
+	controlEl: document.body.createDiv(),
+	setName() { return this },
+	setDesc(text) { description = text; return this },
+})
+
+const app = { workspace: { getLeavesOfType: () => leaves }, commands: {
+	executeCommandById(id) { commands.push(id); return true },
+} }
+const commands = []
+let help = 0
+let invites = 0
+function board(path) {
+	const wrapper = document.body.createDiv({ cls: 'canvas-wrapper' })
+	Object.defineProperties(wrapper, { clientWidth: { value: 1000 }, clientHeight: { value: 700 } })
+	const controls = wrapper.createDiv({ cls: 'canvas-controls' })
+	for (const name of ['Undo', 'Redo', 'Zoom in', 'Zoom out', 'Reset zoom', 'Zoom to fit', 'Canvas settings', 'Canvas help']) {
+		const control = controls.createDiv({ cls: 'canvas-control-item', attr: { 'aria-label': name } })
+		if (name === 'Canvas help') control.onclick = () => help++
+	}
+	const bar = wrapper.createDiv({ cls: 'canvas-card-menu' })
+	for (let i = 0; i < 3; i++) bar.createDiv({ cls: 'canvas-card-menu-button mod-draggable' })
+	const canvas = {
+		wrapperEl: wrapper, canvasEl: wrapper.createDiv(), moverEl: document.createElement('div'),
+		x: 20, y: -50, zoom: 0, scale: 1, frames: 0,
+		markViewportChanged() { this.frames++ }, requestFrame: async () => {},
+		selection: new Set(['mine']),
+		nodes: new Map([['a', { x: 100, y: 120, width: 200, height: 100 }], ['b', { x: 800, y: 80, width: 200, height: 200 }]]),
+	}
+	return { view: { canvas, file: { path } }, wrapper, path, canvas, assertLive() {} }
+}
+const a = board('A.canvas'), b = board('B.canvas')
+const leaves = [a, b]
+const paths = new Set([a.path, b.path])
+const presence = new McpPresence(path => paths.has(path))
+const chrome = new CanvasChrome()
+const reviews = new runtime.module.ReviewStore(async () => {})
+const reviewUI = new runtime.module.ReviewUI(reviews)
+let active = a.canvas
+const manifest = { id: 'bragi-canvas', name: 'Bragi Canvas', version: '9.8.7', author: 'Nextbound' }
+const options = { app, presence, manifest, active: () => active, invite: () => invites++ }
+const one = selector => a.wrapper.querySelector(selector)
+const all = selector => [...a.wrapper.querySelectorAll(selector)]
+const escape = () => document.body.dispatchEvent(new host.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' }))
+
+try {
+	chrome.sync(options)
+	chrome.sync(options)
+	assert.equal(all('.bragi-chrome').length, 1)
+	assert.equal(all('.bragi-avatar').length, 1)
+	assert.equal(all('[data-bragi-control]').length, 6)
+	assert.equal(one('[data-bragi-control="reset"]').textContent, '100%')
+	assert.equal(all('.bragi-card-extra').length, 2)
+	one('.bragi-card-extra').click()
+	one('.bragi-expand').click()
+	one('.bragi-invite').click()
+	assert.equal(invites, 2)
+	one('.bragi-file-trigger').click()
+	assert.deepEqual(all('.bragi-file-action').map(el => el.textContent), [
+		'Import canvas…', 'Export canvas…', 'Canvas help', 'What’s new', 'Check for updates', 'About Bragi Canvas',
+	])
+	assert.equal(all('.bragi-file-divider').length, 2)
+	one('.bragi-expand').click()
+	assert.equal(one('.bragi-file-menu'), null)
+	escape()
+	assert.equal(one('.bragi-chrome-menu'), null)
+	one('.bragi-file-trigger').click()
+	document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+	assert.equal(one('.bragi-chrome-menu'), null)
+	const urls = []
+	window.open = url => urls.push(url)
+	for (const index of [0, 1, 2, 3, 4, 5]) {
+		one('.bragi-file-trigger').click()
+		all('.bragi-file-action')[index].click()
+		if (!index) modal.querySelector('.mod-cta').click()
+	}
+	assert.equal(help, 1)
+	assert.deepEqual(urls, ['https://www.bragi.now/changelog'])
+	assert.deepEqual(commands, ['bragi-canvas:bragi-import-merge', 'bragi-canvas:bragi-export-canvas', 'bragi-canvas:bragi-check-for-updates'])
+	assert.match(modal.textContent, /9\.8\.7/)
+	assert.match(modal.textContent, /Made by Nextbound/)
+
+	reviewUI.sync(a.view)
+	reviewUI.sync(a.view)
+	assert.equal(all('[data-bragi-tool=comment]').length, 1)
+	const comment = one('[data-bragi-tool=hand] + [data-bragi-tool=comment]')
+	comment.click()
+	await host.happyDOM.waitUntilComplete()
+	assert.equal(one('.bragi-interaction-tool.is-active'), comment)
+	assert.equal(all('.bragi-interaction-tool.is-active').length, 1)
+	assert.ok(one('.bragi-review-list'))
+	one('.bragi-file-trigger').click()
+	escape()
+	assert.equal(one('.bragi-file-menu'), null)
+	assert.ok(one('.bragi-review-list'), 'Escape closes the topmost menu only')
+	assert.ok(one('[data-bragi-viewport-edge="top"]'))
+	assert.ok(one('[data-bragi-viewport-edge="bottom"]'))
+	a.canvas.zIndexCounter = 40
+	one('.canvas-card-menu').style.zIndex = String(a.canvas.zIndexCounter)
+	one('[data-bragi-tool="hand"]').click()
+	assert.equal(one('.bragi-review-list'), null)
+	assert.equal(a.wrapper.dataset.bragiCommentActive, undefined)
+	assert.ok(Number(one('.canvas-card-menu').style.zIndex) > Number(a.canvas.moverEl.style.zIndex))
+	assert.equal(one('.is-active').dataset.bragiTool, 'hand')
+	assert.equal(b.wrapper.querySelector('.is-active').dataset.bragiTool, 'cursor')
+	one('.mod-draggable').dispatchEvent(new Event('pointerdown', { bubbles: true }))
+	assert.equal(one('.is-active').dataset.bragiTool, 'cursor')
+	assert.equal(one('.canvas-card-menu').style.zIndex, String(a.canvas.zIndexCounter))
+	reviewUI.stop()
+
+	const sessions = ['codex', 'claude-code', 'Grok Build', 'chatgpt'].map((name, index) => {
+		const session = { selection: new WeakMap() }
+		presence.initialize(session, name)
+		presence.begin(session)(a, { nodeId: index ? 'b' : 'a' })
+		assert.equal(all('.bragi-stack .bragi-avatar').length, Math.min(4, index + 2))
+		return session
+	})
+	const [first, second] = sessions
+	assert.deepEqual(runtime.module.agentAuthor(first), {
+		authorId: getSessionIdentity(first).id, name: 'Codex', agentKind: 'codex',
+	})
+	assert.deepEqual(Object.keys(getSessionIdentity(first)).sort(), ['id', 'kind', 'name'])
+	assert.equal(getSessionIdentity(), undefined)
+	assert.equal(one('.bragi-overflow').textContent, '+1')
+	one('.bragi-overflow').click()
+	assert.equal(all('.bragi-member').length, 5)
+	escape()
+	assert.equal(b.wrapper.querySelectorAll('.bragi-avatar').length, 1)
+	const codex = () => one('.bragi-stack [data-agent="codex"]').parentElement
+	codex().dispatchEvent(new Event('pointerenter'))
+	tick()
+	assert.ok(one('.bragi-agent-marker.is-node'))
+	assert.equal(a.canvas.frames, 0)
+	codex().click()
+	tick()
+	assert.equal(a.canvas.tx, 200)
+	assert.equal(a.canvas.frames, 1)
+	presence.begin(first)(a, { nodeId: 'a' })
+	presence.begin(first)(a, { nodeId: 'b' })
+	tick()
+	assert.equal(a.canvas.frames, 2)
+	assert.equal(a.canvas.tx, 900)
+	one('.bragi-stack [data-agent="claude"]').parentElement.click()
+	tick()
+	assert.match(one('.bragi-following').textContent, /Claude Code/)
+	escape()
+	assert.deepEqual([a.canvas.tx, a.canvas.ty, a.canvas.tZoom], [20, -50, 0])
+	codex().click()
+	tick()
+	a.wrapper.dispatchEvent(new Event('wheel', { bubbles: true }))
+	assert.equal(a.canvas.tx, 900)
+	assert.equal(one('.bragi-following').textContent, '')
+	codex().click()
+	tick()
+	const late = presence.begin(first)
+	presence.close(first)
+	late(a, { nodeId: 'a' })
+	assert.equal(getSessionIdentity(first), undefined)
+	assert.equal(one('.bragi-presence-layer').hasAttribute('data-agent'), false)
+	assert.equal(one('.bragi-overflow'), null)
+	assert.deepEqual([...a.canvas.selection], ['mine'])
+	one('.bragi-expand').click()
+	one('.bragi-member-action').click()
+	tick()
+	assert.match(one('.bragi-following').textContent, /Claude Code/)
+	a.wrapper.addClass('bragi-inline-tool-mode')
+	await host.happyDOM.waitUntilComplete()
+	assert.equal(one('.bragi-following').textContent, '')
+	a.wrapper.removeClass('bragi-inline-tool-mode')
+	const stale = presence.begin(second)
+	paths.delete(a.path)
+	presence.sweep()
+	stale(a, { nodeId: 'a' })
+	assert.equal(all('.bragi-stack .bragi-avatar').length, 1)
+	presence.begin(second)(b, { nodeId: 'a' })
+	tick()
+	assert.equal(b.canvas.frames, 0)
+	active = b.canvas
+	chrome.sync(options)
+	leaves.shift()
+	chrome.sync(options)
+	assert.equal(one('.bragi-chrome'), null)
+	assert.equal(one('.bragi-presence-layer'), null)
+	assert.equal(all('.canvas-card-menu-button').length, 3)
+	b.view.canvas = { ...b.canvas }
+	active = b.view.canvas
+	chrome.sync(options)
+	assert.equal(b.wrapper.querySelectorAll('[data-bragi-tool="hand"]').length, 1)
+	assert.equal(b.wrapper.querySelectorAll('.bragi-chrome').length, 1)
+
+	const update = renderInvitation(document.body)
+	update(17775, false)
+	assert.match(description, /Enable/)
+	assert.throws(() => invitationPrompt('17775?token=private'))
+	update(18000, true)
+	const copy = Setting.prototype.controlEl.querySelector('button')
+	copy.click()
+	await Promise.resolve()
+	assert.equal(copy.textContent, 'Copied')
+	assert.equal(clipboard, 'Connect to Bragi Canvas over Streamable HTTP at http://127.0.0.1:18000/mcp. Tell me which canvas is open.')
+	let selected = false
+	document.querySelector('textarea').select = () => { selected = true }
+	win.navigator.clipboard.writeText = async () => { throw new Error('Denied') }
+	copy.click()
+	await Promise.resolve()
+	assert.equal(selected, true)
+	assert.match(description, /manually/)
+
+	// Exercise the existing update path without GitHub, a plugin install or a vault.
+	const plugin = new Plugin()
+	globalThis.__notices = []
+	plugin.manifest = manifest
+	plugin.settings = { updatePrompt: {} }
+	plugin.saveSettings = async () => {}
+	let latest
+	plugin.openUpdateModal = update => { latest = update.latestVersion }
+	globalThis.__request = async () => ({ status: 200, json: { tag_name: '9.8.7' } })
+	await Promise.all([plugin.checkForUpdatesManually(), plugin.checkForUpdatesManually()])
+	assert.match(globalThis.__notices.join(' '), /already running/)
+	assert.match(globalThis.__notices.join(' '), /up to date/)
+	globalThis.__request = async () => ({ status: 200, json: { tag_name: '10.0.0' } })
+	await plugin.checkForUpdatesManually()
+	assert.equal(latest, '10.0.0')
+	globalThis.__request = async () => { throw new Error('offline') }
+	const original = console.error
+	try {
+		console.error = () => {}
+		await plugin.checkForUpdatesManually()
+	} finally { console.error = original }
+	assert.match(globalThis.__notices.at(-1), /failed.*offline/)
+	console.log('Canvas shell, participants, follow, mode handoff, invitation and update behavior passed.')
+} finally {
+	reviewUI.stop()
+	chrome.stop()
+	await host.happyDOM.close()
+	await runtime.cleanup()
+}

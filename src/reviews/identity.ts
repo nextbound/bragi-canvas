@@ -1,22 +1,19 @@
 import type { CanvasSession } from '../mcp-canvas'
+import { getSessionIdentity, type SessionIdentity } from '../mcp-presence'
 
 export interface ReviewAuthor {
 	authorId: string
 	name: string
+	agentKind?: SessionIdentity['kind']
 }
 
 export const owner: ReviewAuthor = { authorId: 'local', name: 'You' }
 
-// Replace this adapter with the shared public participant identity when available.
-// Neither transport credentials nor display names are identities or capabilities.
-const agents = new WeakMap<CanvasSession, ReviewAuthor>()
-
+// Persist only the same public identity that is shown in the participant list.
+// Stateless calls share a neutral attribution, never an online participant.
 export function agentAuthor(session?: CanvasSession): ReviewAuthor {
-	if (!session) return { authorId: 'agent:stateless', name: 'Agent' }
-	let author = agents.get(session)
-	if (!author) {
-		author = { authorId: `agent:${crypto.randomUUID()}`, name: 'Agent' }
-		agents.set(session, author)
-	}
-	return author
+	const identity = getSessionIdentity(session)
+	return identity
+		? { authorId: identity.id, name: identity.name, agentKind: identity.kind }
+		: { authorId: 'agent:stateless', name: 'Agent', agentKind: 'other' }
 }

@@ -15,6 +15,7 @@ export const revision = z.number().int().nonnegative()
 
 const message = z.object({
 	authorId: identifier, name: identifier, createdAt: z.number(), text: body,
+	agentKind: z.enum(['claude', 'codex', 'grok', 'chatgpt', 'other']).optional(),
 	choice: z.object({ optionId: identifier, nodeId: identifier, labelSnapshot: body }).optional(),
 })
 const stamp = { revision, sequence: revision, updatedAt: z.number() }
@@ -62,8 +63,8 @@ export function optionLabel(board: Board, option: Option) {
 
 export function participants(threads: Thread[]) {
 	const distinct = new Map<string, ReviewAuthor>()
-	for (const t of threads) for (const { authorId, name } of t.messages) {
-		distinct.set(authorId, { authorId, name })
+	for (const t of threads) for (const { authorId, name, agentKind } of t.messages) {
+		distinct.set(authorId, { authorId, name, agentKind })
 	}
 	if (distinct.size === 1 && distinct.has(owner.authorId)) return []
 	return [...distinct.values()]

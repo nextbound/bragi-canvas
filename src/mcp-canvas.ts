@@ -3,7 +3,7 @@ import type { Canvas, CanvasView } from './types/canvas-internal'
 
 export interface CanvasSession {
 	path?: string
-	selection: WeakMap<Canvas, string>
+	selection: WeakMap<Canvas, { id: string; path?: string }>
 }
 
 export interface CanvasTarget {

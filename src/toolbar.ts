@@ -1,6 +1,8 @@
 import type { SeedanceFinalResolution } from './seedance-draft'
 import { VIDEO_AUDIO_ACTIONS, type VideoAudioAction } from './ui/seed-audio-actions'
 import { renderFeatureIcon } from './ui/feature-intro'
+import inviteIcon from './icons/canvas-invite.svg'
+import handIcon from './icons/canvas-hand.svg'
 import type { CanvasMenu } from './types/canvas-internal'
 import { errorMessage } from './task-errors'
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return -- Obsidian Canvas internals and provider payloads are runtime-shaped data that this plugin narrows at use sites. */
@@ -8,10 +10,8 @@ import { setIcon, setTooltip, Notice, App, Modal } from 'obsidian'
 import { around } from 'monkey-around'
 import type { Canvas, CanvasNode } from './types/canvas-internal'
 import {
-	getPreferredInteractionTool,
 	getActiveInteractionTool,
 	setCanvasInteractionTool,
-	setInteractionToolDisplaySync,
 	syncCanvasInteractionTool,
 	teardownCanvasInteractionTool,
 	type CanvasInteractionTool,
@@ -1048,38 +1048,9 @@ export function patchCanvasMenu(
  *  Matches actual Obsidian aria-labels: "Canvas settings", "Zoom in",
  *  "Reset zoom", "Zoom to fit\n(⇧ 1)", "Zoom out", "Undo", "Redo", "Canvas help". */
 const CANVAS_CTRL_REPLACEMENTS: [string, string][] = [
-	['zoom in', 'bragi-ctrl-zoom-in'],
-	['zoom out', 'bragi-ctrl-zoom-out'],
-	['zoom to fit', 'bragi-ctrl-zoom-fit'],
-	['reset zoom', 'bragi-ctrl-reset'],
-	['undo', 'bragi-ctrl-undo'],
-	['redo', 'bragi-ctrl-redo'],
-	['canvas settings', 'bragi-ctrl-settings'],
-	['canvas help', 'bragi-ctrl-help'],
+	['undo', 'undo'], ['redo', 'redo'], ['zoom out', 'zoom-out'],
+	['reset zoom', 'reset'], ['zoom in', 'zoom-in'], ['zoom to fit', 'zoom-fit'],
 ]
-
-/**
- * Replace Obsidian's built-in canvas control icons (right-side toolbar)
- * with Bragi custom icons.
- */
-export function replaceCanvasControlIcons(containerEl: HTMLElement): void {
-	const icons = containerEl.querySelectorAll('.canvas-controls .canvas-control-item')
-	icons.forEach((el) => {
-		const label = (el.getAttribute('aria-label') || '').toLowerCase()
-		if (label.includes('canvas settings')) {
-			const group = (el as HTMLElement).closest('.canvas-control-group')
-			if (group) group.classList.add('bragi-hidden')
-			else (el as HTMLElement).classList.add('bragi-hidden')
-			return
-		}
-		for (const [keyword, iconName] of CANVAS_CTRL_REPLACEMENTS) {
-			if (label.includes(keyword)) {
-				setIcon(el as HTMLElement, iconName)
-				break
-			}
-		}
-	})
-}
 
 /** Native Obsidian add buttons in DOM order: text, note, media. */
 const NATIVE_CARD_BUTTONS: { icon: string; tooltip: string }[] = [
@@ -1098,7 +1069,7 @@ function replaceNativeCardMenuIcons(menu: HTMLElement): void {
 }
 
 function syncInteractionToolButtons(menu: HTMLElement, canvas: Canvas): void {
-	const activeTool = canvas.wrapperEl?.dataset.bragiCommentActive === 'true' ? 'comment' : getActiveInteractionTool(canvas)
+	const activeTool = getActiveInteractionTool(canvas) ?? 'comment'
 	menu.querySelectorAll<HTMLElement>('.bragi-interaction-tool').forEach((btn) => {
 		const tool = btn.dataset.bragiTool
 		btn.classList.toggle('is-active', tool === activeTool)
@@ -1106,66 +1077,10 @@ function syncInteractionToolButtons(menu: HTMLElement, canvas: Canvas): void {
 	})
 }
 
-function shouldAutoSwitchToCursor(button: HTMLElement): boolean {
-	if (button.classList.contains('bragi-interaction-tool')) return false
-	if (button.classList.contains('mod-draggable')) return true
-	return button.dataset.bragiAutoCursor === 'true'
-}
-
-function attachAutoCursorSwitch(menu: HTMLElement, canvas: Canvas): void {
-	if (menu.dataset.bragiAutoCursorBound === 'true') return
-	menu.dataset.bragiAutoCursorBound = 'true'
-
-	menu.addEventListener('pointerdown', (event) => {
-		if (getPreferredInteractionTool() !== 'hand') return
-		const target = (event.target as HTMLElement | null)?.closest('.canvas-card-menu-button')
-		if (!(target instanceof HTMLElement) || !shouldAutoSwitchToCursor(target)) return
-		setCanvasInteractionTool(canvas, 'cursor')
-		syncInteractionToolButtons(menu, canvas)
-	}, true)
-}
-
-function getLastNativeAddButton(menu: HTMLElement): HTMLElement | null {
-	const nativeAdds = menu.querySelectorAll<HTMLElement>('.canvas-card-menu-button.mod-draggable')
-	return nativeAdds.length ? nativeAdds[nativeAdds.length - 1] : null
-}
-
-function ensureCardMenuLayout(menu: HTMLElement): void {
-	const importBtn = menu.querySelector<HTMLElement>('.bragi-card-import')
-	const actionSep = menu.querySelector<HTMLElement>('.bragi-card-action-separator')
-	const exportBtn = menu.querySelector<HTMLElement>('.bragi-card-export')
-	const settingsBtn = menu.querySelector<HTMLElement>('.bragi-card-settings')
-	const lastNative = getLastNativeAddButton(menu)
-
-	if (importBtn && lastNative && importBtn.previousElementSibling !== lastNative) {
-		menu.insertBefore(importBtn, lastNative.nextSibling)
-	}
-
-	if (actionSep && importBtn && actionSep.previousElementSibling !== importBtn) {
-		menu.insertBefore(actionSep, importBtn.nextSibling)
-	}
-
-	if (exportBtn && actionSep && exportBtn.previousElementSibling !== actionSep) {
-		menu.insertBefore(exportBtn, actionSep.nextSibling)
-	}
-
-	if (settingsBtn && exportBtn && settingsBtn.previousElementSibling !== exportBtn) {
-		menu.insertBefore(settingsBtn, exportBtn.nextSibling)
-	}
-}
-
-function appendBragiCardMenuActions(menu: HTMLElement, app: App, pluginId?: string): void {
-	const makeBtn = (
-		iconName: string,
-		tooltip: string,
-		onClick: () => void,
-		extraClass: string,
-		options?: { autoCursor?: boolean },
-	): HTMLElement => {
-		const btn = createDiv()
-		btn.className = `canvas-card-menu-button bragi-card-extra ${extraClass}`
-		if (options?.autoCursor) btn.dataset.bragiAutoCursor = 'true'
-		setIcon(btn, iconName)
+function appendBragiCardMenuActions(menu: HTMLElement, invite: () => void, settings: () => void): void {
+	menu.createDiv({ cls: 'bragi-card-separator bragi-card-action-separator' })
+	const makeBtn = (tooltip: string, onClick: () => void): HTMLElement => {
+		const btn = menu.createEl('button', { cls: 'canvas-card-menu-button bragi-card-extra' })
 		setCardMenuTooltip(btn, tooltip)
 		btn.addEventListener('click', (event) => {
 			event.preventDefault()
@@ -1175,36 +1090,12 @@ function appendBragiCardMenuActions(menu: HTMLElement, app: App, pluginId?: stri
 		return btn
 	}
 
-	const importBtn = makeBtn('bragi-card-import', 'Import canvas', () => {
-		new BragiImportChoiceModal(app, (mode) => {
-			const id = mode === 'merge' ? 'bragi-canvas:bragi-import-merge' : 'bragi-canvas:bragi-import-new'
-			;app.commands.executeCommandById(id)
-		}).open()
-	}, 'bragi-card-import', { autoCursor: true })
-
-	const lastNative = getLastNativeAddButton(menu)
-	if (lastNative) menu.insertBefore(importBtn, lastNative.nextSibling)
-	else menu.appendChild(importBtn)
-
-	const actionSep = createDiv()
-	actionSep.className = 'bragi-card-separator bragi-card-action-separator'
-	menu.appendChild(actionSep)
-
-	menu.appendChild(makeBtn('bragi-card-export', 'Export canvas', () => {
-		app.commands.executeCommandById('bragi-canvas:bragi-export-canvas')
-	}, 'bragi-card-export'))
-
-	menu.appendChild(makeBtn('bragi-card-settings', 'Settings', () => {
-		const setting = app.setting
-		setting.open()
-		setting.openTabById(pluginId || 'bragi-canvas')
-	}, 'bragi-card-settings'))
-
-	ensureCardMenuLayout(menu)
+	renderFeatureIcon(makeBtn('Invite an agent', invite), inviteIcon)
+	setIcon(makeBtn('Settings', settings), 'bragi-card-settings')
 }
 
 function prependInteractionTools(menu: HTMLElement, canvas: Canvas): void {
-	const cursorBtn = createDiv()
+	const cursorBtn = menu.createEl('button')
 	cursorBtn.className = 'canvas-card-menu-button bragi-interaction-tool'
 	cursorBtn.dataset.bragiTool = 'cursor'
 	cursorBtn.setAttribute('role', 'button')
@@ -1212,15 +1103,15 @@ function prependInteractionTools(menu: HTMLElement, canvas: Canvas): void {
 	setIcon(cursorBtn, 'bragi-card-cursor')
 	setCardMenuTooltip(cursorBtn, 'Select tool')
 
-	const handBtn = createDiv()
+	const handBtn = menu.createEl('button')
 	handBtn.className = 'canvas-card-menu-button bragi-interaction-tool'
 	handBtn.dataset.bragiTool = 'hand'
 	handBtn.setAttribute('role', 'button')
 	handBtn.setAttribute('aria-pressed', 'false')
-	setIcon(handBtn, 'bragi-card-hand')
+	renderFeatureIcon(handBtn, handIcon)
 	setCardMenuTooltip(handBtn, 'Hand tool')
 
-	const sep = createDiv()
+	const sep = menu.createDiv()
 	sep.className = 'bragi-card-separator bragi-tool-separator'
 
 	const onToolClick = (tool: CanvasInteractionTool) => (event: MouseEvent) => {
@@ -1237,42 +1128,69 @@ function prependInteractionTools(menu: HTMLElement, canvas: Canvas): void {
 	menu.insertBefore(cursorBtn, menu.firstChild)
 }
 
-/**
- * Replace Obsidian's built-in canvas card menu icons (bottom toolbar)
- * with Bragi custom icons, and append export / import / settings buttons.
- */
-export function replaceCanvasCardMenuIcons(containerEl: HTMLElement, canvas: Canvas, app?: App, pluginId?: string): void {
-	const menu = containerEl.querySelector<HTMLElement>('.canvas-card-menu')
-	if (!menu) return
-
-	replaceNativeCardMenuIcons(menu)
-
-	if (menu.classList.contains('bragi-card-menu-ready')) {
+/** Keep the native drag/click handlers; only the chrome and order change. */
+export function mountCanvasToolbars(
+	wrapper: HTMLElement, canvas: Canvas, invite: () => void, settings: () => void,
+): () => void {
+	const menu = wrapper.querySelector<HTMLElement>('.canvas-card-menu:not(.bragi-canvas-menu)')
+	const controls = wrapper.querySelector<HTMLElement>('.canvas-controls')
+	const attributes = ['aria-label', 'data-tooltip-position', 'data-tooltip-delay']
+	const original = new Map<HTMLElement, { children: ChildNode[]; values: (string | null)[] }>()
+	const remember = (el: HTMLElement) => original.set(el, {
+		children: [...el.childNodes], values: attributes.map(name => el.getAttribute(name)),
+	})
+	let zoom: HTMLElement | undefined
+	controls?.querySelectorAll<HTMLElement>('.canvas-control-item').forEach(el => {
+		const label = (el.getAttribute('aria-label') || '').toLowerCase()
+		const action = CANVAS_CTRL_REPLACEMENTS.find(([keyword]) => label.includes(keyword))?.[1]
+		if (!action) return
+		remember(el)
+		el.dataset.bragiControl = action
+		if (action === 'reset') zoom = el
+		else setIcon(el, `bragi-ctrl-${action}`)
+	})
+	controls?.addClass('bragi-view-controls')
+	const syncZoom = () => {
+		const value = Math.round((canvas.scale ?? 2 ** (canvas.zoom ?? 0)) * 100) + '%'
+		if (zoom && zoom.textContent !== value) zoom.setText(value)
+	}
+	const observer = new MutationObserver(syncZoom)
+	if (canvas.canvasEl && zoom) observer.observe(canvas.canvasEl, { attributes: true, attributeFilter: ['style'] })
+	syncZoom()
+	const autoCursor = (event: PointerEvent) => {
+		if ((event.target as Element)?.closest('.mod-draggable')) setCanvasInteractionTool(canvas, 'cursor')
+	}
+	if (menu) {
+		menu.dataset.bragiViewportEdge = 'bottom'
+		menu.querySelectorAll<HTMLElement>('.canvas-card-menu-button.mod-draggable').forEach(remember)
 		replaceNativeCardMenuIcons(menu)
-		ensureCardMenuLayout(menu)
+		appendBragiCardMenuActions(menu, invite, settings)
+		prependInteractionTools(menu, canvas)
+		menu.addEventListener('pointerdown', autoCursor, true)
+		menu.classList.add('bragi-card-menu-ready')
 		syncCardMenuTooltips(menu)
-		syncInteractionToolButtons(menu, canvas)
-		syncCanvasInteractionTool(canvas)
-		setInteractionToolDisplaySync(() => syncInteractionToolButtons(menu, canvas))
-		attachAutoCursorSwitch(menu, canvas)
-		return
+		syncCanvasInteractionTool(canvas, () => syncInteractionToolButtons(menu, canvas))
 	}
-
-	if (app) {
-		appendBragiCardMenuActions(menu, app, pluginId)
+	return () => {
+		observer.disconnect()
+		teardownCanvasInteractionTool(canvas)
+		if (menu) delete menu.dataset.bragiViewportEdge
+		menu?.removeEventListener('pointerdown', autoCursor, true)
+		menu?.removeClass('bragi-card-menu-ready')
+		menu?.querySelectorAll('.bragi-card-extra, .bragi-card-separator, [data-bragi-tool="cursor"], [data-bragi-tool="hand"]').forEach(el => el.remove())
+		controls?.removeClass('bragi-view-controls')
+		for (const [el, state] of original) {
+			delete el.dataset.bragiControl
+			el.replaceChildren(...state.children)
+			state.values.forEach((value, i) => {
+				if (value === null) el.removeAttribute(attributes[i])
+				else el.setAttribute(attributes[i], value)
+			})
+		}
 	}
-
-	prependInteractionTools(menu, canvas)
-	attachAutoCursorSwitch(menu, canvas)
-	setInteractionToolDisplaySync(() => syncInteractionToolButtons(menu, canvas))
-
-	menu.classList.add('bragi-card-menu-ready')
-	syncCardMenuTooltips(menu)
-	syncInteractionToolButtons(menu, canvas)
-	syncCanvasInteractionTool(canvas)
 }
 
-class BragiImportChoiceModal extends Modal {
+export class BragiImportChoiceModal extends Modal {
 	constructor(app: App, private onChoose: (mode: 'merge' | 'new') => void) {
 		super(app)
 	}
@@ -1338,7 +1256,6 @@ export function removeToolbarButtons(): void {
 	delete activeDocument.body.dataset.bragiInlineToolSuppressNativeToolbar
 	delete activeDocument.body.dataset.bragiInlineToolSuppressSessionId
 	delete activeDocument.body.dataset.bragiAnnotationSuppressNativeToolbar
-	setInteractionToolDisplaySync(null)
 	teardownCanvasInteractionTool()
 }
 

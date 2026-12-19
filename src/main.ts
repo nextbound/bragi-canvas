@@ -28,7 +28,9 @@ import { getProvider } from './providers/registry'
 import { getConnectedConfiguredProviderIds, getRefDelivery, resolveApiModelId } from './provider-model-prefs'
 import { TaskQueue, type TaskSnapshot } from './task-queue'
 import { placeGeneratedResult, setGeneratingStatus, getCanvasFromNode, createPlaceholderNode, replacePlaceholderWithFile, replacePlaceholderWithFiles, markNodeFailed, duplicateWithConnections, computeOutputSize, readAspectRatio, sweepInterruptedPlaceholders, rehydrateFailedPlaceholders, stopGeneratingTicker } from './canvas-ops'
-import { patchCanvasMenu, unpatchCanvasMenu, removeToolbarButtons, replaceCanvasControlIcons, replaceCanvasCardMenuIcons } from './toolbar'
+import { patchCanvasMenu, unpatchCanvasMenu, removeToolbarButtons } from './toolbar'
+import { CanvasChrome } from './ui/canvas-chrome'
+import { McpPresence } from './mcp-presence'
 import { patchPlaceholderContextMenu, unpatchPlaceholderContextMenu } from './placeholder-context-menu'
 import { openPanoramaViewer } from './panorama'
 import { composeSelectedImageNodes } from './canvas-image-compose'
@@ -86,6 +88,8 @@ export default class BragiCanvas extends Plugin {
 	settings: BragiSettings = DEFAULT_SETTINGS
 	private thumbInterval: number | null = null
 	private readonly canvasMedia = new CanvasMedia()
+	private readonly canvasChrome = new CanvasChrome()
+	private readonly presence = new McpPresence(path => !!this.app.vault.getAbstractFileByPath(path))
 	private attachmentRedirectStop: (() => void) | null = null
 	taskQueue = new TaskQueue()
 	private mcpServer: BragiMcpServer | null = null
@@ -144,6 +148,11 @@ export default class BragiCanvas extends Plugin {
 		})
 		this.settingsTab = new BragiSettingTab(this.app, this)
 		this.addSettingTab(this.settingsTab)
+		this.registerInterval(window.setInterval(() => this.presence.sweep(), 5000))
+		this.registerEvent(this.app.vault.on('rename', () => this.syncChrome()))
+		this.registerEvent(this.app.vault.on('delete', file => {
+			if (file.path.endsWith('.canvas')) this.syncChrome()
+		}))
 
 		// Force all file-opens into new tabs — protects in-flight generation placeholders
 		// from getting swapped out when the user clicks another file.
@@ -247,6 +256,7 @@ export default class BragiCanvas extends Plugin {
 	onunload() {
 		this.unloaded = true
 		this.reviewUI.stop()
+		this.canvasChrome.stop()
 		this.stopMcpServer()
 		unpatchCanvasMenu()
 		unpatchPlaceholderContextMenu()
@@ -278,10 +288,14 @@ export default class BragiCanvas extends Plugin {
 			path => this.rememberCanvasPath(path),
 			(canvas, path) => this.resumePendingTasksForCanvas(canvas, path),
 			this.reviews,
+			this.presence,
 		)
-		void this.mcpServer.start(this.settings.mcpPort || 17775).catch(err => {
+		const server = this.mcpServer
+		void server.start(this.settings.mcpPort || 17775).catch(err => {
+			if (this.mcpServer !== server) return
 			console.error('Bragi MCP server start failed:', err)
 			this.mcpServer = null
+			new Notice('MCP server could not start. Check the port and restart the server.')
 		})
 	}
 
@@ -406,9 +420,19 @@ export default class BragiCanvas extends Plugin {
 		window.setTimeout(() => this.tryPatchCanvas(), 150)
 	}
 
+	private syncChrome(): void {
+		if (this.unloaded) return
+		this.canvasChrome.sync({
+			app: this.app, manifest: this.manifest, presence: this.presence,
+			active: () => this.getActiveCanvas(),
+			invite: () => this.settingsTab?.showMcp(),
+		})
+	}
+
 	tryPatchCanvas() {
 		if (this.unloaded) return
 		this.canvasMedia.sync(this.app)
+		this.syncChrome()
 		const view = this.activeCanvasView()
 		this.reviewUI.sync(view)
 		if (!view?.canvas) {
@@ -500,14 +524,6 @@ export default class BragiCanvas extends Plugin {
 
 		// Highlight connected edges on node selection
 		startEdgeHighlight(canvas)
-
-		// Replace right-side canvas control icons + bottom card menu icons
-		const containerEl = (view).containerEl
-		if (containerEl) {
-			replaceCanvasControlIcons(containerEl)
-			replaceCanvasCardMenuIcons(containerEl, canvas, this.app, this.manifest.id)
-		}
-
 	}
 
 	// ── Generate Bar ────────────────────────────────────────────

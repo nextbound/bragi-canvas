@@ -51,7 +51,7 @@ const canvasEl = add(wrapper, 'canvas')
 const canvas = { wrapperEl: wrapper, canvasEl, nodes: new Map(), selection: new Set() }
 const view = { canvas, file: { path } }
 const target = { path, canvas, assertLive() {} }
-const agent = { authorId: 'agent:1', name: 'Agent' }
+const agent = { authorId: 'agent:1', name: 'Codex', agentKind: 'codex' }
 const board = () => store.board(path)
 const q = selector => wrapper.querySelector(selector)
 const all = selector => [...wrapper.querySelectorAll(selector)]
@@ -139,6 +139,7 @@ try {
 	assert.deepEqual(size('.bragi-review-tool'), ['32px', '32px'])
 	assert.deepEqual(size('.bragi-review-bubble'), ['24px', '24px'])
 	assert.deepEqual(size('.bragi-review-marker'), ['36px', '36px'])
+	assert.ok(q('.bragi-review-marker .bragi-avatar[data-agent=codex] img'))
 	assert.match(q('.bragi-review-bubble').style.getPropertyValue('--bragi-comment-icon'), /stroke-width=\\"1\.375\\"/)
 	const other = doc.body.appendChild(doc.createElement('input'))
 	press('c', other)
@@ -165,6 +166,7 @@ try {
 	q('.bragi-review-title').click()
 	assert.equal(q('.bragi-review-title').getAttribute('aria-expanded'), 'false')
 	assert.equal(all('.bragi-review-people .bragi-review-avatar').length, 1)
+	assert.ok(q('.bragi-review-people .bragi-avatar[data-agent=codex]'))
 	wrapper.dispatchEvent(new win.CustomEvent('bragi:comment-exit'))
 	assert.equal(q('.bragi-review-list'), null)
 	q('.bragi-review-marker').click()
@@ -179,7 +181,10 @@ try {
 	await flush()
 	assert.equal(getThread().revision, 2)
 	assert.equal(getThread().selectedOptionId, null)
-	assert.equal(all('.bragi-review-history img').length, 0)
+	assert.equal(all('.bragi-review-message img').length, 0)
+	assert.equal(all('.bragi-review-history img').length, 2)
+	assert.ok(q('.bragi-review-history .bragi-avatar[data-agent=local] img'))
+	assert.equal(all('.bragi-review-message').at(-1).textContent, 'Hold <img src=x> a beat.')
 	clickNode(a.nodeEl, true)
 	for (const cls of ['canvas-node-resizer', 'canvas-node-connection-point', 'canvas-interaction-path',
 		'bragi-player-controls', 'bragi-waveform', 'bragi-resize-handle', 'bragi-player-seek']) {
@@ -204,6 +209,7 @@ try {
 	await flush()
 	const firstChoice = question.options.find(o => o.nodeId === 'a').id
 	assert.equal(getThread().selectedOptionId, firstChoice)
+	assert.equal(q('.bragi-review-outline').dataset.agent, 'codex')
 	q('[aria-label="Change choice"]').click()
 	clickNode(a.nodeEl)
 	await flush()

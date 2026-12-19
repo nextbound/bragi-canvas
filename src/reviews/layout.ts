@@ -5,7 +5,7 @@ export const editing = 'input, textarea, select, [contenteditable]:not([contente
 const controls = [
 	editing, 'button', 'a', '[role=button]', '[role=slider]', 'audio', 'summary',
 	'.canvas-node-resizer', '.canvas-node-connection-point', '.canvas-edges', '.canvas-node-label',
-	'.canvas-card-menu', '.canvas-controls', '.bragi-canvas-menu', '.bragi-review-layer',
+	'.canvas-card-menu', '.canvas-controls', '.bragi-canvas-menu', '.bragi-review-layer', '.bragi-chrome',
 	'[data-bragi-control]', '[class*="resize"]', '[class*="handle"]', '[class*="player"]',
 	'[class*="waveform"]', '[class*="playback"]', '[class*="scrub"]', '[class*="controls"]',
 ].join(',')

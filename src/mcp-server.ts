@@ -10,6 +10,7 @@ import { z, ZodError } from 'zod/v3'
 import { zodToJsonSchema } from 'zod-to-json-schema'
 import type { App } from 'obsidian'
 import { McpCanvasRouter, type CanvasSession } from './mcp-canvas'
+import { McpPresence } from './mcp-presence'
 import type { Canvas } from './types/canvas-internal'
 import type { TaskQueue } from './task-queue'
 import type { ReviewStore } from './reviews/store'
@@ -193,7 +194,7 @@ function start(port, host) {
 function shutdown() {
 	for (const [requestId, res] of pendingResponses.entries()) {
 		pendingResponses.delete(requestId)
-		writeHeaders(res, CORS_HEADERS)
+		// The per-request policy already set the response headers.
 		res.writeHead(503)
 		res.end('MCP server stopped')
 	}
@@ -295,6 +296,7 @@ export class BragiMcpServer {
 		private rememberCanvasPath?: (path: string) => void,
 		onReady?: (canvas: Canvas, path: string) => void,
 		private reviews?: ReviewStore,
+		readonly presence = new McpPresence(),
 	) {
 		this.router = new McpCanvasRouter(app, getCanvas, onReady)
 	}
@@ -305,6 +307,7 @@ export class BragiMcpServer {
 			router: this.router,
 			session,
 			reviews: this.reviews,
+			presence: this.presence,
 			app: this.app,
 			runGeneration: this.runGeneration,
 			getSettings: this.getSettings,
@@ -352,12 +355,14 @@ export class BragiMcpServer {
 				if (message) console.error('Bragi MCP worker stderr:', message)
 			})
 			worker.on('message', message => {
-				void this.handleWorkerMessage(message)
+				if (this.httpWorker === worker) void this.handleWorkerMessage(message)
 			})
 			worker.on('error', err => {
-				this.failWorkerStart(err instanceof Error ? err : new Error(String(err)))
+				if (this.httpWorker === worker) this.failWorkerStart(err instanceof Error ? err : new Error(String(err)))
 			})
 			worker.on('exit', (code, signal) => {
+				if (this.httpWorker !== worker) return
+				this.clearSessions()
 				const message = `Bragi MCP worker exited${code !== null ? ` with code ${code}` : ''}${signal ? ` from signal ${signal}` : ''}`
 				this.failWorkerStart(new Error(message))
 				if (!this.workerStopping && this.httpWorker === worker) {
@@ -533,7 +538,15 @@ export class BragiMcpServer {
 	private closeSession(headers: IncomingHttpHeaders): void {
 		const sessionIdHeader = headers['mcp-session-id']
 		const sessionId = Array.isArray(sessionIdHeader) ? sessionIdHeader[0] : sessionIdHeader
-		if (sessionId) this.sessions.delete(sessionId)
+		if (!sessionId) return
+		const session = this.sessions.get(sessionId)
+		if (session) this.presence.close(session)
+		this.sessions.delete(sessionId)
+	}
+
+	private clearSessions(): void {
+		for (const session of this.sessions.values()) this.presence.close(session)
+		this.sessions.clear()
 	}
 
 	private async handleBody(body: unknown, setHeader: SetHttpHeader, session?: CanvasSession): Promise<JsonRpcResponse | JsonRpcResponse[] | null> {
@@ -585,9 +598,11 @@ export class BragiMcpServer {
 	private handleInitialize(request: JsonRpcRequest, setHeader: SetHttpHeader): JsonRpcResponse | null {
 		if (request.id === undefined) return null
 		const sessionId = randomUUID()
-		this.sessions.set(sessionId, { selection: new WeakMap() })
+		const params = request.params as { protocolVersion?: unknown; clientInfo?: { name?: unknown } } | undefined
+		const session: CanvasSession = { selection: new WeakMap() }
+		this.presence.initialize(session, params?.clientInfo?.name)
+		this.sessions.set(sessionId, session)
 		setHeader('Mcp-Session-Id', sessionId)
-		const params = request.params as { protocolVersion?: unknown } | undefined
 		return jsonResponse(request.id, {
 			protocolVersion: typeof params?.protocolVersion === 'string' ? params.protocolVersion : PROTOCOL_VERSION,
 			capabilities: { tools: {} },
@@ -619,11 +634,12 @@ export class BragiMcpServer {
 	}
 
 	async stop(): Promise<void> {
-		this.sessions.clear()
+		this.clearSessions()
 		const worker = this.httpWorker
 		if (!worker) return
 
 		this.httpWorker = null
+		this.workerStart?.reject(new Error('MCP server stopped before startup completed'))
 		this.workerStart = null
 		this.workerStopping = true
 

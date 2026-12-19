@@ -1,5 +1,6 @@
 import { setIcon } from 'obsidian'
 import type { Canvas } from '../types/canvas-internal'
+import { avatar as participantAvatar } from '../ui/participant-avatar'
 import { owner, type ReviewAuthor } from './identity'
 import { optionLabel, participants, type Board, type Thread } from './model'
 import { optionGrid } from './layout'
@@ -29,14 +30,10 @@ export function bubble(parent: HTMLElement) {
 }
 
 function avatar(parent: HTMLElement, author: ReviewAuthor) {
-	const el = element(parent, 'span', 'avatar')
+	const kind = author.authorId === owner.authorId ? 'local' : author.agentKind ?? 'other'
+	const el = participantAvatar(parent, kind)
+	el.classList.add('bragi-review-avatar')
 	el.title = author.name
-	if (author.authorId === owner.authorId) {
-		el.classList.add('is-owner')
-		setIcon(el, 'bragi-card-cursor')
-	} else {
-		setIcon(el, 'bot')
-	}
 }
 
 function authorRow(parent: HTMLElement, author: ReviewAuthor, time: number) {
@@ -86,6 +83,7 @@ export function createList(layer: HTMLElement, open: (t: Thread) => void) {
 			for (const t of threads) {
 				const first = t.messages[0]
 				const item = button(rows, 'item', first.text, () => open(t))
+				item.dataset.agent = first.agentKind ?? 'other'
 				const row = authorRow(item, first, first.createdAt)
 				setIcon(element(row, 'span', 'next'), 'chevron-right')
 				element(item, 'span', 'preview', first.text)
@@ -212,6 +210,7 @@ export class Conversation {
 
 	refresh(board: Board, thread?: Thread) {
 		this.board = board
+		this.panel.dataset.agent = thread?.messages[0]?.agentKind ?? 'other'
 		// A new reply invalidates the deletion the owner was about to confirm.
 		if (!this.confirm.hidden && thread?.revision !== this.thread?.revision) this.confirmDelete(false)
 		if (thread?.selectedOptionId !== this.thread?.selectedOptionId) this.editing = false

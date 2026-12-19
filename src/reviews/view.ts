@@ -184,6 +184,7 @@ class ReviewView {
 		const target = event.target as Element
 		const doc = this.wrapper.ownerDocument
 		if (target !== doc.body && !this.wrapper.contains(target)) return
+		if (this.wrapper.querySelector('.bragi-chrome-menu')) return
 		// The document capture listener must not consume Escape before the
 		// focused resize handle or seek slider can cancel its gesture.
 		if (this.wrapper.dataset.bragiMediaGesture || this.wrapper.classList.contains('is-dragging') ||
@@ -426,6 +427,7 @@ class ReviewView {
 			avoid.push(r)
 			if (o.id === thread?.selectedOptionId) {
 				this.outline.hidden = false
+				this.outline.dataset.agent = thread.messages[0]?.agentKind ?? 'other'
 				this.outline.style.width = `${r.width}px`
 				this.outline.style.height = `${r.height}px`
 				place(this.outline, r.x, r.y)

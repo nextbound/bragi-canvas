@@ -9,51 +9,71 @@ interface CanvasPanInternals {
 	zIndexCounter?: number
 }
 
-let preferredTool: CanvasInteractionTool = 'cursor'
-let activeCanvas: Canvas | null = null
-let displayChangeCallback: (() => void) | null = null
-let panObserver: MutationObserver | null = null
-let observedWrapper: HTMLElement | null = null
+interface ToolState {
+	wrapper: HTMLElement
+	preferred: CanvasInteractionTool
+	observer: MutationObserver
+	layers: Map<HTMLElement, string>
+	refresh?: () => void
+}
+const tools = new Map<Canvas, ToolState>()
 
-export function getPreferredInteractionTool(): CanvasInteractionTool {
-	return preferredTool
+function stateFor(canvas: Canvas): ToolState | undefined {
+	const wrapper = canvas.wrapperEl
+	if (!wrapper) return
+	const current = tools.get(canvas)
+	if (current?.wrapper === wrapper) return current
+	if (current) teardownCanvasInteractionTool(canvas)
+	const observer = new MutationObserver(() => {
+		const state = tools.get(canvas)
+		if (!state || state.wrapper !== wrapper) return
+		if (state.preferred === 'hand' && !isObsidianPanActive(canvas) && wrapper.dataset.bragiCommentActive !== 'true') {
+			applyCanvasInteractionTool(canvas, 'hand')
+		}
+		state.refresh?.()
+	})
+	observer.observe(wrapper, { childList: true, attributes: true, attributeFilter: ['data-bragi-comment-active'] })
+	const state: ToolState = { preferred: 'cursor', observer, wrapper, layers: new Map() }
+	tools.set(canvas, state)
+	return state
 }
 
-export function getActiveInteractionTool(canvas: Canvas): CanvasInteractionTool {
-	if (preferredTool === 'hand') return 'hand'
+export function getActiveInteractionTool(canvas: Canvas): CanvasInteractionTool | null {
+	if (canvas.wrapperEl?.dataset.bragiCommentActive === 'true') return null
+	if (tools.get(canvas)?.preferred === 'hand') return 'hand'
 	return isObsidianPanActive(canvas) ? 'hand' : 'cursor'
 }
 
-export function setInteractionToolDisplaySync(callback: (() => void) | null): void {
-	displayChangeCallback = callback
+export function exitCanvasComment(canvas: Canvas): void {
+	const wrapper = canvas.wrapperEl
+	if (wrapper?.dataset.bragiCommentActive === 'true') wrapper.dispatchEvent(new CustomEvent('bragi:comment-exit'))
 }
 
 export function setCanvasInteractionTool(canvas: Canvas, tool: CanvasInteractionTool): void {
-	preferredTool = tool
-	activeCanvas = canvas
+	const state = stateFor(canvas)
+	if (!state) return
+	exitCanvasComment(canvas)
+	state.preferred = tool
 	applyCanvasInteractionTool(canvas, tool)
-	const wrapper = canvas.wrapperEl
-	if (wrapper?.dataset?.bragiCommentActive === 'true') {
-		wrapper.dispatchEvent(new CustomEvent('bragi:comment-exit'))
+	state.refresh?.()
+}
+
+export function syncCanvasInteractionTool(canvas: Canvas, refresh: () => void): void {
+	const state = stateFor(canvas)
+	if (!state) return
+	state.refresh = refresh
+	refresh()
+}
+
+export function teardownCanvasInteractionTool(canvas?: Canvas): void {
+	for (const [key, state] of tools) {
+		if (canvas && key !== canvas) continue
+		state.observer.disconnect()
+		if (state.preferred === 'hand' && key.wrapperEl === state.wrapper) applyCanvasInteractionTool(key, 'cursor')
+		state.wrapper.classList.remove('bragi-canvas-hand-tool')
+		restoreLayers(state)
+		tools.delete(key)
 	}
-	ensurePanStateObserver(canvas)
-}
-
-export function syncCanvasInteractionTool(canvas: Canvas): void {
-	activeCanvas = canvas
-	applyCanvasInteractionTool(canvas, preferredTool)
-	ensurePanStateObserver(canvas)
-}
-
-export function teardownCanvasInteractionTool(): void {
-	panObserver?.disconnect()
-	panObserver = null
-	observedWrapper = null
-	displayChangeCallback = null
-
-	if (activeCanvas) applyCanvasInteractionTool(activeCanvas, 'cursor')
-	activeCanvas = null
-	preferredTool = 'cursor'
 }
 
 function isObsidianPanActive(canvas: Canvas): boolean {
@@ -65,16 +85,22 @@ function applyCanvasInteractionTool(canvas: Canvas, tool: CanvasInteractionTool)
 	const internals = canvas as unknown as CanvasPanInternals
 	const wrapper = internals.wrapperEl
 	const mover = internals.moverEl
-	if (!wrapper || !mover) return
+	const state = tools.get(canvas)
+	if (!wrapper || !mover || !state) return
 
 	if (tool === 'hand') {
 		if (!mover.parentElement) {
 			wrapper.appendChild(mover)
-			mover.style.zIndex = String((internals.zIndexCounter ?? 0) + 4)
+			raise(state, mover, (internals.zIndexCounter ?? 0) + 4)
 		}
 		internals.isHoldingSpace = true
 		wrapper.classList.add('bragi-canvas-hand-tool')
-		raiseCardMenuAboveMover(wrapper, internals.zIndexCounter ?? 0)
+		// The host sets inline stacking values, so stylesheet order alone
+		// cannot guarantee the hand can be turned off.
+		const depth = (internals.zIndexCounter ?? 0) + 10
+		wrapper.querySelectorAll<HTMLElement>('.bragi-card-menu-ready, .bragi-view-controls')
+			.forEach(el => raise(state, el, depth))
+		wrapper.setCssProps({ '--bragi-hand-layer': String(depth + 1) })
 		return
 	}
 
@@ -82,40 +108,19 @@ function applyCanvasInteractionTool(canvas: Canvas, tool: CanvasInteractionTool)
 	else mover.remove()
 	internals.isHoldingSpace = false
 	wrapper.classList.remove('bragi-canvas-hand-tool')
-	resetCardMenuLayer(wrapper)
+	restoreLayers(state)
 }
 
-function raiseCardMenuAboveMover(wrapper: HTMLElement, zIndexCounter: number): void {
-	const menu = wrapper.querySelector<HTMLElement>('.canvas-card-menu')
-	if (!menu) return
-	menu.style.zIndex = String(zIndexCounter + 10)
+function raise(state: ToolState, el: HTMLElement, depth: number): void {
+	if (!state.layers.has(el)) state.layers.set(el, el.style.zIndex)
+	el.style.zIndex = String(depth)
 }
 
-function resetCardMenuLayer(wrapper: HTMLElement): void {
-	const menu = wrapper.querySelector<HTMLElement>('.canvas-card-menu')
-	menu?.style.removeProperty('z-index')
-}
-
-function ensurePanStateObserver(canvas: Canvas): void {
-	const wrapper = (canvas as unknown as CanvasPanInternals).wrapperEl
-	if (!wrapper) return
-	if (observedWrapper === wrapper && panObserver) return
-
-	panObserver?.disconnect()
-	observedWrapper = wrapper
-	panObserver = new MutationObserver(() => handleObsidianPanChange(canvas))
-	panObserver.observe(wrapper, { childList: true })
-}
-
-function handleObsidianPanChange(canvas: Canvas): void {
-	if (preferredTool === 'hand') {
-		if (!isObsidianPanActive(canvas)) {
-			applyCanvasInteractionTool(canvas, 'hand')
-		}
+function restoreLayers(state: ToolState): void {
+	for (const [el, value] of state.layers) {
+		if (value) el.style.zIndex = value
+		else el.style.removeProperty('z-index')
 	}
-	notifyDisplayChange()
-}
-
-function notifyDisplayChange(): void {
-	displayChangeCallback?.()
+	state.layers.clear()
+	state.wrapper.style.removeProperty('--bragi-hand-layer')
 }
