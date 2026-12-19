@@ -65,7 +65,7 @@ import type { Canvas, CanvasNode } from './types/canvas-internal'
 import type { AudioMode, VoiceSourceMode, RefModality, ModelConfig } from './models/types'
 import { DubbingModal, THREE_STEM_PROMPT, VIDEO_AUDIO_ACTIONS, type VideoAudioAction } from './ui/seed-audio-actions'
 import { hasSeenIntro, openWithFeatureIntro } from './ui/feature-intro'
-import { extractVideoSoundtrack, validateDubbingSubtitles } from './seed-audio-media'
+import { extractVideoSoundtrack, validateDubbingAudioTrack, validateDubbingSubtitles } from './seed-audio-media'
 import { validateSeedAudioReferences } from './providers/seed-audio'
 import { getActiveProvider, getModelById } from './models'
 import { canFinalizeSeedanceDraft, getSeedanceDraft, isSeedanceDraftProvider, seedanceFinalResolutions, type SeedanceDraftMetadata, type SeedanceFinalResolution } from './seedance-draft'
@@ -78,6 +78,9 @@ import { getAssetIdsForFiles, getNodeAssetId, getNodeAssetIdMap, getSeedanceAsse
 import { getSeedanceReferenceLimits } from './seedance-capabilities'
 
 const ELEVENLABS_VOICE_CHANGER_MODEL_ID = 'eleven_multilingual_sts_v2'
+
+/** The original video for dubbing, or the extracted WAV for separation. */
+type VideoAudioInput = { path: string; bytes: ArrayBuffer; subtitles?: File }
 
 export default class BragiCanvas extends Plugin {
 	settings: BragiSettings = DEFAULT_SETTINGS
@@ -93,6 +96,7 @@ export default class BragiCanvas extends Plugin {
 	// flagging an in-flight placeholder as interrupted.
 	private syncGenerating = new Set<string>()
 	private draftSubmissions = new Set<string>()
+	private checkingVideoAudio = new WeakSet<CanvasNode>()
 	// Canvases we've already swept this session — avoid repeat sweeps on every
 	// layout-change event.
 	private sweptCanvasPaths = new Set<string>()
@@ -467,7 +471,7 @@ export default class BragiCanvas extends Plugin {
 			{
 				available: () => this.seedAudioAvailable(),
 				unseen: action => !hasSeenIntro(this.app, VIDEO_AUDIO_ACTIONS[action]),
-				run: (action, node) => openWithFeatureIntro(this.app, VIDEO_AUDIO_ACTIONS[action], () => this.openVideoAudioAction(action, node)),
+				run: (action, node) => this.openVideoAudioAction(action, node),
 			},
 		)
 
@@ -575,7 +579,7 @@ export default class BragiCanvas extends Plugin {
 	 * work in the background. Returns the placeholder id so callers (MCP generate tool)
 	 * can track the task without waiting for the actual generation to finish.
 	 */
-	async startSingleGeneration(node: CanvasNode, result: PanelResult, videoAction?: { path: string; subtitles?: File }): Promise<string | null> {
+	async startSingleGeneration(node: CanvasNode, result: PanelResult, videoAction?: VideoAudioInput): Promise<string | null> {
 		const { prompt, model } = result
 
 		const canvas = getCanvasFromNode(node)
@@ -709,9 +713,10 @@ export default class BragiCanvas extends Plugin {
 		model: ModelConfig,
 		modality: RefModality,
 		vaultPath: string,
+		preloaded?: ArrayBuffer,
 	): Promise<string> {
 		const { delivery } = getRefDelivery(model, activeProvider, modality)
-		const read = this.app.vault.adapter.readBinary(vaultPath)
+		const read = preloaded ? Promise.resolve(preloaded) : this.app.vault.adapter.readBinary(vaultPath)
 		const bounded = activeProvider === 'svnewapi' && model.type === 'video'
 		const binary = await (bounded ? withTimeout(read, 60000, new Error('Could not read the reference within 60 seconds. Video generation has not started.')) : read)
 		const mime = modality === 'image'
@@ -750,7 +755,7 @@ export default class BragiCanvas extends Plugin {
 		outputDir: string,
 		capturedImages?: string[],
 		specialVideoRefs?: Magi2References,
-		videoAction?: { path: string; subtitles?: File },
+		videoAction?: VideoAudioInput,
 	): Promise<void> {
 		const { model, activeProvider, apiModelId, mode, params } = result
 		try {
@@ -884,13 +889,13 @@ export default class BragiCanvas extends Plugin {
 					subtitleUrl = await uploadRef(undefined, bytes, 'translation.srt', 'application/x-subrip')
 				}
 				if (splitVideo) {
-					showStage('Extracting soundtrack')
-					const bytes = await this.app.vault.adapter.readBinary(uniqueVideos[0])
-					refAudios.push(await uploadRef(undefined, await extractVideoSoundtrack(bytes), 'soundtrack.wav', 'audio/wav'))
+					if (!videoAction) showStage('Extracting soundtrack')
+					const soundtrack = videoAction?.bytes ?? await extractVideoSoundtrack(await this.app.vault.adapter.readBinary(uniqueVideos[0]))
+					refAudios.push(await uploadRef(undefined, soundtrack, 'soundtrack.wav', 'audio/wav'))
 				} else {
 					for (const path of uniqueVideos) {
 						if (!/\.(mp4|mov)$/i.test(path)) throw new Error('Choose an MP4 or MOV video for Seed Audio dubbing.')
-						refVideos.push(await this.prepareReferenceMedia(activeProvider, model, 'video', path))
+						refVideos.push(await this.prepareReferenceMedia(activeProvider, model, 'video', path, videoAction?.bytes))
 					}
 					for (const path of uniqueAudios) refAudios.push(await this.prepareReferenceMedia(activeProvider, model, 'audio', path))
 				}
@@ -1295,11 +1300,30 @@ export default class BragiCanvas extends Plugin {
 		return this.seedAudioProvider() !== null
 	}
 
-	private openVideoAudioAction(action: VideoAudioAction, node: CanvasNode): void {
+	private async openVideoAudioAction(action: VideoAudioAction, node: CanvasNode): Promise<void> {
 		const model = getModelById('seed-audio-1.5')
 		const path = node.getData().file
 		const provider = this.seedAudioProvider()
-		if (!model || !path || !provider) return
+		if (!model || !path || !provider || this.checkingVideoAudio.has(node)) return
+		if (action === 'dubbing' && !/\.(mp4|mov)$/i.test(path)) throw new Error('Choose an MP4 or MOV video for Seed Audio dubbing.')
+
+		// Validate before the intro or language picker, then upload exactly what we checked.
+		this.checkingVideoAudio.add(node)
+		let progress: Notice | undefined
+		const timer = window.setTimeout(() => { progress = new Notice('Checking the audio track…', 0) }, 500)
+		let bytes: ArrayBuffer
+		try {
+			bytes = await this.app.vault.adapter.readBinary(normalizePath(path)).catch(() => {
+				throw new Error('Could not read the video. Check that the file is available.')
+			})
+			if (action === 'dubbing') validateDubbingAudioTrack(bytes)
+			else bytes = await extractVideoSoundtrack(bytes)
+		} finally {
+			window.clearTimeout(timer)
+			progress?.hide()
+			this.checkingVideoAudio.delete(node)
+		}
+		if (this.unloaded || node.canvas.nodes.get(node.id) !== node || node.getData().file !== path || !node.canvas.selection.has(node)) return
 		const run = (language?: string, subtitles?: File) => {
 			const result: PanelResult = {
 				model, activeProvider: provider, apiModelId: resolveApiModelId(this.settings, provider, model),
@@ -1307,10 +1331,12 @@ export default class BragiCanvas extends Plugin {
 				prompt: action === 'dubbing' ? '' : THREE_STEM_PROMPT,
 				params: language ? { target_language: language } : {}, batchCount: 1,
 			}
-			void this.startSingleGeneration(node, result, { path, subtitles }).catch((error: unknown) => new Notice(errorMessage(error)))
+			void this.startSingleGeneration(node, result, { path, bytes, subtitles }).catch((error: unknown) => new Notice(errorMessage(error)))
 		}
-		if (action === 'dubbing') new DubbingModal(this.app, run).open()
-		else run()
+		openWithFeatureIntro(this.app, VIDEO_AUDIO_ACTIONS[action], () => {
+			if (action === 'dubbing') new DubbingModal(this.app, run).open()
+			else run()
+		})
 	}
 
 	private canFinalizeDraftNode(node: CanvasNode): boolean {

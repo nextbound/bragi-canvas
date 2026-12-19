@@ -636,7 +636,7 @@ export function patchCanvasMenu(
 	videoAudio?: {
 		available: () => boolean
 		unseen: (action: VideoAudioAction) => boolean
-		run: (action: VideoAudioAction, node: CanvasNode) => void
+		run: (action: VideoAudioAction, node: CanvasNode) => Promise<void>
 	},
 ): void {
 	if (menuUninstaller) return
@@ -864,8 +864,9 @@ export function patchCanvasMenu(
 					for (const action of ['dubbing', 'separate'] as const) {
 						const intro = VIDEO_AUDIO_ACTIONS[action]
 						const button = createMenuButton(`bragi-video-${action}`, el => renderFeatureIcon(el, intro.icon), intro.label, () => {
-							videoAudio.run(action, selectedNode)
-							button.toggleClass('bragi-feature-unseen', videoAudio.unseen(action))
+							void videoAudio.run(action, selectedNode)
+								.then(() => button.toggleClass('bragi-feature-unseen', videoAudio.unseen(action)))
+								.catch((error: unknown) => new Notice(errorMessage(error)))
 						})
 						button.setAttribute('aria-label', intro.label)
 						button.setAttribute('role', 'button')
