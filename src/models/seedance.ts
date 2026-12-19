@@ -105,6 +105,25 @@ export const seedance25: ModelConfig = {
 	],
 }
 
+export const seedance26: ModelConfig = {
+	id: 'seedance-2.6',
+	name: 'Seedance 2.6',
+	type: 'video',
+	supportedProviders: {
+		byteplus: {
+			apiModelId: 'dreamina-seedance-2-6-261215',
+			editableApiModelId: true,
+			refDelivery: { image: 'native_asset', video: 'native_asset', audio: 'native_asset', nativeAssetProvider: 'byteplus' },
+		},
+	},
+	modes: seedance25.modes,
+	params: seedance25.params.map(param => ({
+		...param,
+		providerOverrides: undefined,
+		...(param.id === 'resolution' ? { options: resolutions4k.filter(option => option.value !== '480p') } : {}),
+	})),
+}
+
 function seedance2Params(fast: boolean, apimartOnly = false): ModelParam[] {
 	return [
 		{
