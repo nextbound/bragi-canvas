@@ -31,7 +31,9 @@ export const SVROUTER_BASE_URL = 'https://gateway.one-take-ai.com'
  */
 
 // Model ids that need special-casing (these are the gateway `sv-*` virtual names).
-const SV_IMAGE_BANANA_PRO = 'sv-nano-banana-pro'    // APIMart gemini-3-pro-image-preview rejects `size`
+// Nano Banana Pro, 2 and 3 run on the gateway's Google channel (Pro falls back to APIMart).
+// Both take an aspect-ratio `size` plus a 512/1k/2k/4k `resolution` tier.
+const SV_IMAGE_BANANA_RE = /^sv-nano-banana-(?:pro|2|3)$/
 // gpt-image-2 family on the APIMart channel (sv-gpt-image-2 and sv-gpt-image-2-official):
 // aspect-ratio `size` + 1k/2k/4k `resolution` tier — same shape as the direct APIMart provider.
 const SV_IMAGE_GPT_RE = /^sv-gpt-image-2(-official)?$/
@@ -353,11 +355,11 @@ export class SvNewApiImageProvider implements ImageProvider {
 		const refImages: string[] = Array.isArray(params?.refImages) ? params.refImages as string[] : []
 		if (gpt25) validateGpt25Options(params || {}, refImages)
 		const body: JsonRecord = { model: modelId, prompt, n: 1 }
-		// Banana Pro (gemini-3-pro-image-preview) expects APIMart's shape:
-		// aspect-ratio `size` plus a 1k/2k/4k `resolution` tier. Seedream needs
+		// Nano Banana (Pro, 2, 3) expects the gateway's Google/APIMart shape:
+		// aspect-ratio `size` plus a 512/1k/2k/4k `resolution` tier. Seedream needs
 		// its own larger size map (the Ark upstream rejects the smaller generic
 		// sizes). Everything else takes an OpenAI pixel `size`.
-		if (modelId === SV_IMAGE_BANANA_PRO) {
+		if (SV_IMAGE_BANANA_RE.test(modelId)) {
 			body.size = stringParam(params?.aspectRatio, '1:1')
 			const tier = stringParam(params?.imageSize ?? params?.resolution, '1K').toLowerCase()
 			body.resolution = tier === 'auto' ? '1k' : tier

@@ -62,6 +62,7 @@ export const nanoBanana2: ModelConfig = {
 		fal: { apiModelId: 'fal-ai/nano-banana-2' },
 		tokenrouter: { apiModelId: 'google/gemini-3.1-flash-image-preview' },
 		apimart: { apiModelId: 'gemini-3.1-flash-image-preview' },
+		svnewapi: { apiModelId: 'sv-nano-banana-2' },
 	},
 	modes: ['text-to-image'],
 	params: [
@@ -108,7 +109,10 @@ export const nanoBanana3: ModelConfig = {
 	id: 'nano-banana-3',
 	name: 'Nano Banana 3',
 	type: 'image',
-	supportedProviders: { gemini: { apiModelId: NANO_BANANA_3_API_MODEL_ID } },
+	supportedProviders: {
+		gemini: { apiModelId: NANO_BANANA_3_API_MODEL_ID },
+		svnewapi: { apiModelId: 'sv-nano-banana-3' },
+	},
 	modes: ['text-to-image'],
 	params: [nanoBanana3AspectRatio, nanoBanana3ImageSize, nanoBanana3Background],
 }
