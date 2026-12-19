@@ -3911,6 +3911,7 @@ button.bragi-remove-key {
 /* Canvas reviews. Screen-space overlays stay outside the transformed node layer. */
 .bragi-review-layer {
 	--bragi-review-agent: var(--bragi-agent-claude, #bd471f);
+	container-type: size;
 	position: absolute;
 	inset: 0;
 	z-index: var(--layer-popover, 30);
@@ -4070,14 +4071,16 @@ button.bragi-remove-key {
 }
 
 .bragi-review-rows {
-	max-height: max(0px, calc(100vh - 220px));
+	max-height: max(0px, calc(100cqh - 200px));
+	interpolate-size: allow-keywords;
+	height: auto;
 	overflow: auto;
 	overscroll-behavior: contain;
-	transition: max-height 210ms ease-out, opacity 210ms ease-out;
+	transition: height 210ms ease-out, opacity 210ms ease-out, visibility 210ms;
 }
 
 .bragi-review-list.is-collapsed .bragi-review-rows {
-	max-height: 0;
+	height: 0;
 	opacity: 0;
 	visibility: hidden;
 }

@@ -100,7 +100,10 @@ class ReviewView {
 		for (const type of ['pointerdown', 'mousedown', 'click', 'dblclick', 'wheel', 'keydown']) {
 			this.layer.addEventListener(type, event => event.stopPropagation(), { signal })
 		}
-		wrapper.addEventListener('bragi:comment-exit', () => this.mode(false), { signal })
+		wrapper.addEventListener('bragi:comment-exit', () => {
+			this.mode(false)
+			this.close()
+		}, { signal })
 		doc.addEventListener('keydown', this.keydown, { signal, capture: true })
 		wrapper.addEventListener('pointerdown', this.pointerDown, { signal, capture: true })
 		wrapper.addEventListener('pointermove', this.pointerMove, { signal, capture: true })
@@ -473,9 +476,12 @@ class ReviewView {
 		input.maxLength = 512
 		input.value = current?.text ?? ''
 		let cancel = false
+		let inComposition = false
+		input.addEventListener('compositionstart', () => { inComposition = true })
+		input.addEventListener('compositionend', () => { inComposition = false })
 		input.addEventListener('keydown', event => {
 			event.stopPropagation()
-			if (composing(event) || (event.key !== 'Escape' && event.key !== 'Enter')) return
+			if (inComposition || composing(event) || (event.key !== 'Escape' && event.key !== 'Enter')) return
 			event.preventDefault()
 			cancel = event.key === 'Escape'
 			input.blur()

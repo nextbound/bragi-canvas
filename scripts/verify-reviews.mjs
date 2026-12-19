@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { Window } from 'happy-dom'
 import { testRuntime } from './test-runtime.mjs'
 
@@ -15,6 +16,7 @@ const win = new Window()
 globalThis.MutationObserver = win.MutationObserver
 globalThis.CustomEvent = win.CustomEvent
 const doc = win.document
+doc.head.appendChild(doc.createElement('style')).textContent = await readFile('src/styles.css', 'utf8')
 const frames = new Map()
 let counter = 0
 win.requestAnimationFrame = fn => { frames.set(++counter, fn); return counter }
@@ -130,6 +132,14 @@ try {
 	await win.happyDOM.waitUntilComplete()
 	assert.equal(all('[data-bragi-tool=comment]').length, 1)
 	assert.ok(q('[data-bragi-tool=hand] + [data-bragi-tool=comment]'))
+	const size = selector => {
+		const { width, height } = win.getComputedStyle(q(selector))
+		return [width, height]
+	}
+	assert.deepEqual(size('.bragi-review-tool'), ['32px', '32px'])
+	assert.deepEqual(size('.bragi-review-bubble'), ['24px', '24px'])
+	assert.deepEqual(size('.bragi-review-marker'), ['36px', '36px'])
+	assert.match(q('.bragi-review-bubble').style.getPropertyValue('--bragi-comment-icon'), /stroke-width=\\"1\.375\\"/)
 	const other = doc.body.appendChild(doc.createElement('input'))
 	press('c', other)
 	press('c', doc.body, { isComposing: true })
@@ -177,6 +187,10 @@ try {
 	b.x = 20
 	const editB = () => all('.bragi-review-caption').find(el => el.textContent === 'B').click()
 	editB()
+	q('input').dispatchEvent(new win.Event('compositionstart'))
+	press('Enter', q('input'))
+	assert.ok(q('input'))
+	q('input').dispatchEvent(new win.Event('compositionend'))
 	q('input').value = 'Cancel'
 	press('Escape', q('input'))
 	await flush()
@@ -220,6 +234,15 @@ try {
 	press('Escape')
 	assert.equal(q('.bragi-review-panel'), null)
 	press('c')
+	q('.bragi-review-title').click()
+	assert.equal(all('.bragi-review-people .bragi-review-avatar').length, 0)
+	for (let i = 1; i <= 4; i++) {
+		await store.agent(target, {
+			kind: 'reply', threadId: getThread().threadId, expectedRevision: getThread().revision, text: 'Following',
+		}, { authorId: `agent:${i}`, name: 'Agent' }, `follow-${i}`)
+	}
+	assert.equal(all('.bragi-review-people .bragi-review-avatar').length, 3)
+	assert.equal(q('.bragi-review-overflow').textContent, '+2')
 	q('[data-bragi-tool=hand]').click()
 	assert.equal(wrapper.dataset.bragiCommentActive, undefined)
 	ui.sync(null)
