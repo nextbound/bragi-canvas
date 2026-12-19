@@ -210,8 +210,8 @@ class ReviewView {
 			this.close()
 			setCanvasInteractionTool(this.canvas, 'cursor')
 			this.wrapper.dataset.bragiCommentActive = 'true'
-			// The lower-left tip of the bubble is the placement point.
-			this.wrapper.style.setProperty('--bragi-comment-cursor', `url(${JSON.stringify(commentCursor)}) 3 29, crosshair`)
+			// At 20 px, the bubble tip (3, 29) in the 32-unit viewBox rounds to (2, 18).
+			this.wrapper.style.setProperty('--bragi-comment-cursor', `url(${JSON.stringify(commentCursor)}) 2 18, crosshair`)
 			this.list = createList(this.layer, t => this.show(t.anchor, t, true))
 			this.resize.observe(this.list.list)
 			this.list.refresh(this.board, this.canvas)

@@ -68,7 +68,7 @@ Only connect clients you trust to open and modify vault canvases without a confi
 
 Use `list_open_canvases` to find an open board and `bind_canvas({ path: "Projects/A.canvas" })` to target it for the session. Use `open_canvas` to open a saved board in the background and bind it. Multiple agents can share a board or work on different ones. Send `canvasPath` on every canvas call when clients share a connection or omit session headers. An explicit path overrides the binding for one call. A closed target returns an error. Legacy unbound calls without a path follow the active tab; reviews never do.
 
-### Inline reviews (development build)
+### Inline reviews (1.70.0 and later)
 
 Press **C** or use the bottom comment tool. Click a node, frame or empty canvas space to start a thread. A pin placed on empty space keeps its canvas coordinates; other pins move with their node. After posting, click the next location without switching tools. Click an existing marker to reply, pick a candidate by text or by node, or change a decision with the pencil. Only the local owner can decide or delete a thread. Select an image, video or audio node to edit its top-left caption. Enter or blur saves; Escape cancels.
 

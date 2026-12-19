@@ -174,8 +174,12 @@ try {
 	press('c')
 	assert.equal(wrapper.dataset.bragiCommentActive, 'true')
 	assert.equal(q('.bragi-review-hint .bragi-review-label').textContent, 'Click to comment')
-	assert.match(wrapper.style.getPropertyValue('--bragi-comment-cursor'), /url\(.*3 29, crosshair/)
+	assert.match(wrapper.style.getPropertyValue('--bragi-comment-cursor'), /url\(.*\) 2 18, crosshair$/, 'The hotspot stays on the lower-left tip')
 	const cursorSvg = new win.DOMParser().parseFromString(await readFile('src/icons/canvas-comment-cursor.svg', 'utf8'), 'image/svg+xml')
+	const bubble = cursorSvg.documentElement
+	assert.equal(bubble.getAttribute('width'), '20')
+	assert.equal(bubble.getAttribute('height'), '20')
+	assert.equal(bubble.getAttribute('viewBox'), '0 0 32 32')
 	assert.equal(cursorSvg.querySelectorAll('path').length, 1, 'The bubble replaces the arrow')
 	assert.equal(cursorSvg.querySelector('path').getAttribute('fill'), 'white')
 	assert.equal(cursorSvg.querySelector('path').getAttribute('stroke'), '#171719')
