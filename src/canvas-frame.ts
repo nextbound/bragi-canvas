@@ -1,0 +1,159 @@
+import { Notice, setIcon, setTooltip } from 'obsidian'
+import type { Canvas, CanvasNode } from './types/canvas-internal'
+import { focusFrameViewport } from './canvas-inline-tool'
+import { getActiveInteractionTool } from './canvas-interaction-tool'
+
+type Box = Pick<CanvasNode, 'x' | 'y' | 'width' | 'height'>
+const INSET = 20
+const focused = new WeakMap<HTMLElement, () => void>()
+
+/** Use the same whole-node containment as generation. Nested groups contribute
+ * their own bounds, not just their children. No reparenting or node movement. */
+export function frameBounds(frame: Box, candidates: Iterable<Box>): Box | null {
+	let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
+	for (const item of candidates) {
+		if (item === frame || item.x < frame.x || item.y < frame.y ||
+			item.x + item.width > frame.x + frame.width || item.y + item.height > frame.y + frame.height) continue
+		left = Math.min(left, item.x)
+		top = Math.min(top, item.y)
+		right = Math.max(right, item.x + item.width)
+		bottom = Math.max(bottom, item.y + item.height)
+	}
+	if (!Number.isFinite(left)) return null
+	return { x: left - INSET, y: top - INSET, width: right - left + INSET * 2, height: bottom - top + INSET * 2 }
+}
+
+function fitBounds(canvas: Canvas, node: CanvasNode): Box | null {
+	const candidates = canvas.getContainingNodes && node.getBBox
+		? canvas.getContainingNodes(node.getBBox()) : canvas.nodes.values()
+	return frameBounds(node, candidates)
+}
+
+export function canEditCanvas(canvas: Canvas, wrapper: HTMLElement): boolean {
+	return canvas.wrapperEl === wrapper && !canvas.readonly && !wrapper.matches('.mod-readonly, .bragi-inline-tool-mode')
+		&& getActiveInteractionTool(canvas) === 'cursor'
+}
+
+export function editFrame(canvas: Canvas, node: CanvasNode, action: 'fit' | 'remove'): void {
+	const wrapper = canvas.wrapperEl
+	if (!wrapper || !canEditCanvas(canvas, wrapper) || canvas.nodes.get(node.id) !== node ||
+		canvas.selection.size !== 1 || !canvas.selection.has(node) || node.getData().type !== 'group') return
+	if (action === 'fit') {
+		const box = fitBounds(canvas, node)
+		if (!box || (box.x === node.x && box.y === node.y && box.width === node.width && box.height === node.height)) return
+		node.moveAndResize(box)
+	} else {
+		// Native removeNode deletes incident edges. Never silently drop an edge
+		// or leave it pointing at a nonexistent group.
+		if (Array.from(canvas.getEdgesForNode(node)).length) {
+			new Notice('Disconnect the frame before removing it. Connections between cards can stay.')
+			return
+		}
+		focused.get(wrapper)?.()
+		canvas.removeNode(node)
+	}
+	// requestSave snapshots the canvas and queues native history itself.
+	void canvas.requestSave()
+	void canvas.requestFrame()
+}
+
+function toggleFocus(canvas: Canvas, node: CanvasNode, wrapper: HTMLElement): void {
+	const exit = focused.get(wrapper)
+	if (exit) return exit()
+	const restore = focusFrameViewport(canvas, node)
+	if (!restore) return
+	const hadTabIndex = wrapper.hasAttribute('tabindex')
+	if (!hadTabIndex) wrapper.tabIndex = -1
+	wrapper.focus({ preventScroll: true })
+	const close = () => {
+		focused.delete(wrapper)
+		wrapper.removeEventListener('keydown', key, true)
+		wrapper.removeEventListener('pointerdown', blank, true)
+		if (!hadTabIndex) wrapper.removeAttribute('tabindex')
+		if (canvas.wrapperEl === wrapper) restore()
+	}
+	const key = (event: KeyboardEvent) => {
+		if (event.key !== 'Escape' || wrapper.dataset.bragiMediaGesture || wrapper.matches('.bragi-inline-tool-mode, .is-dragging') ||
+			(event.target as Element).closest('[contenteditable=true], input, textarea')) return
+		event.preventDefault()
+		event.stopPropagation()
+		close()
+	}
+	const blank = (event: PointerEvent) => {
+		const target = event.target as Element
+		if (event.button !== 0 || target.closest('.canvas-wrapper') !== wrapper ||
+			!target.matches('.canvas-wrapper, .canvas, .canvas-background, .canvas-edges, .canvas-background *')) return
+		close()
+	}
+	focused.set(wrapper, close)
+	wrapper.addEventListener('keydown', key, true)
+	wrapper.addEventListener('pointerdown', blank, true)
+}
+
+export function clearFrameMenu(menu: HTMLElement): void {
+	if (!menu.classList.contains('bragi-frame-menu')) return
+	menu.classList.remove('bragi-frame-menu')
+	menu.classList.remove('bragi-frame-compact')
+	menu.querySelectorAll<HTMLElement>('[data-bragi-frame-action]').forEach(el => delete el.dataset.bragiFrameAction)
+	menu.querySelectorAll('.bragi-frame-action').forEach(el => el.remove())
+}
+
+/** Keep the real color, align and background buttons (including native popovers
+ * and localized labels). An unknown menu layout stays entirely native. */
+export function renderFrameMenu(menu: HTMLElement, canvas: Canvas, node: CanvasNode, find: (key: string) => HTMLElement | null): void {
+	const wrapper = canvas.wrapperEl
+	if (!wrapper || !wrapper.contains(menu) || !canEditCanvas(canvas, wrapper) || !canvas.markViewportChanged ||
+		!canvas.requestSave || !node.moveAndResize || !canvas.removeNode || !canvas.getEdgesForNode) return
+	const native = (key: string, icon: string) => find(key) ??
+		menu.querySelector(`.lucide-${icon}`)?.closest<HTMLElement>('.clickable-icon')
+	const color = native('colo', 'palette')
+	const align = native('align', 'align-start-vertical') ?? find('arrange')
+	const background = native('background', 'image')
+	if (!color || !align || !background) return
+	menu.classList.add('bragi-frame-menu')
+	for (const [button, name] of [[color, 'color'], [align, 'align'], [background, 'background']] as const) {
+		button.dataset.bragiFrameAction = name
+		setIcon(button, `bragi-${name}`)
+	}
+	const button = (label: string, icon: string, run: () => void, showText = true) => {
+		const el = menu.createEl('button', { cls: 'clickable-icon bragi-frame-action bragi-menu-injected', attr: { type: 'button', 'aria-label': label } })
+		setIcon(el, icon)
+		if (showText) el.createSpan({ cls: 'bragi-menu-button-label', text: label })
+		else setTooltip(el, label)
+		el.addEventListener('click', event => {
+			event.stopPropagation()
+			if (canvas.selection.size === 1 && canvas.selection.has(node) && canvas.nodes.get(node.id) === node && canEditCanvas(canvas, wrapper)) run()
+		})
+		return el
+	}
+	button('Fit to content', 'bragi-ctrl-zoom-fit', () => editFrame(canvas, node, 'fit')).disabled = !fitBounds(canvas, node)
+	button('Focus', 'bragi-focus', () => toggleFocus(canvas, node, wrapper))
+	button('Remove frame', 'bragi-delete', () => editFrame(canvas, node, 'remove'), false)
+}
+
+/** The host computes and renders SVG snap hits. Do not draw a second guide. */
+export function watchFrameCanvas(canvas: Canvas, wrapper: HTMLElement): () => void {
+	const win = wrapper.ownerDocument?.defaultView
+	if (!win) return () => {}
+	wrapper.classList.add('bragi-frame-media')
+	const clear = () => {
+		if (canvas.wrapperEl !== wrapper || !wrapper.querySelector('.canvas-snaps')) return
+		canvas.clearSnapPoints?.()
+		canvas.endSnapPointRendering?.()
+	}
+	const key = (event: KeyboardEvent) => { if (event.key === 'Escape') clear() }
+	wrapper.addEventListener('keydown', key, true)
+	wrapper.addEventListener('pointerup', clear, true)
+	wrapper.addEventListener('pointercancel', clear, true)
+	win.addEventListener('blur', clear)
+	return () => {
+		focused.get(wrapper)?.()
+		if (canvas.menu?.menuEl && wrapper.contains(canvas.menu.menuEl)) clearFrameMenu(canvas.menu.menuEl)
+		wrapper.classList.remove('bragi-frame-media')
+		wrapper.removeEventListener('keydown', key, true)
+		wrapper.removeEventListener('pointerup', clear, true)
+		wrapper.removeEventListener('pointercancel', clear, true)
+		win.removeEventListener('blur', clear)
+		clear()
+	}
+}

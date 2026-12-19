@@ -184,5 +184,14 @@ export function syncSelectionMenuGap(menuEl: HTMLElement, canvas: Canvas, option
 		return
 	}
 
-	positionNodeToolbar(menuEl, bounds, options ?? { preserveObsidianPlacement: true })
+	if (menuEl.classList.contains('bragi-frame-menu')) {
+		const [node] = canvas.selection
+		const title = node.nodeEl.querySelector('.canvas-group-label')?.getBoundingClientRect()
+		if (title?.height) bounds.top = Math.min(title.top, bounds.top)
+		const horizontalBounds = canvas.wrapperEl?.getBoundingClientRect()
+		menuEl.classList.toggle('bragi-frame-compact', !!horizontalBounds && horizontalBounds.width < 380)
+		positionNodeToolbar(menuEl, bounds, { placement: 'auto-above', horizontalBounds })
+	} else {
+		positionNodeToolbar(menuEl, bounds, options ?? { preserveObsidianPlacement: true })
+	}
 }

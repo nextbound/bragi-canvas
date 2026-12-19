@@ -20,6 +20,7 @@ import { queueSelectionMenuGapSync, resetToolbarPosition } from './node-toolbar-
 import { getNodeDetailsTitle, openNodeDetails } from './ui/error-details-modal'
 import { isComposableImagePath } from './canvas-image-compose'
 import { getActiveInlineToolSession } from './canvas-inline-tool'
+import { clearFrameMenu, renderFrameMenu } from './canvas-frame'
 
 const CARD_MENU_TOOLTIP_OPTS = { placement: 'top' } as const
 const NATIVE_TOOLBAR_FADE_MS = 140
@@ -357,6 +358,7 @@ function addMoreButton(menuEl: HTMLElement): void {
 }
 
 function clearMenuInjection(menuEl: HTMLElement): void {
+	clearFrameMenu(menuEl)
 	closeBragiDropdown()
 	delete menuEl.dataset.bragiInlineToolId
 	delete menuEl.dataset.bragiInlineToolSessionId
@@ -765,6 +767,12 @@ export function patchCanvasMenu(
 				} else {
 					renderHiddenInlineToolMenu(menuEl, canvas)
 				}
+				syncMenuGap()
+				return result
+			}
+
+			if (selectedNode && nodeData?.type === 'group') {
+				renderFrameMenu(menuEl, canvas, selectedNode, key => findBuiltinByLabel(menuEl, key))
 				syncMenuGap()
 				return result
 			}

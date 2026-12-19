@@ -71,6 +71,7 @@
     "test:multi-canvas": "node scripts/verify-multi-canvas.mjs",
     "test:reviews": "node scripts/verify-reviews.mjs",
     "test:canvas-media": "node scripts/verify-canvas-media.mjs",
+    "test:frame-media": "node scripts/verify-frame-media.mjs",
     "test:image-generation-info": "node scripts/verify-image-generation-info.mjs",
     "test:mcp-boundary": "node scripts/verify-mcp-boundary.mjs",
     "test:migration": "node scripts/verify-migration.mjs",

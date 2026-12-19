@@ -1,0 +1,338 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { testRuntime } from './test-runtime.mjs'
+
+const { module: tools, cleanup } = await testRuntime(`
+	export * from './src/canvas-frame'
+	export { focusFrameViewport } from './src/canvas-inline-tool'
+	export * from './src/media-resize'
+	export * from './src/media-playback'
+	export * from './src/media-waveform'
+	export * from './src/media-player'
+`)
+
+function element(classes = '') {
+	const listeners = new Map()
+	const names = new Set(classes.split(' '))
+	const attributes = new Map()
+	const children = []
+	const el = {
+		attributes, children, listeners, dataset: {}, isConnected: true,
+		classList: {
+			contains: key => names.has(key),
+			add: key => names.add(key), remove: key => names.delete(key),
+			toggle: (key, on) => on ? names.add(key) : names.delete(key),
+		},
+		addEventListener(type, fn) {
+			if (!listeners.has(type)) listeners.set(type, new Set())
+			listeners.get(type).add(fn)
+		},
+		removeEventListener(type, fn) {
+			const set = listeners.get(type)
+			set?.delete(fn)
+			if (!set?.size) listeners.delete(type)
+		},
+		fire(type, data = {}) {
+			const event = {
+				type, target: el, pointerId: 1, isPrimary: true, button: 0, clientX: 0, clientY: 0,
+				preventDefault() {}, stopPropagation() { this.stopped = true }, ...data,
+			}
+			for (const fn of listeners.get(type) ?? []) fn(event)
+			return event
+		},
+		matches: () => false, contains: child => !!child.isConnected,
+		setPointerCapture(id) { el.capture = id },
+		hasPointerCapture: id => el.capture === id,
+		releasePointerCapture() { delete el.capture },
+		setAttribute: (name, value) => attributes.set(name, value),
+		setText(text) { el.textContent = text },
+		setCssStyles(styles) { el.styles = styles },
+		style: { setProperty: (name, value) => attributes.set(name, value) },
+		createDiv({ cls, attr }) {
+			const child = element(cls)
+			children.push(child)
+			child.ownerDocument = el.ownerDocument
+			for (const [key, value] of Object.entries(attr ?? {})) child.setAttribute(key, value)
+			child.remove = () => children.splice(children.indexOf(child), 1)
+			return child
+		},
+		createEl(tag, options) { return el.createDiv(options) },
+		createSpan(options) { return el.createDiv(options) },
+		createSvg(tag, options) { return el.createDiv(options) },
+		getBoundingClientRect: () => ({ width: 200, height: 48, left: 50, right: 250, top: 0, bottom: 48 }),
+		focus() {},
+	}
+	return el
+}
+
+function board() {
+	const wrapper = element(), layer = element()
+	const frames = new Map(), observers = []
+	let token = 0
+	const win = Object.assign(element(), {
+		innerWidth: 1440, innerHeight: 900,
+		requestAnimationFrame(callback) { frames.set(++token, callback); return token },
+		cancelAnimationFrame(id) { frames.delete(id) },
+		MutationObserver: class {
+			constructor(callback) { this.changed = callback; observers.push(this) }
+			observe() {}
+			disconnect() { this.closed = true }
+		},
+		IntersectionObserver: class {
+			constructor(callback) { win.visibility = callback }
+			observe() {}
+			unobserve() {}
+			disconnect() { delete win.visibility }
+		},
+	})
+	const flush = () => {
+		for (const [id, callback] of Array.from(frames)) { frames.delete(id); callback() }
+	}
+	wrapper.win = win
+	wrapper.ownerDocument = { defaultView: win, querySelectorAll: () => [] }
+	wrapper.getBoundingClientRect = () => ({ left: 280, top: 50, right: 1240, bottom: 850, width: 960, height: 800 })
+	wrapper.querySelectorAll = () => []
+	wrapper.querySelector = () => null
+	layer.querySelectorAll = () => []
+	const canvas = {
+		wrapperEl: wrapper, canvasEl: layer, nodes: new Map(), selection: new Set(),
+		x: 30, y: -20, scale: 1, zoom: 0, saves: 0, requestFrame() {}, markViewportChanged() {},
+		requestSave() { this.saves++ },
+		getEdgesForNode: () => [],
+		removeNode(node) { this.nodes.delete(node.id) },
+	}
+	return { wrapper, win, layer, canvas, frames, flush, observers }
+}
+
+function frameChecks() {
+	const { canvas, wrapper, win } = board()
+	const group = {
+		id: 'outer', x: 0, y: 0, width: 500, height: 400, getData: () => ({ type: 'group' }),
+		moveAndResize(box) { Object.assign(this, box) },
+	}
+	const nested = { id: 'nested', x: 40, y: 60, width: 250, height: 250 }
+	const inner = { id: 'image', x: 45, y: 70, width: 84, height: 92 }
+	const adjacent = { id: 'outside', x: 480, y: 80, width: 55, height: 90 }
+	const other = { id: 'clip', x: 305, y: 80, width: 70, height: 80 }
+	const members = [nested, inner, other, adjacent]
+	const before = structuredClone(members)
+	canvas.selection.add(group)
+	for (const item of [group, ...members]) canvas.nodes.set(item.id, item)
+	assert.equal(tools.frameBounds(group, [group, adjacent]), null)
+	tools.editFrame(canvas, group, 'fit')
+	assert.deepEqual([group.x, group.y, group.width, group.height], [20, 40, 375, 290])
+	assert.deepEqual(members, before)
+	tools.editFrame(canvas, group, 'fit')
+	assert.equal(canvas.saves, 1, 'No history entry for unchanged bounds')
+	canvas.getEdgesForNode = () => [{ toNode: group.id }]
+	tools.editFrame(canvas, group, 'remove')
+	assert.ok(canvas.nodes.has(group.id))
+	canvas.getEdgesForNode = () => []
+	tools.editFrame(canvas, group, 'remove')
+	assert.deepEqual([...canvas.nodes.values()], members)
+	assert.equal(canvas.saves, 2)
+
+	const large = { x: -970, y: -520, width: 2000, height: 1000 }
+	const rect = { left: -240, top: -50, width: large.width, height: large.height }
+	large.contentEl = { getBoundingClientRect: () => rect }
+	large.nodeEl = { ...large.contentEl, querySelector: () => ({ getBoundingClientRect: () => ({ height: 24 }) }) }
+	canvas.menu = { menuEl: { getBoundingClientRect: () => ({ height: 38 }) } }
+	const restore = tools.focusFrameViewport(canvas, large)
+	assert.ok(2 ** canvas.tZoom * large.width < 960)
+	assert.ok(canvas.ty < canvas.y, 'Reserve space for the title and selection menu')
+	restore()
+	assert.deepEqual([canvas.tx, canvas.ty, canvas.tZoom, canvas.saves], [30, -20, 0, 2])
+
+	let cleared = 0
+	canvas.endSnapPointRendering = () => cleared++
+	wrapper.querySelector = selector => selector === '.canvas-snaps'
+	const stop = tools.watchFrameCanvas(canvas, wrapper)
+	wrapper.fire('pointercancel')
+	wrapper.fire('pointerup')
+	win.fire('blur')
+	stop()
+	assert.equal(cleared, 4)
+	assert.equal(wrapper.listeners.size + win.listeners.size, 0)
+}
+
+function resizeChecks() {
+	const start = { x: 15, y: -70, width: 400, height: 225 }
+	for (const corner of ['nw', 'ne', 'sw', 'se']) {
+		for (const scale of [0.25, 1, 2.5]) {
+			const left = corner.endsWith('w'), top = corner.startsWith('n')
+			const box = tools.resizedBox(start, corner, (left ? -400 : 400) * scale, (top ? -225 : 225) * scale, scale)
+			assert.deepEqual(box, { x: left ? -385 : 15, y: top ? -295 : -70, width: 800, height: 450 })
+			const small = tools.resizedBox(start, corner, left ? 9000 : -9000, top ? 9000 : -9000, scale)
+			assert.equal(small.height, 48)
+			assert.ok(Math.abs(small.width - 48 * 16 / 9) < 1)
+		}
+	}
+	const { canvas, wrapper, layer, flush, observers, win } = board()
+	const nodeEl = element()
+	nodeEl.closest = key => key === '.canvas-wrapper' ? wrapper : key === '.canvas-node' ? nodeEl : null
+	nodeEl.matches = () => !nodeEl.audio
+	const node = { ...start, id: 'shot', nodeEl, moveAndResize(box) { Object.assign(this, box) } }
+	canvas.nodes.set(node.id, node)
+	canvas.selection.add(node)
+	const stop = tools.watchMediaResize(canvas, wrapper, new WeakMap([[nodeEl, node]]))
+	const press = () => { wrapper.fire('pointerdown', { target: nodeEl }); flush() }
+	flush()
+	assert.equal(layer.children.length, 0, 'Programmatic selection creates no handles')
+	nodeEl.audio = true
+	press()
+	assert.equal(layer.children.length, 0, 'Audio has no corner targets')
+	nodeEl.audio = false
+	canvas.selection.add({})
+	press()
+	assert.equal(layer.children.length, 0, 'Multiple selection stays native')
+	canvas.selection = new Set([node])
+	press()
+	const handles = layer.children[0].children
+	assert.equal(handles.length, 4)
+	const grip = handles[3]
+	const drag = () => {
+		assert.ok(grip.fire('pointerdown').stopped)
+		grip.fire('pointermove', { clientX: 400, clientY: 225 })
+		assert.equal(node.width, 800)
+	}
+	drag()
+	wrapper.fire('keydown', { key: 'Escape' })
+	assert.equal(node.width, 400)
+	drag()
+	grip.fire('pointercancel')
+	assert.equal(node.width, 400)
+	drag()
+	grip.fire('pointermove', { clientX: 0, clientY: 0 })
+	grip.fire('pointerup')
+	assert.equal(canvas.saves, 0)
+	drag()
+	grip.fire('pointerup', { clientX: 400, clientY: 225 })
+	grip.fire('lostpointercapture')
+	assert.equal(canvas.saves, 1)
+	assert.equal(node.width, 800)
+	grip.fire('pointerdown')
+	grip.fire('pointermove', { clientX: -400, clientY: -225 })
+	nodeEl.isConnected = false
+	observers[0].changed()
+	assert.equal(node.width, 800)
+	assert.equal(layer.children.length, 0)
+	assert.equal(wrapper.dataset.bragiMediaGesture, undefined)
+	assert.equal(canvas.saves, 1)
+	stop()
+	assert.equal(win.listeners.size + wrapper.listeners.size, 0)
+}
+
+function playerChecks() {
+	const { wrapper, canvas, win, frames } = board()
+	const nodeEl = element(), containerEl = element()
+	const media = Object.assign(element(), {
+		tagName: 'AUDIO', controls: true, paused: true, currentTime: 0, duration: 3664,
+		play() { this.paused = false; this.fire('play'); return Promise.resolve() },
+		pause() { this.paused = true; this.fire('pause') },
+	})
+	nodeEl.matches = () => true
+	media.matches = () => true
+	media.closest = () => nodeEl
+	const node = { id: 'sound', canvas, width: 400, nodeEl, containerEl, contentEl: { querySelector: () => media } }
+	canvas.nodes.set(node.id, node)
+	const timers = new Set()
+	win.setTimeout = fn => { timers.add(fn); return fn }
+	win.clearTimeout = fn => timers.delete(fn)
+	const stop = tools.watchMediaPlayers({}, canvas, wrapper, new WeakMap([[nodeEl, node]]))
+	assert.equal(containerEl.children.length, 0)
+	const visible = isIntersecting => win.visibility([{ target: nodeEl, isIntersecting }])
+	visible(true)
+	visible(true)
+	assert.equal(containerEl.children.length, 1)
+	assert.equal(media.controls, false)
+	const [slider, toggle, time] = containerEl.children[0].children
+	assert.equal(time.textContent, '0:00 / 1:01:04')
+	slider.fire('pointerdown', { clientX: 150 })
+	assert.equal(media.currentTime, 1832)
+	assert.equal(slider.attributes.get('--bragi-elapsed'), '50%')
+	slider.fire('pointermove', { clientX: 100 })
+	assert.equal(media.currentTime, 916)
+	assert.equal(time.textContent, '15:16 / 1:01:04')
+	assert.equal(slider.attributes.get('--bragi-elapsed'), '25%')
+	slider.fire('pointerup', { clientX: 300 })
+	assert.equal(media.currentTime, 3664)
+	assert.equal(slider.attributes.get('--bragi-elapsed'), '100%')
+	assert.equal(media.paused, true)
+	slider.fire('keydown', { key: 'Home' })
+	toggle.fire('click')
+	slider.fire('pointerdown', { clientX: 100 })
+	assert.equal(media.paused, true)
+	slider.fire('pointerup', { clientX: 0 })
+	assert.equal(media.currentTime, 0)
+	assert.equal(media.paused, false)
+	slider.fire('pointerdown', { clientX: 200 })
+	slider.fire('pointercancel')
+	assert.equal(media.currentTime, 0)
+	assert.equal(media.paused, false)
+	for (const duration of [Infinity, NaN, 0, -1]) {
+		media.duration = duration
+		media.fire('durationchange')
+		slider.fire('pointerdown', { clientX: 150 })
+		assert.equal(slider.attributes.get('aria-disabled'), 'true')
+		assert.equal(wrapper.dataset.bragiMediaGesture, undefined)
+		assert.equal(media.currentTime, 0)
+	}
+	visible(false)
+	assert.equal(media.controls, true)
+	assert.equal(containerEl.children.length + media.listeners.size + timers.size + frames.size, 0)
+	media.tagName = 'VIDEO'
+	visible(true)
+	assert.ok(containerEl.children[0].classList.contains('is-video'))
+	wrapper.fire('error', { target: media })
+	assert.equal(media.controls, true)
+	assert.equal(containerEl.children.length, 0)
+	stop()
+	assert.equal(wrapper.listeners.size, 0)
+	assert.equal(win.visibility, undefined)
+}
+
+async function waveChecks() {
+	let reads = 0
+	const queue = new tools.WaveformQueue({ vault: { readBinary() { reads++; return new ArrayBuffer(1) } } })
+	const file = { path: 'recording.ogg', stat: { size: 22000, mtime: 1 } }
+	const results = []
+	const draw = bars => results.push(bars)
+	const drain = () => new Promise(resolve => setImmediate(resolve))
+	globalThis.OfflineAudioContext = class {
+		decodeAudioData() {
+			return { duration: 32, length: 500, getChannelData: () => new Float32Array(500).fill(1, 250) }
+		}
+	}
+	queue.request(file, 2000, 240, draw)
+	queue.request({ ...file, stat: { size: 12 * 1024 * 1024 } }, 30, 240, draw)
+	assert.equal(reads, 0)
+	queue.request(file, 32, 240, draw)
+	queue.request(file, 32, 240, draw)
+	const cancel = queue.request(file, 32, 150, draw)
+	cancel()
+	await drain()
+	assert.equal(reads, 1)
+	assert.equal(results.length, 2)
+	assert.equal(results[0].length, 80)
+	assert.equal(results[0][0], 1)
+	assert.equal(results[0][79], 17)
+	queue.request(file, 32, 300, draw)
+	queue.dispose()
+	await drain()
+	assert.equal(results.length, 2, 'An in-flight decode cannot paint after disposal')
+	delete globalThis.OfflineAudioContext
+}
+
+try {
+	frameChecks()
+	resizeChecks()
+	playerChecks()
+	await waveChecks()
+	const css = readFileSync('src/canvas-frame-media.css', 'utf8')
+	for (const rule of ['stroke-dasharray: calc(4px * var(--bragi-inverse-scale)) calc(4px * var(--bragi-inverse-scale))',
+		'vector-effect: non-scaling-stroke', 'opacity: 0.64', 'width: calc(20px * var(--bragi-inverse-scale))',
+		'opacity: 0.23', 'clip-path: inset(0 calc(100% - var(--bragi-elapsed))', 'height: 56px']) assert.ok(css.includes(rule), rule)
+	console.log('Frame geometry, safe viewport, native snap cleanup, resize transactions, playback and waveform budgets passed.')
+} finally {
+	await cleanup()
+}

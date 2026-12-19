@@ -3,6 +3,9 @@ import type { App } from 'obsidian'
 import type { Canvas, CanvasNode, CanvasView } from './types/canvas-internal'
 import { getMediaKind, type MediaKind } from './canvas-media-kind'
 import { watchMediaZoom } from './canvas-media-zoom'
+import { watchFrameCanvas } from './canvas-frame'
+import { watchMediaResize } from './media-resize'
+import { watchMediaPlayers } from './media-player'
 import { ImageGenerationTooltip } from './ui/image-generation-tooltip'
 
 const MEDIA_NODE_CLASS = 'bragi-media-node'
@@ -171,10 +174,16 @@ export class CanvasMedia {
 			},
 		})
 		for (const node of canvas.nodes.values()) register(node)
+		const stopFrame = watchFrameCanvas(canvas, wrapper)
+		const stopResize = watchMediaResize(canvas, wrapper, this.nodes)
+		const stopPlayers = watchMediaPlayers(app, canvas, wrapper, this.nodes)
 		return {
 			wrapper, layer, info,
 			dispose: () => {
 				if (unpatch) unpatch()
+				stopPlayers()
+				stopResize()
+				stopFrame()
 				stopHover()
 				stopZoom?.()
 				info.close()
@@ -193,6 +202,8 @@ export class CanvasMedia {
 		if (kind === 'image') info.sync(node, data)
 		else info.clear(el)
 		if (!el.classList.contains(MEDIA_NODE_CLASS)) el.classList.add(MEDIA_NODE_CLASS)
+		el.classList.toggle('bragi-audio-node', kind === 'audio')
+		el.classList.toggle('bragi-video-node', kind === 'video')
 		node.containerEl?.classList.toggle(MEDIA_CONTAINER_CLASS, kind !== 'audio')
 		const label = this.nativeLabel(node)
 		const ext = formatExtensionLabel(data.file)
@@ -207,6 +218,8 @@ export class CanvasMedia {
 		if (!el || !this.nodes.delete(el)) return
 		info.clear(el)
 		el.classList.remove(MEDIA_NODE_CLASS)
+		el.classList.remove('bragi-audio-node')
+		el.classList.remove('bragi-video-node')
 		node.containerEl?.classList.remove(MEDIA_CONTAINER_CLASS)
 		el.querySelector(`:scope > .${META_LABEL_CLASS}`)?.remove()
 		const label = this.nativeLabel(node)

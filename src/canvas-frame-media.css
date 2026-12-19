@@ -1,0 +1,356 @@
+.canvas-wrapper.bragi-frame-media {
+	--bragi-frame-surface: var(--bragi-surface);
+	--bragi-frame-line: var(--bragi-border);
+}
+
+.theme-dark .canvas-wrapper.bragi-frame-media {
+	--bragi-frame-surface: #262626;
+}
+
+/* Obsidian supplies the inverse square root of scale. Keep strokes and
+   targets in screen pixels without polling the camera or repainting nodes. */
+.bragi-frame-media .canvas-node-group,
+.bragi-frame-media .bragi-media-node:is(:hover, .is-selected, .is-focused),
+.bragi-frame-media .bragi-player.is-video,
+.bragi-frame-media .canvas-snaps,
+.bragi-frame-media .bragi-resize-layer {
+	--bragi-inverse-scale: calc(var(--zoom-multiplier, 1) * var(--zoom-multiplier, 1));
+}
+
+.bragi-frame-media .canvas-node-group .canvas-node-container,
+.bragi-frame-media .bragi-media-node,
+.bragi-frame-media .bragi-media-node :is(.canvas-node-container, .canvas-node-content, img, audio, video),
+.bragi-frame-media .bragi-media-node .canvas-node-container::before {
+	border-radius: 0;
+}
+
+.bragi-frame-media .canvas-node-group .canvas-node-content {
+	/* Do not reset the native image, position, sizing or repeat properties. */
+	background-color: var(--bragi-frame-surface);
+}
+
+.bragi-frame-media .canvas-node-group:not(.is-themed) .canvas-node-container::before {
+	border: calc(1px * var(--bragi-inverse-scale)) solid var(--bragi-frame-line);
+}
+
+.bragi-frame-media .canvas-node-group.is-themed .canvas-node-container::before {
+	border-width: calc(1px * var(--bragi-inverse-scale));
+	border-color: rgb(var(--canvas-color));
+}
+
+.bragi-frame-media .canvas-node-group:not(.is-themed):is(:hover, .is-selected, .is-focused) .canvas-node-container::before,
+.bragi-frame-media .canvas-node.bragi-media-node:is(:hover, .is-selected, .is-focused):not(.bragi-inline-tool-target) .canvas-node-container::before {
+	border-color: var(--color-accent);
+	border-width: calc(2px * var(--bragi-inverse-scale));
+}
+
+.bragi-frame-media .canvas-node-group .canvas-group-label:not([contenteditable=true]) {
+	top: calc(-8px * var(--bragi-inverse-scale));
+	transform: translateY(-100%) scale(var(--bragi-inverse-scale));
+	max-width: calc(100% / var(--bragi-inverse-scale));
+	font-size: 13px;
+	font-weight: 500;
+	line-height: 16px;
+	color: var(--text-muted);
+	padding: 0;
+	background-color: transparent;
+}
+
+.bragi-frame-media .canvas-node-group:not(.is-themed):is(:hover, .is-selected) .canvas-group-label:not([contenteditable=true]) {
+	color: var(--bragi-text);
+}
+
+.bragi-frame-media .canvas-node-group.is-themed .canvas-group-label:not([contenteditable=true]) {
+	top: calc(-6px * var(--bragi-inverse-scale));
+	border-radius: 4px;
+	padding: 4px 8px;
+	color: white;
+	background-color: color-mix(in srgb, rgb(var(--canvas-color)) 46%, black);
+}
+
+.bragi-canvas-menu.bragi-frame-menu {
+	gap: 1px;
+	padding: 2px;
+	max-width: 100%;
+}
+
+.bragi-frame-menu > :not([data-bragi-frame-action], .bragi-frame-action) {
+	display: none;
+}
+
+.bragi-frame-compact .bragi-frame-action .bragi-menu-button-label { display: none; }
+
+.bragi-frame-menu > [data-bragi-frame-action="color"] { order: -3; }
+.bragi-frame-menu > [data-bragi-frame-action="align"] { order: -2; }
+.bragi-frame-menu > [data-bragi-frame-action="background"] { order: -1; }
+
+.bragi-canvas-menu.bragi-frame-menu .clickable-icon {
+	height: 32px;
+	width: auto;
+	gap: 5px;
+	padding: 6px 8px;
+	border: 0;
+	background-color: transparent;
+	border-radius: 4px;
+	box-shadow: none;
+	white-space: nowrap;
+}
+
+.bragi-frame-menu .bragi-frame-action:disabled { opacity: 0.4; }
+.bragi-canvas-menu.bragi-frame-menu .clickable-icon:not(:disabled):hover { background-color: var(--bragi-hover); }
+
+.bragi-frame-menu [data-bragi-frame-action="background"],
+.bragi-frame-menu .bragi-frame-action:last-child {
+	position: relative;
+	margin-inline: 4px;
+}
+
+.bragi-frame-menu [data-bragi-frame-action="background"]::after,
+.bragi-frame-menu .bragi-frame-action:last-child::before {
+	content: "";
+	position: absolute;
+	left: -5px;
+	width: 1px;
+	height: 20px;
+	background: var(--bragi-border);
+}
+
+.bragi-frame-menu [data-bragi-frame-action="background"]::after { left: calc(100% + 4px); }
+
+.bragi-frame-media .canvas-snaps {
+	opacity: 0.64;
+}
+
+.bragi-frame-media .canvas-snaps line {
+	stroke: var(--color-accent);
+	/* The host scales a CSS ancestor of this SVG, outside its viewBox. */
+	stroke-width: calc(1px * var(--bragi-inverse-scale));
+	stroke-dasharray: calc(4px * var(--bragi-inverse-scale)) calc(4px * var(--bragi-inverse-scale));
+	stroke-linecap: butt;
+	vector-effect: non-scaling-stroke;
+	marker: none;
+}
+
+.bragi-frame-media .canvas-snaps :is(circle, text, rect, foreignObject) {
+	display: none;
+}
+
+.bragi-frame-media .canvas-node-interaction-layer.bragi-media-points .canvas-node-resizer:is(
+	[data-resize=topleft], [data-resize=topright], [data-resize=bottomleft], [data-resize=bottomright]
+) {
+	visibility: hidden;
+	pointer-events: none;
+}
+
+.bragi-frame-media .bragi-resize-layer {
+	position: absolute;
+	inset: 0 auto auto 0;
+	pointer-events: none;
+}
+
+.bragi-frame-media:is(.bragi-inline-tool-mode, .mod-readonly, .bragi-canvas-hand-tool) .bragi-resize-layer,
+.bragi-frame-media .canvas.is-connecting .bragi-resize-layer {
+	display: none;
+}
+
+.bragi-resize-layer .bragi-resize-handle {
+	--bragi-offset: calc(-9px * var(--bragi-inverse-scale));
+	position: absolute;
+	width: calc(20px * var(--bragi-inverse-scale));
+	height: calc(20px * var(--bragi-inverse-scale));
+	display: grid;
+	place-items: center;
+	pointer-events: auto;
+	touch-action: none;
+	outline: none;
+}
+
+.bragi-resize-handle::before {
+	content: "";
+	width: 8px;
+	height: 8px;
+	box-sizing: border-box;
+	transform: scale(var(--bragi-inverse-scale));
+	background: var(--text-on-accent);
+	border: 1.5px solid var(--color-accent);
+}
+
+.bragi-resize-handle.is-nw { top: var(--bragi-offset); left: var(--bragi-offset); cursor: nwse-resize; }
+.bragi-resize-handle.is-ne { top: var(--bragi-offset); right: var(--bragi-offset); cursor: nesw-resize; }
+.bragi-resize-handle.is-sw { bottom: var(--bragi-offset); left: var(--bragi-offset); cursor: nesw-resize; }
+.bragi-resize-handle.is-se { bottom: var(--bragi-offset); right: var(--bragi-offset); cursor: nwse-resize; }
+
+.bragi-frame-media .bragi-audio-node .canvas-node-container {
+	background-color: var(--bragi-surface);
+}
+
+.bragi-frame-media .bragi-audio-node:not(.is-selected, .is-focused, :hover) .canvas-node-container::before {
+	border: 1px solid var(--bragi-node-border);
+}
+
+.bragi-media-node .bragi-player {
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	pointer-events: none;
+	color: var(--bragi-text);
+	container-type: size;
+	border-radius: 0;
+}
+
+.bragi-inline-tool-mode .bragi-player,
+.bragi-canvas-hand-tool .bragi-player,
+.canvas.is-connecting .bragi-player {
+	display: none;
+}
+
+.bragi-media-node .bragi-player.is-video {
+	/* The picture resizes independently; cap the bar at 56 screen pixels. */
+	--bragi-player-scale: min(1, var(--bragi-inverse-scale));
+	inset: auto auto 0 0;
+	height: 56px;
+	max-height: 100%;
+	width: calc(100% / var(--bragi-player-scale));
+	transform-origin: bottom left;
+	transform: scale(var(--bragi-player-scale));
+	color: white;
+	background: linear-gradient(transparent, #00000073);
+}
+
+.bragi-video-node .canvas-node-container:fullscreen .bragi-player {
+	--bragi-player-scale: 1;
+}
+
+.bragi-video-node .canvas-node-container:fullscreen video {
+	object-fit: contain;
+	background-color: var(--bragi-pano-bg);
+}
+
+.bragi-player .bragi-player-control,
+.bragi-player .bragi-player-seek {
+	position: absolute;
+	pointer-events: auto;
+	cursor: pointer;
+	touch-action: none;
+}
+
+.bragi-player button.bragi-player-control {
+	left: 8px;
+	bottom: 10px;
+	width: 32px;
+	height: 32px;
+	color: inherit;
+	padding: 0;
+	border: 0;
+	box-shadow: none;
+	background-color: transparent;
+	--icon-size: 18px;
+}
+
+.bragi-player button.bragi-player-control:not(.bragi-player-more) svg { fill: currentColor; }
+.bragi-player button.bragi-player-control:hover { background-color: var(--bragi-hover); }
+.bragi-player :is(.bragi-player-control, .bragi-player-seek):focus-visible { outline: 2px solid var(--color-accent); }
+
+.bragi-player button.bragi-player-more {
+	left: auto;
+	right: 9px;
+	top: 6px;
+}
+
+.bragi-player.is-video button.bragi-player-control {
+	--icon-size: 20px;
+	inset: auto auto 2px 6px;
+}
+
+.bragi-player.is-video button.bragi-player-more {
+	left: auto;
+	right: 6px;
+}
+
+.bragi-player.is-video .bragi-player-more svg { transform: rotate(-90deg); }
+
+.bragi-player-time {
+	position: absolute;
+	bottom: 10px;
+	left: 44px;
+	right: 8px;
+	font-size: 12px;
+	font-weight: 500;
+	line-height: 32px;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	overflow: hidden;
+}
+
+.bragi-player.is-video .bragi-player-time {
+	bottom: 2px;
+	left: 42px;
+	right: 40px;
+	font-weight: 400;
+}
+
+.bragi-player .bragi-player-seek {
+	inset: 40px 16px 44px;
+	min-height: 12px;
+}
+
+.bragi-player .bragi-player-seek[aria-disabled=true] { cursor: default; }
+
+.bragi-player.is-video .bragi-player-seek {
+	inset: auto 12px 28px;
+	height: 20px;
+}
+
+.bragi-player-seek:not(.has-waveform)::before {
+	content: "";
+	position: absolute;
+	inset: calc(50% - 2px) 0 auto;
+	height: 4px;
+	border-radius: 2px;
+	background: linear-gradient(to right, white var(--bragi-elapsed), #ffffff59 var(--bragi-elapsed));
+}
+
+.bragi-player.is-audio .bragi-player-seek:not(.has-waveform)::before {
+	background: linear-gradient(to right, var(--color-accent) var(--bragi-elapsed),
+		color-mix(in srgb, currentColor 23%, transparent) var(--bragi-elapsed));
+}
+
+.bragi-player-seek > svg {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+}
+
+.bragi-wave-remaining {
+	opacity: 0.23;
+	clip-path: inset(0 0 0 var(--bragi-elapsed));
+}
+.bragi-wave-played {
+	color: var(--color-accent);
+	clip-path: inset(0 calc(100% - var(--bragi-elapsed)) 0 0);
+}
+
+.bragi-player.is-audio .bragi-player-seek::after {
+	content: "";
+	position: absolute;
+	inset: 1px auto 1px clamp(0px, calc(var(--bragi-elapsed) - 1px), calc(100% - 2px));
+	width: 2px;
+	background: var(--color-accent);
+}
+
+/* Earlier 100px-high audio cards keep their saved dimensions. */
+@container (max-height: 119px) {
+	.bragi-player.is-audio .bragi-player-seek { top: 34px; bottom: 34px; }
+	.bragi-player.is-audio button.bragi-player-more { top: 1px; }
+	.bragi-player.is-audio button.bragi-player-control:not(.bragi-player-more),
+	.bragi-player.is-audio .bragi-player-time { bottom: 1px; }
+}
+
+@container (max-height: 79px) {
+	.bragi-player.is-audio .bragi-player-seek { top: 4px; bottom: 34px; }
+	.bragi-player.is-audio button.bragi-player-more { top: auto; bottom: 1px; }
+	.bragi-player.is-audio .bragi-player-time { right: 40px; }
+}
