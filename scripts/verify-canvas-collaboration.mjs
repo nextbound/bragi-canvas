@@ -83,12 +83,20 @@ function board(path) {
 	const controls = wrapper.createDiv({ cls: 'canvas-controls' })
 	const history = controls.createDiv({ cls: 'canvas-control-group' })
 	let position = 1
+	const syncHistory = () => {
+		history.children[0].classList.toggle('is-disabled', position === 0)
+		history.children[1].setAttribute('aria-disabled', String(position === 1))
+	}
 	for (const name of ['Undo', 'Redo', 'Zoom in', 'Zoom out', 'Reset zoom', 'Zoom to fit', 'Canvas settings', 'Canvas help']) {
 		const parent = name === 'Undo' || name === 'Redo' ? history : controls
 		const control = parent.createDiv({ cls: 'canvas-control-item', attr: { 'aria-label': name } })
 		if (name === 'Canvas help') control.onclick = () => help++
-		if (parent === history) control.onclick = () => { position += name === 'Undo' ? -1 : 1 }
+		if (parent === history) control.onclick = () => {
+			position += name === 'Undo' ? -1 : 1
+			syncHistory()
+		}
 	}
+	syncHistory()
 	const bar = wrapper.createDiv({ cls: 'canvas-card-menu' })
 	for (let i = 0; i < 3; i++) bar.createDiv({ cls: 'canvas-card-menu-button mod-draggable' })
 	const canvas = {
@@ -126,17 +134,32 @@ try {
 	const topStyle = host.getComputedStyle(top)
 	const bottomStyle = host.getComputedStyle(bottom)
 	assert.equal(top.dataset.tooltipPosition, 'bottom')
-	assert.equal(topStyle.getPropertyValue('--icon-size'), '24px')
+	assert.equal(topStyle.getPropertyValue('--icon-size'), '18px')
 	assert.equal(topStyle.transition, bottomStyle.transition)
 	assert.equal(topStyle.width, '32px')
+	const read = selector => host.getComputedStyle(one(selector))
+	for (const selector of ['.bragi-view-controls', '.bragi-file-trigger', '.bragi-people']) {
+		assert.equal(read(selector).height, '36px', selector)
+	}
+	assert.equal(read('.bragi-file-trigger').width, '36px')
+	assert.equal(read('.bragi-view-controls').width, '211px')
+	assert.equal(Number.parseFloat(read('.bragi-view-controls').gap), 0)
+	assert.equal(read('.bragi-card-menu-ready').height, '46px')
+	assert.equal(read('[data-bragi-control="reset"]').fontWeight, '400')
+	assert.equal(read('[data-bragi-control="redo"]').pointerEvents, 'none')
+	assert.notEqual(topStyle.color, read('[data-bragi-control="redo"]').color)
 	for (const [action, value] of [['undo', 0], ['redo', 1]]) {
 		const control = one(`[data-bragi-control="${action}"]`)
 		assert.equal(host.getComputedStyle(control).pointerEvents, 'auto')
+		const enabledColor = host.getComputedStyle(control).color
 		const initial = host.getComputedStyle(control).backgroundColor
 		control.classList.add('simulated-hover')
 		assert.notEqual(host.getComputedStyle(control).backgroundColor, initial)
 		control.click()
 		assert.equal(a.position(), value, 'The original history handler must run exactly once')
+		assert.equal(host.getComputedStyle(control).pointerEvents, 'none')
+		assert.notEqual(host.getComputedStyle(control).color, enabledColor)
+		assert.equal(host.getComputedStyle(control).backgroundColor, initial)
 		control.classList.remove('simulated-hover')
 	}
 	assert.equal(host.getComputedStyle(one('[data-bragi-control="reset"]')).width, '42px')
@@ -148,6 +171,9 @@ try {
 	one('.bragi-invite').click()
 	assert.equal(invites, 2)
 	one('.bragi-file-trigger').click()
+	assert.equal(read('.bragi-file-action').fontWeight, '400')
+	assert.equal(read('.bragi-file-action').height, '38px')
+	assert.equal(all('.bragi-file-action[aria-label]').length, 0)
 	assert.deepEqual(all('.bragi-file-action').map(el => el.textContent), [
 		'Import canvas…', 'Export canvas…', 'Canvas help', 'What’s new', 'Check for updates', 'About Bragi Canvas',
 	])

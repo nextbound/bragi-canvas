@@ -60,12 +60,18 @@ export function screenPoint(world: Point, view: Pick<Rect, 'width' | 'height'>, 
 	}
 }
 
+// Same 16 px inset, 36 px rows and 8 px vertical gaps as the canvas chrome.
+export function topClearance(width: number, following = false) {
+	return 16 + (36 + 8) * (1 + Number(width < 460) + Number(width < 670 && following))
+}
+
 // Prefer beside the marker. Near an edge, minimize coverage of actual candidates,
 // including a single large frame. Reserve room for canvas chrome at both ends.
-export function threadPosition(view: Rect, panel: Rect, anchor: { x: number; y: number }, avoid: Rect[]) {
+export function threadPosition(view: Rect, panel: Rect, anchor: Point, avoid: Rect[], clearance = topClearance(view.width)) {
 	const { width, height } = panel
-	const top = view.height >= height + 148 ? 70 : 6
-	const bottom = view.height - height - (top === 70 ? 78 : 6)
+	const fits = view.height >= height + clearance + 78
+	const top = fits ? clearance : 6
+	const bottom = view.height - height - (fits ? 78 : 6)
 	const positions = [
 		{ x: anchor.x + 30, y: anchor.y - 18 }, { x: anchor.x - width - 30, y: anchor.y - 18 },
 		{ x: anchor.x - width / 2, y: anchor.y + 30 }, { x: anchor.x - width / 2, y: anchor.y - height - 30 },

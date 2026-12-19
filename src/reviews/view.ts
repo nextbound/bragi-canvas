@@ -6,7 +6,7 @@ import { ownsMediaGesture } from '../media-resize'
 import type { CanvasTarget } from '../mcp-canvas'
 import type { Canvas, CanvasNode, CanvasView } from '../types/canvas-internal'
 import { owner } from './identity'
-import { canvasPoint, clamp, editing, isControl, screenPoint, threadPosition, type Point, type Rect } from './layout'
+import { canvasPoint, clamp, editing, isControl, screenPoint, threadPosition, topClearance, type Point, type Rect } from './layout'
 import { mediaKind, missingAnchor, type Anchor, type Board, type ReviewWrite, type Thread } from './model'
 import { bubble, button, composing, Conversation, createList, element, marker, preview } from './panels'
 import type { ReviewStore } from './store'
@@ -298,6 +298,11 @@ class ReviewView {
 		}
 	}
 
+	private clearance(view: DOMRect) {
+		return this.list?.list.offsetTop || topClearance(view.width,
+			view.width < 670 && !!this.wrapper.querySelector('.bragi-following:not(:empty)'))
+	}
+
 	private available(view: DOMRect, navigating = false) {
 		const list = this.list?.list
 		if (!list || list.classList.contains('is-collapsed')) return view
@@ -335,7 +340,7 @@ class ReviewView {
 		if (point) {
 			const { x: px, y: py } = point
 			// A large frame can intersect the viewport while its pin is off screen.
-			if (px >= 30 && px <= width - 30 && py >= 90 && py <= height - 90 &&
+			if (px >= 30 && px <= width - 30 && py >= this.clearance(view) + 20 && py <= height - 90 &&
 				Math.max(px, width - px) >= 372) return
 		}
 		if (!viewport || !this.canvas.markViewportChanged) {
@@ -561,7 +566,7 @@ class ReviewView {
 			place(el, clamp(x - 18, 0, view.width - 36), clamp(y - 18, 0, view.height - 36))
 			if (this.peek?.id === id) {
 				const tip = this.peek.el
-				const pos = threadPosition(view, tip.getBoundingClientRect(), { x, y }, [])
+				const pos = threadPosition(view, tip.getBoundingClientRect(), { x, y }, [], this.clearance(view))
 				place(tip, pos.x, pos.y)
 			}
 		}
@@ -609,7 +614,7 @@ class ReviewView {
 				place(this.outline, r.x, r.y)
 			}
 		}
-		const pos = threadPosition(this.available(view), conversation.panel.getBoundingClientRect(), point, avoid)
+		const pos = threadPosition(this.available(view), conversation.panel.getBoundingClientRect(), point, avoid, this.clearance(view))
 		place(conversation.panel, pos.x, pos.y)
 		const from = this.open.slideFrom
 		if (from) {

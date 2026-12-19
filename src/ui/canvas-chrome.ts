@@ -9,8 +9,10 @@ import { avatar } from './participant-avatar'
 import fileIcon from '../icons/canvas-file-menu.svg'
 import invite from '../icons/canvas-invite-menu.svg'
 
-function button(parent: HTMLElement, label: string, cls: string, action: () => void): HTMLButtonElement {
-	const el = parent.createEl('button', { cls: `bragi-chrome-button ${cls}`, attr: { 'aria-label': label, type: 'button' } })
+function button(parent: HTMLElement, label: string | null, cls: string, action: () => void): HTMLButtonElement {
+	const el = parent.createEl('button', { cls: `bragi-chrome-button ${cls}`, attr: { type: 'button' } })
+	// Obsidian displays aria-label as a tooltip, even over a row with the same text.
+	if (label) el.setAttribute('aria-label', label)
 	el.addEventListener('click', action)
 	return el
 }
@@ -181,7 +183,7 @@ class Chrome {
 			}
 		}
 		const item = (title: string, icon: string, run: () => void) => {
-			const row = button(el, title, 'bragi-file-action', () => { this.close(); run() })
+			const row = button(el, null, 'bragi-file-action', () => { this.close(); run() })
 			setIcon(row.createSpan(), icon)
 			row.createSpan({ text: title })
 		}
@@ -267,7 +269,7 @@ class Chrome {
 			follow.createSpan({ text: action })
 			this.locate(follow, person.id)
 		}
-		const inviteButton = button(el, 'Invite an agent', 'bragi-file-action bragi-invite', () => {
+		const inviteButton = button(el, null, 'bragi-file-action bragi-invite', () => {
 			this.close()
 			this.options.invite()
 		})

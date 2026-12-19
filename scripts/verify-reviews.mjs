@@ -3,12 +3,12 @@ import { readFile } from 'node:fs/promises'
 import { Window } from 'happy-dom'
 import { testRuntime } from './test-runtime.mjs'
 
-const { module: { ReviewStore, ReviewUI, changes, readThread, participants, optionGrid, threadPosition, BragiCanvas }, cleanup } =
+const { module: { ReviewStore, ReviewUI, changes, readThread, participants, optionGrid, threadPosition, topClearance, BragiCanvas }, cleanup } =
 	await testRuntime(`
 		export {ReviewStore} from './src/reviews/store'
 		export {ReviewUI} from './src/reviews/view'
 		export {changes, readThread, participants} from './src/reviews/model'
-		export {optionGrid, threadPosition} from './src/reviews/layout'
+		export {optionGrid, threadPosition, topClearance} from './src/reviews/layout'
 		export {default as BragiCanvas} from './src/main'
 	`)
 
@@ -105,9 +105,13 @@ try {
 	assert.equal(optionGrid(canvas, two).columns, 2)
 	assert.equal(optionGrid(canvas, [options[1], options[3]]).columns, 1)
 	assert.deepEqual(optionGrid(canvas, options).ordered.map(o => o.nodeId), ['a', 'b', 'c', 'd'])
+	assert.equal(topClearance(960), 60)
+	assert.equal(topClearance(420), 104)
+	assert.equal(topClearance(640, true), 104)
+	assert.equal(topClearance(420, true), 148)
 	for (const x of [0, 960]) for (const y of [0, 720]) {
 		const pos = threadPosition({ width: 960, height: 720 }, { width: 336, height: 290 }, { x, y }, [])
-		assert.ok(pos.x >= 6 && pos.x + 336 <= 954 && pos.y >= 70 && pos.y + 290 <= 642)
+		assert.ok(pos.x >= 6 && pos.x + 336 <= 954 && pos.y >= 60 && pos.y + 290 <= 642)
 	}
 	await assert.rejects(store.agent(target, { ...create, options: [two[0], two[0]] }, agent, 'bad'), /distinct/)
 	await assert.rejects(store.local(target, { kind: 'caption', nodeId: 'frame', text: 'No', expectedRevision: 0 }), /media|image/)
@@ -155,6 +159,8 @@ try {
 	assert.equal(q('.bragi-review-hint .bragi-review-label').textContent, 'Click to comment')
 	assert.match(wrapper.style.getPropertyValue('--bragi-comment-cursor'), /url\(.*2 2, crosshair/)
 	assert.equal(q('.bragi-review-count').textContent, '1')
+	assert.equal(win.getComputedStyle(q('.bragi-review-title')).fontWeight, '400')
+	assert.equal(win.getComputedStyle(q('.bragi-review-title')).fontSize, '13px')
 	assert.equal(q('.bragi-review-item').hasAttribute('aria-label'), false, 'No duplicated Obsidian tooltip')
 	assert.equal(q('.bragi-review-item .bragi-review-preview').textContent, create.text)
 	assert.equal(q('.bragi-review-item .bragi-review-next'), null)
@@ -219,7 +225,7 @@ try {
 	// When the pin is under the list, reserve space for both surfaces and
 	// keep the user's existing zoom and selection intact.
 	frameNode.x = 640
-	q('.bragi-review-list').getBoundingClientRect = () => new win.DOMRect(608, 70, 336, 290)
+	q('.bragi-review-list').getBoundingClientRect = () => new win.DOMRect(608, 60, 336, 290)
 	Object.assign(canvas, { x: 0, y: 0, zoom: 1, scale: 2, markViewportChanged() {}, requestFrame() {} })
 	q('.bragi-review-item').click()
 	await flush(0)
