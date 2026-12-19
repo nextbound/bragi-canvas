@@ -87,6 +87,8 @@ class FileNode {
 		canvas.addNode(this)
 	}
 	getData() { this.reads++; return { type: 'file', file: this.file } }
+	resize(size) { this.moveAndResize(size) }
+	moveAndResize(box) { Object.assign(this, box) }
 	render() { return this.id }
 	updateNodeLabel(text) { this.labelEl.setText(text) }
 	fire(type) { this.canvas.wrapperEl.fire(type, this.nodeEl) }
@@ -95,6 +97,7 @@ class FileNode {
 const manager = new CanvasMedia()
 const first = board(), second = board()
 const originalRender = FileNode.prototype.render
+const originalResize = FileNode.prototype.resize
 const originalAdd = second.addNode
 const image = new FileNode(first, 'one', 'still.jpg', { tag: 'img', isConnected: true, naturalWidth: 640, naturalHeight: 480 })
 const clip = new FileNode(first, 'two', 'clip.mp4', { tag: 'video', isConnected: true, videoWidth: 0, videoHeight: 0 })
@@ -152,6 +155,24 @@ try {
 	empty.fire('pointerout')
 	assert.equal(first.timers.size, 0, 'Missing media must not enqueue a fallback')
 	const firstDrop = new FileNode(second, 'one', 'take.wav')
+	Object.assign(firstDrop, { width: 400, height: 144 })
+	const audio = firstDrop.contentEl.firstElementChild = { tagName: 'AUDIO', clientHeight: 0 }
+	firstDrop.resize({ width: 400, height: 42 })
+	assert.equal(firstDrop.height, 144, 'A hidden player must not collapse a generated card')
+	audio.clientHeight = 54
+	firstDrop.resize({ width: 400, height: 54 })
+	assert.equal(firstDrop.height, 144, 'The insertion callback must not fit to native controls')
+	firstDrop.resize({ width: 400, height: 100 })
+	firstDrop.resize({ width: 400, height: 54 })
+	assert.equal(firstDrop.height, 100, 'Keep earlier saved heights')
+	firstDrop.moveAndResize({ width: 400, height: 54 })
+	assert.equal(firstDrop.height, 54, 'A direct gesture may explicitly choose the native height')
+	firstDrop.resize({ width: 520, height: 54 })
+	assert.equal(firstDrop.width, 520)
+	Object.assign(image, { width: 400, height: 144 })
+	image.contentEl.firstElementChild = { tagName: 'IMG', clientHeight: 42 }
+	image.resize({ width: 400, height: 42 })
+	assert.equal(image.height, 42, 'Host image aspect correction is untouched')
 	firstDrop.fire('focusin')
 	assert.equal(firstDrop.meta.textContent, '2.0 KB')
 	assert.equal(image.meta, undefined)
@@ -163,6 +184,10 @@ try {
 	note.updateNodeLabel('My notes')
 	assert.equal(note.labelEl.textContent, 'My notes')
 	assert.equal(note.nodeEl.classList.contains('bragi-media-node'), false)
+	const text = { id: 'prompt', nodeEl: { classList: classes() }, getData: () => ({ type: 'text' }) }
+	second.addNode(text)
+	assert.equal(text.nodeEl.classList.contains('bragi-text-node'), true)
+	assert.equal(note.nodeEl.classList.contains('bragi-text-node'), false)
 
 	first.canvasEl.changed()
 	assert.equal(first.zooming(), false, 'A pan retains the scale')
@@ -208,6 +233,11 @@ try {
 	manager.stop()
 	assert.equal(firstDrop.meta, undefined)
 	assert.equal(second.addNode, originalAdd)
+	assert.equal(FileNode.prototype.resize, originalResize)
+	firstDrop.height = 144
+	firstDrop.resize({ width: 520, height: 54 })
+	assert.equal(firstDrop.height, 54)
+	assert.equal(text.nodeEl.classList.contains('bragi-text-node'), false)
 	assert.equal(second.win.listeners.size, 0)
 	assert.equal(FileNode.prototype.render, originalRender)
 

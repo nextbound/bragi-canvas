@@ -28,7 +28,9 @@ import { getProvider } from './providers/registry'
 import { getConnectedConfiguredProviderIds, getRefDelivery, resolveApiModelId } from './provider-model-prefs'
 import { TaskQueue, type TaskSnapshot } from './task-queue'
 import { placeGeneratedResult, setGeneratingStatus, getCanvasFromNode, createPlaceholderNode, replacePlaceholderWithFile, replacePlaceholderWithFiles, markNodeFailed, duplicateWithConnections, computeOutputSize, readAspectRatio, sweepInterruptedPlaceholders, rehydrateFailedPlaceholders, stopGeneratingTicker } from './canvas-ops'
-import { patchCanvasMenu, unpatchCanvasMenu, removeToolbarButtons, replaceCanvasControlIcons, replaceCanvasCardMenuIcons } from './toolbar'
+import { patchCanvasMenu, unpatchCanvasMenu, removeToolbarButtons } from './toolbar'
+import { CanvasChrome } from './ui/canvas-chrome'
+import { McpPresence } from './mcp-presence'
 import { patchPlaceholderContextMenu, unpatchPlaceholderContextMenu } from './placeholder-context-menu'
 import { openPanoramaViewer } from './panorama'
 import { composeSelectedImageNodes } from './canvas-image-compose'
@@ -50,6 +52,9 @@ import { exportCanvas, importCanvas } from './import-export'
 import type { PanelResult } from './panel'
 import type { AudioProvider, VideoProvider, VoiceCloneResult } from './providers/types'
 import { BragiMcpServer } from './mcp-server'
+import { ReviewStore } from './reviews/store'
+import { ReviewUI } from './reviews/view'
+import type { ReviewData } from './reviews/model'
 import { checkMigration } from './migrate-assets'
 import { startAttachmentRedirect } from './attachment-redirect'
 import { openImageAnnotationTool } from './image-annotations'
@@ -83,11 +88,16 @@ export default class BragiCanvas extends Plugin {
 	settings: BragiSettings = DEFAULT_SETTINGS
 	private thumbInterval: number | null = null
 	private readonly canvasMedia = new CanvasMedia()
+	private readonly canvasChrome = new CanvasChrome()
+	private readonly presence = new McpPresence(path => !!this.app.vault.getAbstractFileByPath(path))
 	private attachmentRedirectStop: (() => void) | null = null
 	taskQueue = new TaskQueue()
 	private mcpServer: BragiMcpServer | null = null
 	private unloaded = false
 	private settingsWrite: Promise<void> = Promise.resolve()
+	private savedReviews: unknown
+	private readonly reviews = new ReviewStore(next => this.saveSettings(next))
+	private readonly reviewUI = new ReviewUI(this.reviews)
 	// Placeholder IDs for sync (image/text/audio) generations currently running in
 	// this session. Ghost sweeper consults this alongside TaskQueue to avoid
 	// flagging an in-flight placeholder as interrupted.
@@ -115,6 +125,13 @@ export default class BragiCanvas extends Plugin {
 
 		registerBragiIcons()
 		await this.loadSettings()
+		const moveReviews = (from: string, to?: string) => {
+			void this.reviews.move(from, to).then(() => {
+				if (!this.unloaded) this.reviewUI.sync(this.activeCanvasView())
+			}).catch(() => new Notice('Could not move review data. Check plugin data before continuing.'))
+		}
+		this.registerEvent(this.app.vault.on('rename', (file, from) => moveReviews(from, file.path)))
+		this.registerEvent(this.app.vault.on('delete', file => moveReviews(file.path)))
 		this.taskQueue.onChange = () => this.saveSettings()
 		this.taskQueue.beforeResume = () => this.tryPatchCanvas()
 		this.taskQueue.isCanvasLive = (canvas, path) => this.app.workspace.getLeavesOfType('canvas').some(leaf => {
@@ -131,6 +148,11 @@ export default class BragiCanvas extends Plugin {
 		})
 		this.settingsTab = new BragiSettingTab(this.app, this)
 		this.addSettingTab(this.settingsTab)
+		this.registerInterval(window.setInterval(() => this.presence.sweep(), 5000))
+		this.registerEvent(this.app.vault.on('rename', () => this.syncChrome()))
+		this.registerEvent(this.app.vault.on('delete', file => {
+			if (file.path.endsWith('.canvas')) this.syncChrome()
+		}))
 
 		// Force all file-opens into new tabs — protects in-flight generation placeholders
 		// from getting swapped out when the user clicks another file.
@@ -233,6 +255,8 @@ export default class BragiCanvas extends Plugin {
 
 	onunload() {
 		this.unloaded = true
+		this.reviewUI.stop()
+		this.canvasChrome.stop()
 		this.stopMcpServer()
 		unpatchCanvasMenu()
 		unpatchPlaceholderContextMenu()
@@ -263,10 +287,15 @@ export default class BragiCanvas extends Plugin {
 			(path, canvasPath) => this.rememberGeneratedAsset(path, canvasPath),
 			path => this.rememberCanvasPath(path),
 			(canvas, path) => this.resumePendingTasksForCanvas(canvas, path),
+			this.reviews,
+			this.presence,
 		)
-		void this.mcpServer.start(this.settings.mcpPort || 17775).catch(err => {
+		const server = this.mcpServer
+		void server.start(this.settings.mcpPort || 17775).catch(err => {
+			if (this.mcpServer !== server) return
 			console.error('Bragi MCP server start failed:', err)
 			this.mcpServer = null
+			new Notice('MCP server could not start. Check the port and restart the server.')
 		})
 	}
 
@@ -391,10 +420,21 @@ export default class BragiCanvas extends Plugin {
 		window.setTimeout(() => this.tryPatchCanvas(), 150)
 	}
 
+	private syncChrome(): void {
+		if (this.unloaded) return
+		this.canvasChrome.sync({
+			app: this.app, manifest: this.manifest, presence: this.presence,
+			active: () => this.getActiveCanvas(),
+			invite: () => this.settingsTab?.showMcp(),
+		})
+	}
+
 	tryPatchCanvas() {
 		if (this.unloaded) return
 		this.canvasMedia.sync(this.app)
+		this.syncChrome()
 		const view = this.activeCanvasView()
+		this.reviewUI.sync(view)
 		if (!view?.canvas) {
 			// Drop the previous view's polling closures when leaving Canvas.
 			if (this.thumbInterval !== null) {
@@ -484,14 +524,6 @@ export default class BragiCanvas extends Plugin {
 
 		// Highlight connected edges on node selection
 		startEdgeHighlight(canvas)
-
-		// Replace right-side canvas control icons + bottom card menu icons
-		const containerEl = (view).containerEl
-		if (containerEl) {
-			replaceCanvasControlIcons(containerEl)
-			replaceCanvasCardMenuIcons(containerEl, canvas, this.app, this.manifest.id)
-		}
-
 	}
 
 	// ── Generate Bar ────────────────────────────────────────────
@@ -1656,16 +1688,23 @@ export default class BragiCanvas extends Plugin {
 
 	async loadSettings() {
 		const raw = (await this.loadData()) || {}
-		const { _pendingTasks, ...settingsData } = raw
+		const { _pendingTasks, _reviews, ...settingsData } = raw
+		this.savedReviews = _reviews
+		this.reviews.restore(_reviews)
 		const result = migrateSettings(settingsData, DEFAULT_SETTINGS)
 		this.settings = result.settings
 		this.taskQueue.restore(_pendingTasks)
 		if (result.changed) await this.saveSettings()
 	}
 
-	async saveSettings(): Promise<void> {
+	async saveSettings(reviews?: ReviewData): Promise<void> {
 		const data = structuredClone({ ...this.settings, _pendingTasks: this.taskQueue.getSnapshots() })
-		const write = this.settingsWrite.catch(() => {}).then(() => this.saveData(data))
+		// Capture settings at call time but join the last durable review snapshot
+		// inside the queue: a concurrent settings save must not undo a decision.
+		const write = this.settingsWrite.catch(() => {}).then(async () => {
+			await this.saveData({ ...data, _reviews: reviews ?? this.savedReviews })
+			if (reviews) this.savedReviews = reviews
+		})
 		this.settingsWrite = write
 		await write
 	}

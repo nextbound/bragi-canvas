@@ -4,6 +4,8 @@ import { AllCanvasNodeData, CanvasData } from 'obsidian/canvas'
 export interface CanvasView extends View { canvas?: Canvas; file?: TFile | null; save?(): Promise<void> }
 export interface CanvasMenu { menuEl: HTMLElement; containerEl?: HTMLElement; canvas: Canvas; render(...args: unknown[]): unknown }
 
+interface CanvasBounds { minX: number; minY: number; maxX: number; maxY: number; width: number; height: number }
+
 export interface CanvasNode {
 	id: string
 	app: App
@@ -25,7 +27,7 @@ export interface CanvasNode {
 	file?: { path: string; stat?: TFile['stat'] }
 	subpath?: string
 	focus(): void
-	getBBox?(): { minX: number; minY: number; maxX: number; maxY: number; width: number; height: number }
+	getBBox?(): CanvasBounds
 	getData(): AllCanvasNodeData
 	initialize(): void
 	moveAndResize(options: MoveAndResizeOptions): void
@@ -66,6 +68,17 @@ export interface Canvas {
 	edges: CanvasEdge[]
 	selection: Set<CanvasNode>
 	nodes: Map<string, CanvasNode>
+	readonly?: boolean
+	zIndexCounter?: number
+	getContainingNodes?(bounds: CanvasBounds): CanvasNode[]
+	getViewportNodes?(excludeSelection: boolean): CanvasNode[]
+	options?: { snapToObjects?: boolean }
+	canSnap?(event: PointerEvent): boolean
+	config?: { minContainerDimension?: number }
+	snapDistance?: number
+	clearSnapPoints?(): void
+	endSnapPointRendering?(): void
+	nodeInteractionLayer?: { target?: CanvasNode; interactionEl: HTMLElement; setTarget(node: CanvasNode | null): void }
 	wrapperEl: HTMLElement | null
 	/** Native layer that owns the viewport's translate/scale transform. */
 	canvasEl?: HTMLElement

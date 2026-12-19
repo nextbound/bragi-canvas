@@ -1,0 +1,10 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Icon">
+<path id="Antenna" d="M12 8V4H8" stroke-width="1.375" stroke-linecap="round" stroke-linejoin="round" stroke="#161616"/>
+<path id="Right eye" d="M15 13V14.5" stroke-width="1.375" stroke-linecap="round" stroke-linejoin="round" stroke="#161616"/>
+<path id="Ear" d="M2 14H4" stroke-width="1.375" stroke-linecap="round" stroke-linejoin="round" stroke="#161616"/>
+<path id="Face" d="M20 13V10C20 9.46957 19.7893 8.96086 19.4142 8.58579C19.0391 8.21071 18.5304 8 18 8H6C5.46957 8 4.96086 8.21071 4.58579 8.58579C4.21071 8.96086 4 9.46957 4 10V18C4 18.5304 4.21071 19.0391 4.58579 19.4142C4.96086 19.7893 5.46957 20 6 20H11" stroke-width="1.375" stroke-linecap="round" stroke-linejoin="round" stroke="#161616"/>
+<path id="Left eye" d="M9 13V15" stroke-width="1.375" stroke-linecap="round" stroke-linejoin="round" stroke="#161616"/>
+<path id="Pointer" d="M20.4022 16.0304C20.4814 15.9992 20.5679 15.9918 20.6513 16.0091C20.7346 16.0264 20.8111 16.0676 20.8714 16.1277C20.9317 16.1877 20.9731 16.2641 20.9906 16.3474C21.0081 16.4307 21.001 16.5172 20.9701 16.5965L18.5637 21.7211C18.5321 21.8025 18.4768 21.8726 18.4049 21.9223C18.3331 21.972 18.248 21.999 18.1607 22C18.0733 22.0009 17.9877 21.9757 17.9148 21.9275C17.8419 21.8794 17.7851 21.8105 17.7517 21.7298L16.8662 20.6055C16.7774 20.3917 16.6075 20.2218 16.3937 20.133L14.27 19.2511C14.1895 19.2177 14.1207 19.161 14.0727 19.0884C14.0246 19.0157 13.9993 18.9303 14 18.8432C14.0008 18.756 14.0275 18.6711 14.0769 18.5993C14.1262 18.5274 14.1959 18.472 14.277 18.44L20.4022 16.0304Z" stroke-width="1.375" stroke-linecap="round" stroke-linejoin="round" stroke="#161616"/>
+</g>
+</svg>

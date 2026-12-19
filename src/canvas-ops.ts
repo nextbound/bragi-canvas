@@ -39,7 +39,7 @@ const PLACEMENT_RADIUS = 20  // up to (2*R+1)² = 1681 candidate cells
 // derived from the user-selected aspect ratio; these are the fallbacks.
 export const DEFAULT_MEDIA_LONG_EDGE = 400   // image/video: long edge in canvas pixels
 const DEFAULT_TEXT_SIZE = { w: 400, h: 200 }
-const DEFAULT_AUDIO_SIZE = { w: 400, h: 100 }
+const DEFAULT_AUDIO_SIZE = { w: 400, h: 144 }
 
 /**
  * Compute canvas node dimensions for a generation output based on the user's

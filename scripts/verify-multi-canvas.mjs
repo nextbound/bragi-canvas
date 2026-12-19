@@ -103,6 +103,7 @@ const server = new BragiMcpServer(
 	() => plugin.getActiveCanvas(), app,
 	(node, result) => plugin.executeGeneration(node, result),
 	() => settings, queue, undefined, (file, path) => assets.push([file, path]),
+	undefined, undefined, plugin.reviews,
 )
 
 async function rpc(method, params, session) {
@@ -123,17 +124,29 @@ const client = session => async (name, args = {}) =>
 try {
 	await server.start(port)
 	const { tools } = await rpc('tools/list')
-	assert.equal(tools.length, 29)
+	assert.equal(tools.length, 35)
 	for (const tool of tools) {
 		if (!['bind_canvas', 'open_canvas', 'list_models', 'list_canvases', 'list_open_canvases'].includes(tool.name)) {
 			assert.ok(tool.inputSchema.properties.canvasPath, tool.name)
 		}
 	}
-	const sid = await rpc('initialize')
-	const x = client(sid), y = client(await rpc('initialize')), stateless = client()
+	const initialize = () => rpc('initialize', { clientInfo: { name: 'codex-cli', version: '1' } })
+	const sid = await initialize()
+	const x = client(sid), y = client(await initialize()), stateless = client()
+	const people = path => server.presence.list(path)
+	await assert.rejects(stateless('list_review_changes'), /No foreground fallback/)
+	await assert.rejects(x('list_review_changes'), /No foreground fallback/)
+	assert.deepEqual(people(A), [])
 	assert.equal((await x('list_open_canvases')).find(item => item.isActive).path, B)
 	await assert.rejects(stateless('bind_canvas', { path: A }), /initialized/)
+	await assert.rejects(stateless('select_node', { id: 'shared' }), /session/)
+	await stateless('get_node', { id: 'shared' })
+	assert.deepEqual(people(B), [])
 	await Promise.all([x('bind_canvas', { path: A }), y('bind_canvas', { path: B })])
+	assert.equal(people(A)[0].name, 'Codex')
+	assert.equal(people(A)[0].focus, undefined)
+	assert.notEqual(people(A)[0].id, sid)
+	assert.notEqual(people(A)[0].id, people(B)[0].id)
 	assert.equal((await x('get_active_canvas_info')).isActive, false)
 	assert.equal((await stateless('get_active_canvas_info')).path, B)
 	await assert.rejects(x('open_canvas', { path: '../B.canvas' }), /vault-relative/)
@@ -144,9 +157,57 @@ try {
 	assert.ok(b.canvas.nodes.has(second.id) && !a.canvas.nodes.has(second.id))
 	await x('select_node', { id: first.id })
 	assert.equal((await x('get_selection'))[0].id, first.id)
+	assert.equal((await x('get_selection', { visibleOnly: true }))[0].id, 'shared')
+	assert.deepEqual(people(A)[0].focus, { nodeId: first.id })
+	const previous = people(A)[0].sequence
+	await assert.rejects(x('get_node', { id: 'missing' }), /not found/)
+	assert.equal(people(A)[0].sequence, previous)
+	assert.equal([...a.canvas.selection][0].id, 'shared')
+	const question = {
+		anchor: { nodeId: 'shared', u: 1, v: 0 }, text: 'Choose one',
+		options: [{ nodeId: first.id, label: 'First' }, { nodeId: 'shared', label: 'Second' }],
+		idempotencyKey: 'question',
+	}
+	const review = await x('create_thread', question)
+	const { threadId } = review
+	assert.equal(review.status, 'pending')
+	assert.ok(!JSON.stringify(review).includes(sid))
+	assert.equal(review.authorId, people(A)[0].id)
+	assert.equal(review.messages[0].name, 'Codex')
+	assert.equal(review.messages[0].agentKind, 'codex')
+	assert.deepEqual(people(A)[0].focus, { nodeId: 'shared' })
+	assert.equal((await y('list_review_changes')).changes.length, 0)
+	const note = await y('create_thread', { anchor: { x: -120.5, y: 640 }, text: 'Leave space here.', idempotencyKey: 'free-pin' })
+	assert.deepEqual(note.anchor, { x: -120.5, y: 640, missing: false })
+	assert.deepEqual((await y('get_thread', { threadId: note.threadId })).anchor, note.anchor)
+	assert.deepEqual((await y('list_review_changes')).changes[0].anchor, note.anchor)
+	await assert.rejects(x('get_thread', { threadId: note.threadId }), /not found/)
+	await assert.rejects(x('create_thread', { ...question, anchor: { ...question.anchor, x: 2, y: 3 } }))
+	assert.equal((await y('create_thread', { ...question, canvasPath: A })).threadId, threadId)
+	const cursor = (await x('list_review_changes')).nextCursor
+	const replies = await Promise.allSettled([x, y].map((call, i) => call('reply_thread', {
+		canvasPath: A, threadId, expectedRevision: 1, text: 'Wait', idempotencyKey: `reply-${i}`,
+	})))
+	assert.equal(replies.filter(r => r.status === 'fulfilled').length, 1)
+	assert.match(replies.find(r => r.status === 'rejected').reason.message, /Revision conflict/)
+	const reconnectId = await rpc('initialize')
+	const reconnected = client(reconnectId)
+	await assert.rejects(reconnected('get_thread', { threadId }), /No foreground fallback/)
+	await reconnected('bind_canvas', { path: A })
+	const page = await reconnected('list_review_changes', { cursor })
+	assert.equal(page.changes[0].revision, 2)
+	assert.equal(page.changes[0].status, 'pending')
+	assert.equal(page.changes[0].authorId, review.authorId)
+	assert.equal(await rpc('close', {}, reconnectId), 204)
+	assert.deepEqual(await x('list_review_changes', { cursor }), page)
+	assert.equal((await y('get_active_canvas_info')).path, B)
+	assert.equal((await x('get_selection'))[0].id, first.id)
 	assert.equal([...a.canvas.selection][0].id, 'shared')
 	assert.equal((await stateless('get_node', { id: 'shared', canvasPath: A })).node.text, A)
 	assert.equal((await x('get_node', { id: 'shared', canvasPath: B })).node.text, B)
+	assert.equal(people(B).length, 2)
+	assert.deepEqual(people(B)[0].focus, { nodeId: 'shared' })
+	assert.deepEqual(people(A)[0].focus, { nodeId: 'shared' })
 	assert.equal((await x('list_pending_tasks')).length, 1)
 	assert.equal((await stateless('list_pending_tasks')).length, 2)
 	assert.equal((await x('get_task_status', { taskId: B })).status, 'not_found')
@@ -173,7 +234,10 @@ try {
 	a.canvas.requestFrame = () => new Promise(resolve => { release = resolve; entered() })
 	const pending = x('connect_nodes', { fromId: 'shared', toId: first.id })
 	await ready
+	await x('get_node', { id: first.id })
 	await y('bind_canvas', { path: A })
+	assert.equal(people(A).length, 2)
+	assert.equal(people(B).length, 1)
 	const queued = put(y, 'queued')
 	foreground = null
 	await put(x, 'other', { canvasPath: B })
@@ -181,6 +245,7 @@ try {
 	a.canvas.createTextNode({ text: 'human', focus: false })
 	release()
 	await Promise.all([pending, queued])
+	assert.deepEqual(people(A)[0].focus, { nodeId: first.id }, 'A late edge must not supersede a newer focus')
 	assert.ok([...a.canvas.nodes.values()].some(n => n.text === 'human'))
 	a.canvas.requestFrame = async () => {}
 	await Promise.all([generate(x), generate(y)])
@@ -198,6 +263,10 @@ try {
 	assert.match(edits.find(item => item.status === 'rejected').reason.message, /Text changed/)
 	foreground = b
 	leaves.shift()
+	await assert.rejects(x('create_thread', question), /not open/)
+	await assert.rejects(x('get_thread', { threadId }), /not open/)
+	server.presence.sweep()
+	assert.deepEqual(people(A), [])
 	await assert.rejects(put(x, 'wrong'), /not open/)
 	assert.ok(![...b.canvas.nodes.values()].some(n => n.text === 'wrong'))
 	const recent = app.workspace.getMostRecentLeaf
@@ -211,10 +280,22 @@ try {
 	assert.equal((await x('get_active_canvas_info')).path, C)
 	assert.equal(foreground, b)
 	await x('bind_canvas', { path: null })
+	assert.equal(people(C).length, 1)
 	assert.equal((await x('get_active_canvas_info')).path, B)
+	await x('select_node', { id: second.id })
+	assert.equal((await x('get_selection'))[0].id, second.id)
+	assert.equal([...b.canvas.selection][0].id, 'shared')
+	assert.equal(people(B).length, 1)
 	assert.equal(await rpc('close', {}, sid), 204)
+	assert.deepEqual(people(B), [])
 	await assert.rejects(put(x, 'expired'), /404/)
 	assert.equal((await y('get_active_canvas_info')).path, C)
+	await y('get_node', { id: 'shared' })
+	server.presence.sweep(Date.now() + 61_000)
+	assert.equal(people(C)[0].focus, undefined)
+	server.presence.sweep(Date.now() + 301_000)
+	assert.deepEqual(people(C), [])
+	assert.equal((await y('get_active_canvas_info')).path, C, 'Presence TTL must not redirect a bound session')
 	console.log('Multi Canvas MCP: HTTP sessions, shared and independent canvases, foreground edits, uploads, generation, recovery and stale targets passed.')
 } finally {
 	await server.stop()

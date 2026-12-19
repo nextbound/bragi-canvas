@@ -1,7 +1,6 @@
 import esbuild from "esbuild";
 import process from "process";
-import fs from "fs/promises";
-import path from "path";
+import { bundleStyles } from "./scripts/canvas-styles.mjs";
 
 const prod = process.argv[2] === "production";
 
@@ -84,9 +83,7 @@ const context = await esbuild.context({
 
 if (prod) {
 	await context.rebuild();
-	const srcCss = path.resolve("src/styles.css");
-	const rootCss = path.resolve("styles.css");
-	await fs.copyFile(srcCss, rootCss);
+	bundleStyles();
 	process.exit(0);
 } else {
 	await context.watch();

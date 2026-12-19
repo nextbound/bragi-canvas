@@ -3,7 +3,7 @@ import { testRuntime } from './test-runtime.mjs'
 
 const { module, cleanup } = await testRuntime(`
 	export { planFramedGeneration, applyGenerationFramePlacement } from './src/canvas-generation-placement'
-	export { createPlaceholderNode, findFreePosition, replacePlaceholderWithFiles } from './src/canvas-ops'
+	export { computeOutputSize, createPlaceholderNode, findFreePosition, replacePlaceholderWithFiles } from './src/canvas-ops'
 `)
 const { planFramedGeneration, applyGenerationFramePlacement, createPlaceholderNode, findFreePosition, replacePlaceholderWithFiles } = module
 const group = (id, x, y, width, height) => ({ id, type: 'group', x, y, width, height, label: id })
@@ -62,6 +62,17 @@ try {
 		initial.forEach(add)
 		return canvas
 	}
+
+	const audioSize = module.computeOutputSize('audio', '16:9')
+	assert.deepEqual(audioSize, { w: 400, h: 144 })
+	const audioBoard = canvasFixture([outer, frame, source])
+	const audioPrompt = audioBoard.nodes.get(source.id)
+	const placeholder = createPlaceholderNode(audioBoard, 'Audio', audioPrompt, audioSize)
+	assert.equal(placeholder.getData().height, 144)
+	replacePlaceholderWithFiles(audioBoard, placeholder, ['one.wav', 'two.wav'], audioPrompt)
+	const tracks = audioBoard.getData().nodes.filter(n => n.type === 'file')
+	assert.deepEqual(tracks.map(n => [n.width, n.height]), [[400, 144], [400, 144]])
+	assert.ok(Math.abs(tracks[0].x - tracks[1].x) >= 400 || Math.abs(tracks[0].y - tracks[1].y) >= 144)
 
 	let canvas = canvasFixture([outer, small, source])
 	let prompt = canvas.nodes.get(source.id)

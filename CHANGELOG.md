@@ -6,6 +6,15 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.70.0 — 2026-12-20
+
+- Press **C** to leave comments on nodes, frames or open canvas space. The compact comment cursor places the pin at the tip of the bubble. Reply in place, choose from an agent's suggestions and add captions to media.
+- Invite an agent from Canvas, see recent activity and follow an agent's work. Agent selections stay private. Use `get_selection` with `visibleOnly: true` to read the visible selection.
+- Six new MCP tools let trusted clients read and write reviews and captions on an explicitly targeted canvas. Reviews live in plugin data and stay out of canvas files, exported packages and source media. A connected client can read reviews and may send them to its own service.
+- Use frame controls, snap media to nearby edges and sizes, and play audio or video on the canvas. Seek on the waveform and resize media proportionally from any corner.
+- Resize square text cards freely while the text wraps at its original size. Text and audio keep a neutral background with matching outlines and corner handles.
+- New audio results start at 400 × 144. Existing cards keep their size. The audio menu stays clear on hover, including on 100 px cards.
+
 ## 1.69.0 — 2026-12-19
 
 - Add Seedance 2.6 on BytePlus as an opt-in model, with up to 4K output and support for text, frames, multimedia references, editing, and extension. It does not use Seedance 2.5 Draft Mode.

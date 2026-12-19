@@ -3,6 +3,9 @@ import type { App } from 'obsidian'
 import type { Canvas, CanvasNode, CanvasView } from './types/canvas-internal'
 import { getMediaKind, type MediaKind } from './canvas-media-kind'
 import { watchMediaZoom } from './canvas-media-zoom'
+import { watchFrameCanvas, watchFrameColors } from './canvas-frame'
+import { watchMediaResize } from './media-resize'
+import { watchMediaPlayers } from './media-player'
 import { ImageGenerationTooltip } from './ui/image-generation-tooltip'
 
 const MEDIA_NODE_CLASS = 'bragi-media-node'
@@ -11,6 +14,7 @@ const META_LABEL_CLASS = 'bragi-media-meta-label'
 
 type FileNode = CanvasNode & { labelEl?: HTMLElement }
 type FileNodePrototype = {
+	resize: (size: Pick<CanvasNode, 'width' | 'height'>) => void
 	render: (...args: unknown[]) => unknown
 	updateNodeLabel: (...args: unknown[]) => unknown
 }
@@ -77,7 +81,7 @@ function watchHover(app: App, canvas: Canvas, wrapper: HTMLElement, nodes: WeakM
 
 	function interaction(event: PointerEvent | FocusEvent) {
 		const el = (event.target as Element | null)?.closest?.<HTMLElement>('.canvas-node')
-		if (!el || !nodes.has(el) || el.closest('.canvas-wrapper') !== wrapper) return
+		if (!el || !nodes.has(el) || el.classList.contains('bragi-text-node') || el.closest('.canvas-wrapper') !== wrapper) return
 		const other = event.relatedTarget as Node | null
 		if (other?.nodeType && el.contains(other)) return
 		const pointer = event.type.startsWith('pointer')
@@ -155,8 +159,17 @@ export class CanvasMedia {
 		const info = new ImageGenerationTooltip(wrapper)
 		const stopHover = watchHover(app, canvas, wrapper, this.nodes)
 		const stopZoom = layer && watchMediaZoom(canvas, layer)
+		const frameColors = watchFrameColors(wrapper)
 		const register = (node: CanvasNode) => {
 			const data = node.getData()
+			if (data.type === 'group') return frameColors.register(node)
+			if (data.type === 'text') {
+				if (node.nodeEl) {
+					node.nodeEl.classList.add('bragi-text-node')
+					this.nodes.set(node.nodeEl, node)
+				}
+				return
+			}
 			if (data.type !== 'file') return
 			this.patchFileNode(node)
 			this.decorate(node, info, data)
@@ -171,14 +184,26 @@ export class CanvasMedia {
 			},
 		})
 		for (const node of canvas.nodes.values()) register(node)
+		const stopFrame = watchFrameCanvas(canvas, wrapper)
+		const stopResize = watchMediaResize(canvas, wrapper, this.nodes)
+		const stopPlayers = watchMediaPlayers(app, canvas, wrapper, this.nodes)
 		return {
 			wrapper, layer, info,
 			dispose: () => {
 				if (unpatch) unpatch()
+				stopPlayers()
+				stopResize()
+				stopFrame()
+				frameColors.dispose()
 				stopHover()
 				stopZoom?.()
 				info.close()
-				for (const node of canvas.nodes.values()) this.clear(node, info)
+				for (const node of canvas.nodes.values()) {
+					if (node.nodeEl?.classList.contains('bragi-text-node')) {
+						node.nodeEl.classList.remove('bragi-text-node')
+						this.nodes.delete(node.nodeEl)
+					} else this.clear(node, info)
+				}
 			},
 		}
 	}
@@ -193,6 +218,8 @@ export class CanvasMedia {
 		if (kind === 'image') info.sync(node, data)
 		else info.clear(el)
 		if (!el.classList.contains(MEDIA_NODE_CLASS)) el.classList.add(MEDIA_NODE_CLASS)
+		el.classList.toggle('bragi-audio-node', kind === 'audio')
+		el.classList.toggle('bragi-video-node', kind === 'video')
 		node.containerEl?.classList.toggle(MEDIA_CONTAINER_CLASS, kind !== 'audio')
 		const label = this.nativeLabel(node)
 		const ext = formatExtensionLabel(data.file)
@@ -207,6 +234,8 @@ export class CanvasMedia {
 		if (!el || !this.nodes.delete(el)) return
 		info.clear(el)
 		el.classList.remove(MEDIA_NODE_CLASS)
+		el.classList.remove('bragi-audio-node')
+		el.classList.remove('bragi-video-node')
 		node.containerEl?.classList.remove(MEDIA_CONTAINER_CLASS)
 		el.querySelector(`:scope > .${META_LABEL_CLASS}`)?.remove()
 		const label = this.nativeLabel(node)
@@ -233,6 +262,19 @@ export class CanvasMedia {
 			decorate(this)
 			return result
 		}
-		this.patches.set(proto, around(proto, { render: afterRender, updateNodeLabel: afterRender }))
+		// Obsidian fits audio embeds to the native controls on load and again
+		// on insertion (42px when hidden). Bragi supplies its own controls.
+		// Leave explicit sizing, including moveAndResize gestures, untouched.
+		const bindings = this.bindings
+		const keepAudioHeight = (next: FileNodePrototype['resize']) => function (this: CanvasNode, size: Pick<CanvasNode, 'width' | 'height'>) {
+			const audio = this.contentEl?.firstElementChild
+			if (audio?.tagName === 'AUDIO' && bindings.has(this.canvas) && this.nodeEl.classList.contains('bragi-audio-node')
+				&& this.height > 0 && size.width === this.width && size.height === (audio.clientHeight || 42)) return
+			return next.call(this, size)
+		}
+		this.patches.set(proto, around(proto, {
+			render: afterRender, updateNodeLabel: afterRender,
+			...(typeof proto.resize === 'function' ? { resize: keepAudioHeight } : {}),
+		}))
 	}
 }
