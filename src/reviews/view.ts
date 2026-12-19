@@ -87,7 +87,7 @@ class ReviewView {
 	private threads = new Map<string, Thread>()
 	private labels = new Map<string, string>()
 	private kinds = new WeakMap<CanvasNode, { path?: string; kind: ReturnType<typeof mediaKind> }>()
-	private captionState = new WeakMap<HTMLElement, { text?: string; audio: boolean; editing: boolean; width: number }>()
+	private captionState = new WeakMap<HTMLElement, { text?: string; audio: boolean; compact: boolean; editing: boolean; width: number }>()
 	private markerState = new WeakMap<HTMLElement, { expanded: boolean; quiet: boolean }>()
 	private byElement = new WeakMap<Element, CanvasNode>()
 	private markers = new Map<string, HTMLElement>()
@@ -757,6 +757,7 @@ class ReviewView {
 			const { kind } = cached
 			if (!kind) continue
 			const audio = kind === 'audio', editing = this.editor?.nodeId === id
+			const compact = audio && node.height < 120
 			// Reserve the top right of an audio card for playback options.
 			const scale = r.width / node.width
 			const width = Math.min(160, audio ? (node.width - 44) * Math.max(1, scale) - 12 : r.width - 20)
@@ -772,16 +773,17 @@ class ReviewView {
 				node.nodeEl.appendChild(el)
 			}
 			const state = this.captionState.get(el)
-			if (!state || state.text !== text || state.audio !== audio || state.editing !== editing || state.width !== width) {
+			if (!state || state.text !== text || state.audio !== audio || state.compact !== compact || state.editing !== editing || state.width !== width) {
 				if (!state || state.text !== text) {
 					el.classList.toggle('is-empty', !text)
 					el.title = text || 'Add caption'
 					el.textContent = text || 'Add caption…'
 				}
 				if (state?.audio !== audio) el.classList.toggle('is-audio', audio)
+				if (state?.compact !== compact) el.classList.toggle('is-compact-audio', compact)
 				if (state?.editing !== editing) el.hidden = editing
 				if (state?.width !== width) el.style.maxWidth = `${width}px`
-				this.captionState.set(el, { text, audio, editing, width })
+				this.captionState.set(el, { text, audio, compact, editing, width })
 			}
 			if (this.editor?.nodeId === id) {
 				const input = this.editor.input
@@ -790,6 +792,7 @@ class ReviewView {
 					continue
 				}
 				input.classList.toggle('is-audio', audio)
+				input.classList.toggle('is-compact-audio', compact)
 				const displayScale = audio ? Math.min(1, scale) : 1
 				const x = r.x + (audio ? 12 * displayScale : 10)
 				const limit = Math.min(376, Math.max(48, (view.width - x - 6) / displayScale))

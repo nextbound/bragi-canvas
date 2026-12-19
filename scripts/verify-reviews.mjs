@@ -140,6 +140,18 @@ try {
 	assert.equal(all('.bragi-review-caption').length, 4)
 	assert.equal(q('.is-audio').textContent, 'C')
 	assert.equal(q('.is-audio').parentElement, c.nodeEl)
+	assert.equal(q('.is-compact-audio'), null)
+	c.height = 100
+	c.nodeEl.classList.add('is-selected')
+	await flush()
+	assert.equal(q('.is-compact-audio')?.textContent, 'C')
+	q('.is-compact-audio').click()
+	assert.ok(q('input.is-compact-audio'))
+	press('Escape', q('input.is-compact-audio'))
+	c.height = 120
+	c.nodeEl.classList.remove('is-selected')
+	await flush()
+	assert.equal(q('.is-compact-audio'), null)
 	assert.equal(win.getComputedStyle(q('.bragi-review-caption')).fontWeight, '400')
 	oldMenu.remove()
 	menu()

@@ -74,6 +74,7 @@ export interface Canvas {
 	getViewportNodes?(excludeSelection: boolean): CanvasNode[]
 	options?: { snapToObjects?: boolean }
 	canSnap?(event: PointerEvent): boolean
+	config?: { minContainerDimension?: number }
 	snapDistance?: number
 	clearSnapPoints?(): void
 	endSnapPointRendering?(): void

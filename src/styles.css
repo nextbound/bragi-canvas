@@ -4931,6 +4931,11 @@ button.bragi-remove-key {
 	background: var(--bragi-surface-muted);
 }
 
+/* Center the compact caption on the same 17px line as More. */
+.canvas-node > :is(button.bragi-review-caption, input.bragi-review-caption-input).is-compact-audio {
+	top: calc(5px * var(--bragi-caption-scale));
+}
+
 .canvas-node > .bragi-review-caption.is-empty {
 	color: var(--bragi-text-muted);
 }

@@ -81,7 +81,7 @@ function watchHover(app: App, canvas: Canvas, wrapper: HTMLElement, nodes: WeakM
 
 	function interaction(event: PointerEvent | FocusEvent) {
 		const el = (event.target as Element | null)?.closest?.<HTMLElement>('.canvas-node')
-		if (!el || !nodes.has(el) || el.closest('.canvas-wrapper') !== wrapper) return
+		if (!el || !nodes.has(el) || el.classList.contains('bragi-text-node') || el.closest('.canvas-wrapper') !== wrapper) return
 		const other = event.relatedTarget as Node | null
 		if (other?.nodeType && el.contains(other)) return
 		const pointer = event.type.startsWith('pointer')
@@ -164,7 +164,10 @@ export class CanvasMedia {
 			const data = node.getData()
 			if (data.type === 'group') return frameColors.register(node)
 			if (data.type === 'text') {
-				node.nodeEl?.classList.add('bragi-text-node')
+				if (node.nodeEl) {
+					node.nodeEl.classList.add('bragi-text-node')
+					this.nodes.set(node.nodeEl, node)
+				}
 				return
 			}
 			if (data.type !== 'file') return
@@ -196,8 +199,10 @@ export class CanvasMedia {
 				stopZoom?.()
 				info.close()
 				for (const node of canvas.nodes.values()) {
-					node.nodeEl?.classList.remove('bragi-text-node')
-					this.clear(node, info)
+					if (node.nodeEl?.classList.contains('bragi-text-node')) {
+						node.nodeEl.classList.remove('bragi-text-node')
+						this.nodes.delete(node.nodeEl)
+					} else this.clear(node, info)
 				}
 			},
 		}

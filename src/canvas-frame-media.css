@@ -10,7 +10,7 @@
 /* Obsidian supplies the inverse square root of scale. Keep strokes and
    targets in screen pixels without polling the camera or repainting nodes. */
 .bragi-frame-media .canvas-node-group,
-.bragi-frame-media .bragi-media-node:is(:hover, .is-selected, .is-focused),
+.bragi-frame-media :is(.bragi-text-node, .bragi-media-node):is(:hover, .is-selected, .is-focused),
 .bragi-frame-media .bragi-player.is-video,
 .bragi-frame-media .canvas-snaps,
 .bragi-frame-media .bragi-resize-layer {
@@ -18,7 +18,9 @@
 }
 
 .bragi-frame-media .canvas-node-group .canvas-node-container,
-.bragi-frame-media .bragi-media-node,
+.bragi-frame-media :is(.bragi-text-node, .bragi-media-node),
+.bragi-frame-media .bragi-text-node:not(.bragi-generating, .bragi-generation-failed) :is(.canvas-node-container, .canvas-node-content, .canvas-node-placeholder),
+.bragi-frame-media .bragi-text-node .canvas-node-container::before,
 .bragi-frame-media .bragi-media-node :is(.canvas-node-container, .canvas-node-content, img, audio, video),
 .bragi-frame-media .bragi-media-node .canvas-node-container::before {
 	border-radius: 0;
@@ -38,7 +40,7 @@
 	border-width: calc(2px * var(--bragi-inverse-scale));
 }
 
-.bragi-frame-media .canvas-node.bragi-media-node:is(:hover, .is-selected, .is-focused):not(.bragi-inline-tool-target) .canvas-node-container::before {
+.bragi-frame-media .canvas-node:is(.bragi-media-node, .bragi-text-node):is(:hover, .is-selected, .is-focused):not(.bragi-inline-tool-target, .bragi-generating, .bragi-generation-failed) .canvas-node-container::before {
 	border-color: var(--color-accent);
 	border-width: calc(2px * var(--bragi-inverse-scale));
 }
@@ -204,7 +206,7 @@
 	box-sizing: border-box;
 	transform: scale(var(--bragi-inverse-scale));
 	background: var(--text-on-accent);
-	border: 1.5px solid var(--color-accent);
+	border: 1.5px solid currentColor;
 }
 
 .bragi-resize-handle.is-nw { top: var(--bragi-offset); left: var(--bragi-offset); cursor: nwse-resize; }
@@ -218,7 +220,7 @@
 	min-height: var(--canvas-node-height);
 }
 
-.bragi-frame-media .bragi-audio-node .canvas-node-container {
+.bragi-frame-media :is(.bragi-text-node, .bragi-audio-node):not(.bragi-generating, .bragi-generation-failed) .canvas-node-container {
 	background-color: var(--bragi-surface);
 }
 
@@ -229,10 +231,10 @@
 }
 
 .bragi-frame-media .canvas-node:is(.bragi-text-node, .bragi-audio-node).is-themed:not(.bragi-generating, .bragi-generation-failed, .bragi-inline-tool-target) .canvas-node-container::before {
-	border: 2px solid var(--canvas-color);
+	border: calc(2px * var(--bragi-inverse-scale, 1)) solid var(--canvas-color);
 }
 
-.bragi-frame-media .bragi-audio-node:not(.is-themed, .is-selected, .is-focused, :hover) .canvas-node-container::before {
+.bragi-frame-media :is(.bragi-text-node, .bragi-audio-node):not(.is-themed, .is-selected, .is-focused, :hover, .bragi-generating, .bragi-generation-failed) .canvas-node-container::before {
 	border: 1px solid var(--bragi-node-border);
 }
 
@@ -301,7 +303,11 @@
 }
 
 .bragi-player button.bragi-player-control:not(.bragi-player-more) svg { fill: currentColor; }
-.bragi-player button.bragi-player-control:hover { background-color: var(--bragi-hover); }
+/* The compact audio menu sits one pixel below the outline. Keep the
+   full target and focus ring without painting a hover tile against it. */
+.bragi-player button.bragi-player-control:not(.bragi-player-more):hover,
+.bragi-player.is-video button.bragi-player-more:hover { background-color: var(--bragi-hover); }
+.bragi-player.is-audio button.bragi-player-more:hover { background-color: transparent; }
 .bragi-player :is(.bragi-player-control, .bragi-player-seek):focus-visible { outline: 2px solid var(--color-accent); }
 
 .bragi-player button.bragi-player-more {

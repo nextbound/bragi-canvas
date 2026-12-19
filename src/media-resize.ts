@@ -24,10 +24,35 @@ export function resizedBox(start: Box, corner: Corner, dx: number, dy: number, s
 	return scaledBox(start, corner, factor)
 }
 
-function scaledBox({ x, y, width, height }: Box, corner: Corner, factor: number): Box {
-	const west = corner.endsWith('w'), north = corner.startsWith('n')
-	const w = Math.round(width * factor), h = Math.round(height * factor)
-	return { x: west ? x + width - w : x, y: north ? y + height - h : y, width: w, height: h }
+function scaledBox(start: Box, corner: Corner, factor: number): Box {
+	return anchoredBox(start, corner, Math.round(start.width * factor), Math.round(start.height * factor))
+}
+
+function anchoredBox({ x, y, width, height }: Box, corner: Corner, w: number, h: number): Box {
+	return {
+		x: corner.endsWith('w') ? x + width - w : x,
+		y: corner.startsWith('n') ? y + height - h : y,
+		width: w, height: h,
+	}
+}
+
+// Change the text box, never the editor transform. Keep the opposite corner
+// fixed even at the host minimum or when a saved note is already smaller.
+function resizedTextBox(start: Box, corner: Corner, dx: number, dy: number, scale: number, minimum: number): Box {
+	const w = Math.round(start.width + (corner.endsWith('w') ? -dx : dx) / scale)
+	const h = Math.round(start.height + (corner.startsWith('n') ? -dy : dy) / scale)
+	return anchoredBox(start, corner, Math.max(Math.min(start.width, minimum), w), Math.max(Math.min(start.height, minimum), h))
+}
+
+// The grip layer is a sibling of the selected card. Use the same theme
+// variables without forcing a computed style read during every pointer move.
+function gripColor(node: CanvasNode): string {
+	const { color, nodeEl } = node
+	if (color && (nodeEl.classList.contains('bragi-text-node') || nodeEl.classList.contains('bragi-audio-node'))) {
+		if (/^[1-6]$/.test(color)) return 'var(--canvas-color-' + color + ', var(--color-accent))'
+		if (/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(color)) return color
+	}
+	return 'var(--color-accent)'
 }
 
 function snapshot({ x, y, width, height }: Box): Box { return { x, y, width, height } }
@@ -136,12 +161,16 @@ function resizeGuides(canvas: Canvas, node: CanvasNode, start: Box, corner: Corn
 export function beginResize(canvas: Canvas, node: CanvasNode, corner: Corner, down: PointerEvent, scale: number, layer?: HTMLElement) {
 	const start = snapshot(node)
 	const audio = node.nodeEl.classList.contains('bragi-audio-node')
-	const guides = layer && resizeGuides(canvas, node, start, corner, scale, layer, audio)
+	const text = node.nodeEl.classList.contains('bragi-text-node')
+	const guides = !text && layer ? resizeGuides(canvas, node, start, corner, scale, layer, audio) : undefined
 	let finished = false
 	return {
 		move(event: PointerEvent) {
 			if (finished) return
-			const raw = resizedBox(start, corner, event.clientX - down.clientX, event.clientY - down.clientY, scale, audio)
+			const dx = event.clientX - down.clientX, dy = event.clientY - down.clientY
+			const raw = text
+				? resizedTextBox(start, corner, dx, dy, scale, canvas.config?.minContainerDimension ?? 50)
+				: resizedBox(start, corner, dx, dy, scale, audio)
 			const box = guides?.snap(raw, event) ?? raw
 			if (!same(node, box)) node.moveAndResize(box)
 		},
@@ -194,7 +223,8 @@ export function watchMediaResize(canvas: Canvas, wrapper: HTMLElement, nodes: We
 	})
 	const valid = (node: CanvasNode) => !disposed && canvas.selection.size === 1 && canvas.selection.has(node)
 		&& canvas.nodes.get(node.id) === node && node.nodeEl.isConnected && wrapper.contains(node.nodeEl)
-		&& node.nodeEl.matches('.bragi-media-node:not(.bragi-generating, .bragi-generation-failed)')
+		&& (node.nodeEl.classList.contains('bragi-text-node') || node.nodeEl.classList.contains('bragi-media-node'))
+		&& !node.nodeEl.matches('.bragi-generating, .bragi-generation-failed, .is-editing')
 		&& canEditCanvas(canvas, wrapper) && !node.isEditing && !!node.moveAndResize
 		&& node.width > 0 && node.height > 0 && Number.isFinite(canvas.scale) && (canvas.scale ?? 0) > 0
 
@@ -206,6 +236,7 @@ export function watchMediaResize(canvas: Canvas, wrapper: HTMLElement, nodes: We
 	function position(node: CanvasNode) {
 		if (!controls) return
 		controls.setCssStyles({
+			color: gripColor(node),
 			transform: `translate(${node.x}px, ${node.y}px)`, width: `${node.width}px`, height: `${node.height}px`,
 			zIndex: String((canvas.zIndexCounter ?? node.zIndex ?? 0) + 2),
 		})
@@ -293,7 +324,7 @@ export function watchMediaResize(canvas: Canvas, wrapper: HTMLElement, nodes: We
 		if (!event.isPrimary) return
 		candidate = undefined
 		if (event.button !== 0 || target.closest('.canvas-wrapper') !== wrapper || ownsMediaGesture(wrapper, target) ||
-			target.closest('.bragi-info-button, [contenteditable=true], button') ||
+			target.closest('.bragi-info-button, [contenteditable=true], button, a, input, textarea, .cm-editor') ||
 			!canEditCanvas(canvas, wrapper)) return
 		const el = target.closest('.canvas-node')
 		const node = el ? nodes.get(el) : undefined

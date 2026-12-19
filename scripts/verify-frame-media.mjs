@@ -132,6 +132,8 @@ async function frameAppearanceChecks() {
 		assert.equal(tools.frameTint('invalid'), undefined)
 		const css = readFileSync('src/canvas-frame-media.css', 'utf8')
 		assert.match(css, /--bragi-frame-surface: #efeff1/)
+		assert.match(css, /\.bragi-player\.is-audio button\.bragi-player-more:hover \{ background-color: transparent; \}/)
+		assert.match(css, /\.bragi-resize-handle::before\s*\{[^}]*border: 1\.5px solid currentColor;/)
 		assert.match(css, /z-index: calc\(var\(--layer-cover, 5\) \+ 1\)/, 'The first press must reach the player above the host blocker')
 		assert.doesNotMatch(css, /rgb\(var\(--canvas-color\)\)/)
 		const menu = css.match(/\.bragi-canvas-menu\.bragi-frame-menu\s*\{([^}]*)\}/)[1]
@@ -144,6 +146,11 @@ async function frameAppearanceChecks() {
 		for (const kind of ['bragi-text-node', 'bragi-audio-node']) {
 			const card = wrapper.appendChild(doc.createElement('div'))
 			card.className = 'canvas-node is-themed ' + kind
+			if (kind === 'bragi-text-node') {
+				const surface = card.appendChild(doc.createElement('div'))
+				surface.className = 'canvas-node-container'
+				assert.match(win.getComputedStyle(surface).borderRadius, /^0(px)?$/)
+			}
 			for (const cls of ['canvas-node-content', 'canvas-node-placeholder']) {
 				const content = card.appendChild(doc.createElement('div'))
 				content.className = cls
@@ -276,12 +283,8 @@ function resizeChecks() {
 		}
 	}
 	const { canvas, wrapper, layer, flush, observers, win } = board()
-	const nodeEl = element()
+	const nodeEl = element('bragi-media-node')
 	nodeEl.closest = key => key === '.canvas-wrapper' ? wrapper : key === '.canvas-node' ? nodeEl : null
-	nodeEl.matches = selector => {
-		if (selector.startsWith('.bragi-media-node:not(')) return !selector.includes('.bragi-audio-node')
-		return false
-	}
 	const node = { ...start, id: 'shot', nodeEl, moveAndResize(box) { Object.assign(this, box) } }
 	canvas.nodes.set(node.id, node)
 	canvas.selection.add(node)
@@ -289,10 +292,12 @@ function resizeChecks() {
 	const press = () => { wrapper.fire('pointerdown', { target: nodeEl }); flush() }
 	flush()
 	assert.equal(layer.children.length, 0, 'Programmatic selection creates no handles')
+	node.color = '2'
 	nodeEl.classList.add('bragi-audio-node')
 	node.height = 144
 	press()
 	assert.equal(layer.children[0].children.length, 4)
+	assert.equal(layer.children[0].styles.color, 'var(--canvas-color-2, var(--color-accent))')
 	for (const handle of layer.children[0].children) {
 		handle.fire('pointerdown')
 		win.fire('pointermove', { clientX: 80, clientY: 25 })
@@ -368,6 +373,53 @@ function resizeChecks() {
 	assert.equal(layer.children.length, 0)
 	assert.equal(wrapper.dataset.bragiMediaGesture, undefined)
 	assert.equal(canvas.saves, 1)
+	stop()
+	assert.equal(win.listeners.size + wrapper.listeners.size, 0)
+}
+
+function textResizeChecks() {
+	const { canvas, wrapper, layer, flush, observers, win } = board()
+	const el = element('bragi-text-node')
+	el.closest = selector => selector === '.canvas-wrapper' ? wrapper : selector === '.canvas-node' ? el : null
+	const start = { x: 30, y: 20, width: 320, height: 128 }
+	const node = { ...start, id: 'text', nodeEl: el, color: '#9164df', moveAndResize(box) { Object.assign(this, box) } }
+	canvas.nodes.set(node.id, node)
+	canvas.selection.add(node)
+	const stop = tools.watchMediaResize(canvas, wrapper, new WeakMap([[el, node]]))
+	const press = () => { wrapper.fire('pointerdown', { target: el }); flush() }
+	node.isEditing = true
+	press()
+	assert.equal(layer.children.length, 0)
+	node.isEditing = false
+	press()
+	const box = layer.children[0]
+	assert.equal(box.styles.color, '#9164df')
+	assert.equal(box.children.length, 4)
+	for (const color of ['1', '2', '3', '4', '5', '6', '']) {
+		node.color = color
+		observers[0].changed()
+		assert.equal(box.styles.color, color ? 'var(--canvas-color-' + color + ', var(--color-accent))' : 'var(--color-accent)')
+	}
+	for (const scale of [0.25, 1, 2.5]) {
+		canvas.scale = scale
+		for (const [i, grip] of box.children.entries()) {
+			const west = i % 2 === 0, north = i < 2
+			grip.fire('pointerdown')
+			win.fire('pointermove', { clientX: (west ? 70 : -70) * scale, clientY: (north ? -95 : 95) * scale })
+			assert.deepEqual([node.x, node.y, node.width, node.height], [west ? 100 : 30, north ? -75 : 20, 250, 223])
+			wrapper.fire('keydown', { key: 'Escape' })
+			assert.deepEqual([node.x, node.y, node.width, node.height], [30, 20, 320, 128])
+		}
+	}
+	canvas.config = { minContainerDimension: 56 }
+	box.children[3].fire('pointerdown')
+	win.fire('pointerup', { clientX: -1000, clientY: 0 })
+	assert.equal(node.width, 56)
+	assert.equal(node.height, 128)
+	assert.equal(canvas.saves, 1)
+	node.isEditing = true
+	observers[0].changed()
+	assert.equal(layer.children.length, 0, 'Entering text editing removes the grips')
 	stop()
 	assert.equal(win.listeners.size + wrapper.listeners.size, 0)
 }
@@ -589,6 +641,7 @@ try {
 	await frameAppearanceChecks()
 	frameChecks()
 	resizeChecks()
+	textResizeChecks()
 	resizeGuideChecks()
 	await playerChecks()
 	await waveChecks()
