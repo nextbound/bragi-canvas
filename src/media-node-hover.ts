@@ -14,6 +14,7 @@ const META_LABEL_CLASS = 'bragi-media-meta-label'
 
 type FileNode = CanvasNode & { labelEl?: HTMLElement }
 type FileNodePrototype = {
+	resize: (size: Pick<CanvasNode, 'width' | 'height'>) => void
 	render: (...args: unknown[]) => unknown
 	updateNodeLabel: (...args: unknown[]) => unknown
 }
@@ -256,6 +257,19 @@ export class CanvasMedia {
 			decorate(this)
 			return result
 		}
-		this.patches.set(proto, around(proto, { render: afterRender, updateNodeLabel: afterRender }))
+		// Obsidian fits audio embeds to the native controls on load and again
+		// on insertion (42px when hidden). Bragi supplies its own controls.
+		// Leave explicit sizing, including moveAndResize gestures, untouched.
+		const bindings = this.bindings
+		const keepAudioHeight = (next: FileNodePrototype['resize']) => function (this: CanvasNode, size: Pick<CanvasNode, 'width' | 'height'>) {
+			const audio = this.contentEl?.firstElementChild
+			if (audio?.tagName === 'AUDIO' && bindings.has(this.canvas) && this.nodeEl.classList.contains('bragi-audio-node')
+				&& this.height > 0 && size.width === this.width && size.height === (audio.clientHeight || 42)) return
+			return next.call(this, size)
+		}
+		this.patches.set(proto, around(proto, {
+			render: afterRender, updateNodeLabel: afterRender,
+			...(typeof proto.resize === 'function' ? { resize: keepAudioHeight } : {}),
+		}))
 	}
 }

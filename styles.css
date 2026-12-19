@@ -5166,6 +5166,12 @@ button.bragi-remove-key {
 .bragi-resize-handle.is-sw { bottom: var(--bragi-offset); left: var(--bragi-offset); cursor: nesw-resize; }
 .bragi-resize-handle.is-se { bottom: var(--bragi-offset); right: var(--bragi-offset); cursor: nwse-resize; }
 
+/* A visible embed can finish loading before the Canvas binding is ready. */
+.canvas-node .canvas-node-content.audio-embed > audio[controls] {
+	height: var(--canvas-node-height);
+	min-height: var(--canvas-node-height);
+}
+
 .bragi-frame-media .bragi-audio-node .canvas-node-container {
 	background-color: var(--bragi-surface);
 }
