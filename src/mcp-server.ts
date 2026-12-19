@@ -12,6 +12,7 @@ import type { App } from 'obsidian'
 import { McpCanvasRouter, type CanvasSession } from './mcp-canvas'
 import type { Canvas } from './types/canvas-internal'
 import type { TaskQueue } from './task-queue'
+import type { ReviewStore } from './reviews/store'
 import type { BragiSettings } from './settings'
 import {
 	createMcpToolRegistry,
@@ -293,6 +294,7 @@ export class BragiMcpServer {
 		private rememberGeneratedAsset?: (path: string, canvasPath?: string) => void,
 		private rememberCanvasPath?: (path: string) => void,
 		onReady?: (canvas: Canvas, path: string) => void,
+		private reviews?: ReviewStore,
 	) {
 		this.router = new McpCanvasRouter(app, getCanvas, onReady)
 	}
@@ -302,6 +304,7 @@ export class BragiMcpServer {
 			getCanvas: this.getCanvas,
 			router: this.router,
 			session,
+			reviews: this.reviews,
 			app: this.app,
 			runGeneration: this.runGeneration,
 			getSettings: this.getSettings,

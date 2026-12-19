@@ -69,6 +69,7 @@
     "test:task-wait-states": "node scripts/verify-task-wait-states.mjs",
     "test:canvas-generation-placement": "node scripts/verify-canvas-generation-placement.mjs",
     "test:multi-canvas": "node scripts/verify-multi-canvas.mjs",
+    "test:reviews": "node scripts/verify-reviews.mjs",
     "test:canvas-media": "node scripts/verify-canvas-media.mjs",
     "test:image-generation-info": "node scripts/verify-image-generation-info.mjs",
     "test:mcp-boundary": "node scripts/verify-mcp-boundary.mjs",
@@ -93,6 +94,7 @@
     "esbuild": "^0.25.0",
     "eslint": "^9.39.4",
     "eslint-plugin-obsidianmd": "^0.2.9",
+    "happy-dom": "^21.0.4",
     "obsidian": "latest",
     "typescript": "^5.8.0",
     "typescript-eslint": "^8.59.2"

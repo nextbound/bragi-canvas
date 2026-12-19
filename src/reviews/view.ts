@@ -1,0 +1,508 @@
+import { Notice, setTooltip } from 'obsidian'
+import { getActiveInteractionTool, setCanvasInteractionTool } from '../canvas-interaction-tool'
+import type { CanvasTarget } from '../mcp-canvas'
+import type { Canvas, CanvasNode, CanvasView } from '../types/canvas-internal'
+import { owner } from './identity'
+import { clamp, editing, isControl, threadPosition, type Rect } from './layout'
+import { mediaKind, type Anchor, type Board, type ReviewWrite, type Thread } from './model'
+import { bubble, button, composing, Conversation, createList, element, marker } from './panels'
+import type { ReviewStore } from './store'
+
+function place(el: HTMLElement, x: number, y: number) {
+	el.style.transform = `translate(${x}px, ${y}px)`
+}
+
+function failed(error: unknown) {
+	new Notice(error instanceof Error ? error.message : 'Could not save review.')
+}
+
+interface OpenThread {
+	threadId?: string
+	anchor: Anchor
+	conversation: Conversation
+}
+
+/** The active leaf owns all listeners and overlays, never the MCP target. */
+export class ReviewUI {
+	private current?: ReviewView
+
+	constructor(private store: ReviewStore) {}
+
+	sync(view: CanvasView | null) {
+		const canvas = view?.canvas
+		const wrapper = canvas?.wrapperEl
+		const path = view?.file?.path
+		if (this.current && this.current.matches(canvas, wrapper, path)) return
+		this.stop()
+		if (!view || !canvas || !wrapper || !path) return
+		try {
+			const board = this.store.board(path)
+			this.current = new ReviewView(this.store, view, canvas, wrapper, path, board)
+		} catch (error) {
+			failed(error)
+		}
+	}
+
+	stop() {
+		this.current?.dispose()
+		this.current = undefined
+	}
+}
+
+class ReviewView {
+	private layer: HTMLElement
+	private tool: HTMLButtonElement
+	private target: CanvasTarget
+	private unsubscribe: () => void
+	private events: AbortController
+	private mutations: MutationObserver
+	private resize: ResizeObserver
+	private intersection?: IntersectionObserver
+	private watched = new Map<string, HTMLElement>()
+	private visible = new Set<string>()
+	private anchored = new Map<string, Thread[]>()
+	private labels = new Map<string, string>()
+	private byElement = new WeakMap<Element, CanvasNode>()
+	private markers = new Map<string, HTMLElement>()
+	private captions = new Map<string, HTMLButtonElement>()
+	private editor?: { nodeId: string; input: HTMLInputElement }
+	private outline: HTMLElement
+	private list?: ReturnType<typeof createList>
+	private open?: OpenThread
+	private frame?: number
+	private writing = false
+	private press?: { id: string; x: number; y: number; pointer: number; dragged: boolean }
+
+	constructor(
+		private store: ReviewStore, view: CanvasView, private canvas: Canvas,
+		private wrapper: HTMLElement, private path: string, private board: Board,
+	) {
+		const doc = wrapper.ownerDocument
+		const win = doc.defaultView!
+		this.events = new win.AbortController()
+		const { signal } = this.events
+		this.target = { canvas, path, scoped: true, assertLive: () => {
+			if (signal.aborted || view.canvas !== canvas || view.file?.path !== path || !wrapper.isConnected) {
+				throw new Error('Canvas closed or changed.')
+			}
+		} }
+		this.layer = element(wrapper, 'div', 'layer')
+		this.outline = element(this.layer, 'div', 'outline')
+		this.outline.hidden = true
+		this.tool = button(this.layer, 'tool', 'Comment', () => this.mode(!this.list))
+		this.tool.remove()
+		this.tool.classList.add('canvas-card-menu-button', 'bragi-interaction-tool')
+		this.tool.dataset.bragiTool = 'comment'
+		this.tool.setAttribute('aria-keyshortcuts', 'C')
+		bubble(this.tool)
+		setTooltip(this.tool, 'Comment (C)', { placement: 'top' })
+		this.attachTool()
+		for (const type of ['pointerdown', 'mousedown', 'click', 'dblclick', 'wheel', 'keydown']) {
+			this.layer.addEventListener(type, event => event.stopPropagation(), { signal })
+		}
+		wrapper.addEventListener('bragi:comment-exit', () => this.mode(false), { signal })
+		doc.addEventListener('keydown', this.keydown, { signal, capture: true })
+		wrapper.addEventListener('pointerdown', this.pointerDown, { signal, capture: true })
+		wrapper.addEventListener('pointermove', this.pointerMove, { signal, capture: true })
+		wrapper.addEventListener('pointercancel', () => { this.press = undefined }, { signal })
+		wrapper.addEventListener('click', this.click, { signal, capture: true })
+		this.resize = new win.ResizeObserver(this.schedule)
+		this.resize.observe(wrapper)
+		if (win.IntersectionObserver) {
+			this.intersection = new win.IntersectionObserver(entries => {
+				for (const entry of entries) {
+					const node = this.byElement.get(entry.target)
+					if (!node || this.watched.get(node.id) !== entry.target) continue
+					if (entry.isIntersecting) this.visible.add(node.id)
+					else this.visible.delete(node.id)
+				}
+				this.schedule()
+			}, { root: wrapper })
+		}
+		this.mutations = new win.MutationObserver(records => {
+			let reindex = false
+			for (const record of records) {
+				const target = record.target as Element
+				if (this.layer.contains(target)) continue
+				if (record.type === 'childList') {
+					if (target === wrapper || target.closest('.canvas-card-menu')) this.attachTool()
+					if (target === canvas.canvasEl || target.matches('.canvas, .canvas-node')) reindex = true
+				} else if (target.matches('.canvas-node, .canvas, .canvas-wrapper')) {
+					if (record.attributeName === 'class') reindex = true
+					this.schedule()
+				}
+			}
+			if (reindex) this.track()
+		})
+		this.mutations.observe(wrapper, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] })
+		this.unsubscribe = store.subscribe(changed => {
+			if (changed === path) this.refresh()
+		})
+		this.refresh()
+	}
+
+	matches(canvas?: Canvas, wrapper?: HTMLElement | null, path?: string) {
+		return this.canvas === canvas && this.wrapper === wrapper && this.path === path
+	}
+
+	private attachTool() {
+		const hand = this.wrapper.querySelector<HTMLElement>('.canvas-card-menu [data-bragi-tool="hand"]')
+		if (!hand) return
+		if (hand.nextElementSibling !== this.tool) hand.after(this.tool)
+		const active = this.list ? 'comment' : getActiveInteractionTool(this.canvas)
+		for (const btn of hand.parentElement!.querySelectorAll<HTMLElement>('[data-bragi-tool]')) {
+			const selected = btn.dataset.bragiTool === active
+			btn.classList.toggle('is-active', selected)
+			btn.setAttribute('aria-pressed', String(selected))
+		}
+	}
+
+	private mode(on: boolean) {
+		if (on) {
+			if (this.list) return
+			this.close()
+			setCanvasInteractionTool(this.canvas, 'cursor')
+			this.wrapper.dataset.bragiCommentActive = 'true'
+			this.list = createList(this.layer, t => this.show(t.anchor, t, true))
+			this.list.refresh(this.board, this.canvas)
+		} else {
+			delete this.wrapper.dataset.bragiCommentActive
+			this.list?.remove()
+			this.list = undefined
+		}
+		this.press = undefined
+		this.attachTool()
+		this.schedule()
+	}
+
+	private keydown = (event: KeyboardEvent) => {
+		if (event.defaultPrevented || composing(event) || event.repeat || event.altKey || event.ctrlKey || event.metaKey) return
+		const target = event.target as Element
+		const doc = this.wrapper.ownerDocument
+		if (target !== doc.body && !this.wrapper.contains(target)) return
+		if (target.closest(editing) || doc.activeElement?.closest(editing) ||
+			this.wrapper.matches('.bragi-inline-tool-mode, .bragi-annotation-mode') ||
+			[...this.canvas.selection].some(n => n.isEditing)) return
+		if (event.key === 'Escape' && this.open) this.open.conversation.escape()
+		else if (event.key === 'Escape' && this.list) this.mode(false)
+		else if (event.key.toLowerCase() === 'c' && !event.shiftKey) this.mode(true)
+		else return
+		event.preventDefault()
+		event.stopPropagation()
+	}
+
+	private nodeAt(el: Element) {
+		const nodeEl = el.closest('.canvas-node')
+		if (!nodeEl || nodeEl.closest('.canvas-wrapper') !== this.wrapper) return
+		const known = this.byElement.get(nodeEl)
+		if (known?.nodeEl === nodeEl && this.canvas.nodes.get(known.id) === known) return known
+		for (const node of this.canvas.nodes.values()) {
+			if (node.nodeEl) this.byElement.set(node.nodeEl, node)
+		}
+		const node = this.byElement.get(nodeEl)
+		return node && this.canvas.nodes.get(node.id) === node && node.nodeEl === nodeEl ? node : undefined
+	}
+
+	private get thread() {
+		return this.board.threads.find(t => t.threadId === this.open?.threadId)
+	}
+
+	private pointerDown = (event: PointerEvent) => {
+		this.press = undefined
+		const el = event.target as Element
+		if (el.closest('.canvas-card-menu-button') && !this.tool.contains(el)) {
+			if (this.list) this.mode(false)
+			this.close()
+			return
+		}
+		if (event.button !== 0 || event.isPrimary === false || event.defaultPrevented || isControl(el, event.clientY) ||
+			this.wrapper.matches('.bragi-inline-tool-mode, .bragi-annotation-mode') || getActiveInteractionTool(this.canvas) === 'hand') return
+		const node = this.nodeAt(el)
+		if (!node || node.isEditing) {
+			if (this.open && !node) this.close()
+			return
+		}
+		if (!this.list && !(this.open?.conversation.choosing && this.thread?.options.some(o => o.nodeId === node.id))) return
+		this.press = { id: node.id, x: event.clientX, y: event.clientY, pointer: event.pointerId, dragged: false }
+		event.preventDefault()
+		event.stopPropagation()
+	}
+
+	private pointerMove = (event: PointerEvent) => {
+		const p = this.press
+		if (p && p.pointer === event.pointerId && Math.hypot(event.clientX - p.x, event.clientY - p.y) > 4) p.dragged = true
+	}
+
+	private click = (event: MouseEvent) => {
+		const el = event.target as Element
+		if (el.closest('[data-bragi-tool="cursor"], [data-bragi-tool="hand"]')) {
+			this.mode(false)
+			this.close()
+		}
+		const p = this.press
+		this.press = undefined
+		if (!p || isControl(el, event.clientY)) return
+		event.stopPropagation()
+		event.preventDefault()
+		const node = this.nodeAt(el)
+		if (p.dragged || node?.id !== p.id || Math.hypot(event.clientX - p.x, event.clientY - p.y) > 4) return
+		if (this.list) {
+			const r = node.nodeEl.getBoundingClientRect()
+			if (r.width && r.height) this.show({
+				nodeId: p.id, u: clamp((p.x - r.left) / r.width, 0, 1), v: clamp((p.y - r.top) / r.height, 0, 1),
+			})
+		} else if (this.open?.conversation.choosing) {
+			const option = this.thread?.options.find(o => o.nodeId === p.id)
+			if (option) this.choose(option.id)
+		}
+	}
+
+	private show(anchor: Anchor, thread?: Thread, navigate = false) {
+		this.mode(false)
+		this.close()
+		const node = this.canvas.nodes.get(anchor.nodeId)
+		if (navigate && node && !this.rect(node.id, this.wrapper.getBoundingClientRect())) {
+			this.canvas.panTo?.(node.x + anchor.u * node.width, node.y + anchor.v * node.height)
+		}
+		const conversation = new Conversation(this.layer, this.canvas, this.board, thread, {
+			close: () => this.close(), layout: this.schedule,
+			choose: id => this.choose(id),
+			send: text => {
+				const t = this.thread
+				if (t) this.submit({ kind: 'reply', threadId: t.threadId, expectedRevision: t.revision, text })
+				else if (!thread) this.submit({ kind: 'create', anchor, text })
+			},
+			remove: () => {
+				const t = this.thread
+				if (t) this.submit({ kind: 'delete', threadId: t.threadId, expectedRevision: t.revision })
+			},
+		})
+		this.open = { anchor, threadId: thread?.threadId, conversation }
+		this.resize.observe(conversation.panel)
+		this.track()
+	}
+
+	private choose(optionId: string) {
+		const t = this.thread
+		if (!t || !this.open?.conversation.choosing) return
+		if (t.selectedOptionId === optionId) {
+			this.open.conversation.escape()
+			return
+		}
+		this.submit({ kind: 'choose', threadId: t.threadId, expectedRevision: t.revision, optionId })
+	}
+
+	private submit(action: ReviewWrite) {
+		const open = this.open
+		if (!open || this.writing) return
+		this.writing = true
+		open.conversation.setBusy(true)
+		void this.store.local(this.target, action).then(result => {
+			if (this.open !== open || this.events.signal.aborted) return
+			if (action.kind === 'create' && result.kind === 'thread') {
+				this.show(result.anchor, this.board.threads.find(t => t.threadId === result.threadId))
+				this.open?.conversation.sent()
+			} else if (action.kind === 'reply') open.conversation.sent()
+		}).catch(failed).finally(() => {
+			this.writing = false
+			open.conversation.setBusy(false)
+		})
+	}
+
+	private close() {
+		if (!this.open) return
+		this.resize.unobserve(this.open.conversation.panel)
+		this.open.conversation.panel.remove()
+		this.open = undefined
+		this.track()
+	}
+
+	private refresh() {
+		this.board = this.store.board(this.path)
+		this.anchored.clear()
+		for (const t of this.board.threads) {
+			const list = this.anchored.get(t.anchor.nodeId) ?? []
+			list.push(t)
+			this.anchored.set(t.anchor.nodeId, list)
+		}
+		this.labels = new Map(this.board.captions.filter(c => c.text).map(c => [c.nodeId, c.text]))
+		if (this.open?.threadId && !this.thread) this.close()
+		this.open?.conversation.refresh(this.board, this.thread)
+		this.list?.refresh(this.board, this.canvas)
+		this.track()
+	}
+
+	private track() {
+		const ids = new Set([...this.anchored.keys(), ...this.labels.keys()])
+		if (this.open) ids.add(this.open.anchor.nodeId)
+		if (this.editor) ids.add(this.editor.nodeId)
+		for (const node of this.canvas.selection) ids.add(node.id)
+		for (const [id, el] of this.watched) {
+			if (ids.has(id) && this.canvas.nodes.get(id)?.nodeEl === el) continue
+			this.intersection?.unobserve(el)
+			this.visible.delete(id)
+			this.watched.delete(id)
+		}
+		for (const id of ids) {
+			const node = this.canvas.nodes.get(id)
+			const el = node?.nodeEl
+			if (!node || !el || this.watched.has(id)) continue
+			this.watched.set(id, el)
+			this.byElement.set(el, node)
+			if (this.intersection) this.intersection.observe(el)
+			else this.visible.add(id)
+		}
+		this.schedule()
+	}
+
+	private schedule = () => {
+		if (this.frame !== undefined || this.events.signal.aborted) return
+		this.frame = this.wrapper.ownerDocument.defaultView!.requestAnimationFrame(() => {
+			this.frame = undefined
+			this.layout()
+		})
+	}
+
+	private rect(id: string, view: DOMRect): Rect | undefined {
+		const el = this.canvas.nodes.get(id)?.nodeEl
+		if (!el?.isConnected) return
+		const r = el.getBoundingClientRect()
+		if (!r.width || !r.height || r.bottom <= view.top || r.top >= view.bottom || r.left >= view.right || r.right <= view.left) return
+		return { x: r.left - view.left, y: r.top - view.top, width: r.width, height: r.height }
+	}
+
+	private layout() {
+		const view = this.wrapper.getBoundingClientRect()
+		const rects = new Map<string, Rect>()
+		for (const id of this.visible) {
+			const rect = this.rect(id, view)
+			if (rect) rects.set(id, rect)
+		}
+		this.layoutCaptions(rects, view)
+		const shown = new Set<string>()
+		const render = (anchor: Anchor, t?: Thread) => {
+			const r = rects.get(anchor.nodeId)
+			if (!r) return
+			const x = r.x + r.width * anchor.u, y = r.y + r.height * anchor.v
+			if (x < 0 || y < 0 || x > view.width || y > view.height) return
+			const id = t?.threadId ?? 'draft'
+			shown.add(id)
+			let el = this.markers.get(id)
+			if (!el) {
+				el = marker(this.layer, t?.messages[0] ?? owner, () => {
+					const live = this.board.threads.find(item => item.threadId === id)
+					if (live) this.show(live.anchor, live)
+				})
+				this.markers.set(id, el)
+			}
+			el.classList.toggle('is-quiet', !!t?.selectedOptionId && this.open?.threadId !== id)
+			place(el, clamp(x - 18, 0, view.width - 36), clamp(y - 18, 0, view.height - 36))
+		}
+		for (const id of rects.keys()) for (const t of this.anchored.get(id) ?? []) render(t.anchor, t)
+		if (this.open && !this.open.threadId) render(this.open.anchor)
+		for (const [id, el] of this.markers) if (!shown.has(id)) {
+			el.remove()
+			this.markers.delete(id)
+		}
+		this.outline.hidden = true
+		if (!this.open) return
+		const { anchor, conversation } = this.open
+		conversation.updateGrid()
+		const avoid: Rect[] = []
+		const thread = this.thread
+		for (const o of thread?.options ?? []) {
+			const r = this.rect(o.nodeId, view)
+			if (!r) continue
+			avoid.push(r)
+			if (o.id === thread?.selectedOptionId) {
+				this.outline.hidden = false
+				this.outline.style.width = `${r.width}px`
+				this.outline.style.height = `${r.height}px`
+				place(this.outline, r.x, r.y)
+			}
+		}
+		const r = rects.get(anchor.nodeId)
+		const point = r ? { x: r.x + r.width * anchor.u, y: r.y + r.height * anchor.v } : { x: view.width, y: 88 }
+		const pos = threadPosition(view, conversation.panel.getBoundingClientRect(), point, avoid)
+		place(conversation.panel, pos.x, pos.y)
+	}
+
+	private layoutCaptions(rects: Map<string, Rect>, view: DOMRect) {
+		const shown = new Set<string>()
+		for (const [id, r] of rects) {
+			const node = this.canvas.nodes.get(id)
+			const kind = mediaKind(node)
+			if (!node || !kind || r.x < -12 || r.y < -10 || r.width < 42) continue
+			const text = this.labels.get(id)
+			if (!text && !this.canvas.selection.has(node) && this.editor?.nodeId !== id) continue
+			shown.add(id)
+			let el = this.captions.get(id)
+			if (!el) {
+				el = button(this.layer, 'caption', 'Edit caption', () => this.editCaption(id))
+				this.captions.set(id, el)
+			}
+			el.classList.toggle('is-empty', !text)
+			el.classList.toggle('is-audio', kind === 'audio')
+			el.hidden = this.editor?.nodeId === id
+			el.title = text || 'Add caption'
+			if (el.textContent !== (text || 'Add caption…')) el.textContent = text || 'Add caption…'
+			const x = r.x + (kind === 'audio' ? 12 : 10)
+			el.style.maxWidth = `${Math.min(160, r.width - 20)}px`
+			place(el, x, r.y + 10)
+			if (this.editor?.nodeId === id) {
+				const input = this.editor.input
+				input.classList.toggle('is-audio', kind === 'audio')
+				input.style.maxWidth = `${Math.min(376, Math.max(32, view.width - x - 6))}px`
+				place(input, x, r.y + 10)
+			}
+		}
+		for (const [id, el] of this.captions) if (!shown.has(id)) {
+			el.remove()
+			this.captions.delete(id)
+		}
+		if (this.editor && !shown.has(this.editor.nodeId)) this.editor.input.blur()
+	}
+
+	private editCaption(nodeId: string) {
+		this.editor?.input.blur()
+		const current = this.board.captions.find(c => c.nodeId === nodeId)
+		const input = element(this.layer, 'input', 'caption-input')
+		this.editor = { nodeId, input }
+		input.type = 'text'
+		input.setAttribute('aria-label', 'Caption')
+		input.maxLength = 512
+		input.value = current?.text ?? ''
+		let cancel = false
+		input.addEventListener('keydown', event => {
+			event.stopPropagation()
+			if (composing(event) || (event.key !== 'Escape' && event.key !== 'Enter')) return
+			event.preventDefault()
+			cancel = event.key === 'Escape'
+			input.blur()
+		})
+		input.addEventListener('blur', () => {
+			this.editor = undefined
+			input.remove()
+			this.track()
+			const text = input.value.trim()
+			if (!cancel && text !== (current?.text ?? '')) {
+				void this.store.local(this.target, { kind: 'caption', nodeId, text, expectedRevision: current?.revision ?? 0 }).catch(failed)
+			}
+		}, { once: true, signal: this.events.signal })
+		this.layout()
+		input.focus()
+		input.select()
+	}
+
+	dispose() {
+		this.events.abort()
+		this.unsubscribe()
+		this.mutations.disconnect()
+		this.intersection?.disconnect()
+		this.resize.disconnect()
+		if (this.frame !== undefined) this.wrapper.ownerDocument.defaultView?.cancelAnimationFrame(this.frame)
+		this.mode(false)
+		this.layer.remove()
+		this.tool.remove()
+	}
+}

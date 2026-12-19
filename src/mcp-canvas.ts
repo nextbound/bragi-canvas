@@ -97,7 +97,7 @@ export class McpCanvasRouter {
 		return result
 	}
 
-	async resolve(path?: string, open = false): Promise<CanvasTarget | null> {
+	async resolve(path?: string, open = false, notifyReady = true): Promise<CanvasTarget | null> {
 		const canvas = path ? await this.locate(path, open) : this.active()
 		if (!canvas) return null
 		const owner = !path && this.app?.workspace?.getLeavesOfType('canvas')
@@ -110,13 +110,13 @@ export class McpCanvasRouter {
 			})) throw new Error(`Canvas closed or changed: ${source}`)
 		}
 		assertLive()
-		if (path) this.onReady?.(canvas, path)
+		if (path && notifyReady) this.onReady?.(canvas, path)
 		return { canvas, path: source, scoped: path !== undefined, assertLive }
 	}
 
 	// Hold the queue only through tool execution. Generation returns at placeholder creation.
-	async run<T>(path: string | undefined, operation: (target: CanvasTarget) => T | Promise<T>, readOnly: boolean): Promise<T> {
-		const target = await this.resolve(path)
+	async run<T>(path: string | undefined, operation: (target: CanvasTarget) => T | Promise<T>, readOnly: boolean, notifyReady = true): Promise<T> {
+		const target = await this.resolve(path, false, notifyReady)
 		if (!target) throw new Error('No active canvas open in Obsidian')
 		// Generation can inspect upstream nodes while holding the write queue.
 		if (readOnly) {

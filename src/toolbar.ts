@@ -1090,9 +1090,9 @@ function replaceNativeCardMenuIcons(menu: HTMLElement): void {
 }
 
 function syncInteractionToolButtons(menu: HTMLElement, canvas: Canvas): void {
-	const activeTool = getActiveInteractionTool(canvas)
+	const activeTool = canvas.wrapperEl?.dataset.bragiCommentActive === 'true' ? 'comment' : getActiveInteractionTool(canvas)
 	menu.querySelectorAll<HTMLElement>('.bragi-interaction-tool').forEach((btn) => {
-		const tool = btn.dataset.bragiTool as CanvasInteractionTool | undefined
+		const tool = btn.dataset.bragiTool
 		btn.classList.toggle('is-active', tool === activeTool)
 		btn.setAttribute('aria-pressed', tool === activeTool ? 'true' : 'false')
 	})

@@ -103,6 +103,7 @@ const server = new BragiMcpServer(
 	() => plugin.getActiveCanvas(), app,
 	(node, result) => plugin.executeGeneration(node, result),
 	() => settings, queue, undefined, (file, path) => assets.push([file, path]),
+	undefined, undefined, plugin.reviews,
 )
 
 async function rpc(method, params, session) {
@@ -123,7 +124,7 @@ const client = session => async (name, args = {}) =>
 try {
 	await server.start(port)
 	const { tools } = await rpc('tools/list')
-	assert.equal(tools.length, 29)
+	assert.equal(tools.length, 35)
 	for (const tool of tools) {
 		if (!['bind_canvas', 'open_canvas', 'list_models', 'list_canvases', 'list_open_canvases'].includes(tool.name)) {
 			assert.ok(tool.inputSchema.properties.canvasPath, tool.name)
@@ -131,6 +132,8 @@ try {
 	}
 	const sid = await rpc('initialize')
 	const x = client(sid), y = client(await rpc('initialize')), stateless = client()
+	await assert.rejects(stateless('list_review_changes'), /No foreground fallback/)
+	await assert.rejects(x('list_review_changes'), /No foreground fallback/)
 	assert.equal((await x('list_open_canvases')).find(item => item.isActive).path, B)
 	await assert.rejects(stateless('bind_canvas', { path: A }), /initialized/)
 	await Promise.all([x('bind_canvas', { path: A }), y('bind_canvas', { path: B })])
@@ -143,6 +146,33 @@ try {
 	assert.ok(a.canvas.nodes.has(first.id) && !b.canvas.nodes.has(first.id))
 	assert.ok(b.canvas.nodes.has(second.id) && !a.canvas.nodes.has(second.id))
 	await x('select_node', { id: first.id })
+	assert.equal((await x('get_selection'))[0].id, first.id)
+	assert.equal([...a.canvas.selection][0].id, 'shared')
+	const question = {
+		anchor: { nodeId: 'shared', u: 1, v: 0 }, text: 'Choose one',
+		options: [{ nodeId: first.id, label: 'First' }, { nodeId: 'shared', label: 'Second' }],
+		idempotencyKey: 'question',
+	}
+	const review = await x('create_thread', question)
+	const { threadId } = review
+	assert.equal(review.status, 'pending')
+	assert.ok(!JSON.stringify(review).includes(sid))
+	assert.equal((await y('list_review_changes')).changes.length, 0)
+	assert.equal((await y('create_thread', { ...question, canvasPath: A })).threadId, threadId)
+	const cursor = (await x('list_review_changes')).nextCursor
+	const replies = await Promise.allSettled([x, y].map((call, i) => call('reply_thread', {
+		canvasPath: A, threadId, expectedRevision: 1, text: 'Wait', idempotencyKey: `reply-${i}`,
+	})))
+	assert.equal(replies.filter(r => r.status === 'fulfilled').length, 1)
+	assert.match(replies.find(r => r.status === 'rejected').reason.message, /Revision conflict/)
+	const reconnected = client(await rpc('initialize'))
+	await assert.rejects(reconnected('get_thread', { threadId }), /No foreground fallback/)
+	await reconnected('bind_canvas', { path: A })
+	const page = await reconnected('list_review_changes', { cursor })
+	assert.equal(page.changes[0].revision, 2)
+	assert.equal(page.changes[0].status, 'pending')
+	assert.deepEqual(await x('list_review_changes', { cursor }), page)
+	assert.equal((await y('get_active_canvas_info')).path, B)
 	assert.equal((await x('get_selection'))[0].id, first.id)
 	assert.equal([...a.canvas.selection][0].id, 'shared')
 	assert.equal((await stateless('get_node', { id: 'shared', canvasPath: A })).node.text, A)
@@ -198,6 +228,8 @@ try {
 	assert.match(edits.find(item => item.status === 'rejected').reason.message, /Text changed/)
 	foreground = b
 	leaves.shift()
+	await assert.rejects(x('create_thread', question), /not open/)
+	await assert.rejects(x('get_thread', { threadId }), /not open/)
 	await assert.rejects(put(x, 'wrong'), /not open/)
 	assert.ok(![...b.canvas.nodes.values()].some(n => n.text === 'wrong'))
 	const recent = app.workspace.getMostRecentLeaf

@@ -1,0 +1,254 @@
+import assert from 'node:assert/strict'
+import { Window } from 'happy-dom'
+import { testRuntime } from './test-runtime.mjs'
+
+const { module: { ReviewStore, ReviewUI, changes, readThread, participants, optionGrid, threadPosition, BragiCanvas }, cleanup } =
+	await testRuntime(`
+		export {ReviewStore} from './src/reviews/store'
+		export {ReviewUI} from './src/reviews/view'
+		export {changes, readThread, participants} from './src/reviews/model'
+		export {optionGrid, threadPosition} from './src/reviews/layout'
+		export {default as BragiCanvas} from './src/main'
+	`)
+
+const win = new Window()
+globalThis.MutationObserver = win.MutationObserver
+globalThis.CustomEvent = win.CustomEvent
+const doc = win.document
+const frames = new Map()
+let counter = 0
+win.requestAnimationFrame = fn => { frames.set(++counter, fn); return counter }
+win.cancelAnimationFrame = id => frames.delete(id)
+win.IntersectionObserver = class {
+	constructor(notify) { this.notify = notify }
+	observe(target) { this.notify([{ target, isIntersecting: true }]) }
+	unobserve() {}
+	disconnect() {}
+}
+async function flush() {
+	await new Promise(resolve => setImmediate(resolve))
+	for (const [id, fn] of frames) {
+		frames.delete(id)
+		fn()
+	}
+}
+const path = 'Tests/Opening.canvas'
+const plugin = new BragiCanvas()
+let disk
+plugin.saveData = async data => { disk = structuredClone(data) }
+const store = plugin.reviews
+const ui = new ReviewUI(store)
+const add = (parent, cls) => {
+	const el = parent.appendChild(doc.createElement('div'))
+	el.className = cls
+	return el
+}
+const wrapper = add(doc.body, 'canvas-wrapper')
+wrapper.getBoundingClientRect = () => new win.DOMRect(0, 0, 960, 720)
+const canvasEl = add(wrapper, 'canvas')
+const canvas = { wrapperEl: wrapper, canvasEl, nodes: new Map(), selection: new Set() }
+const view = { canvas, file: { path } }
+const target = { path, canvas, assertLive() {} }
+const agent = { authorId: 'agent:1', name: 'Agent' }
+const board = () => store.board(path)
+const q = selector => wrapper.querySelector(selector)
+const all = selector => [...wrapper.querySelectorAll(selector)]
+const press = (key, el = doc.body, init = {}) => el.dispatchEvent(new win.KeyboardEvent('keydown', {
+	key, bubbles: true, cancelable: true, ...init,
+}))
+function menu() {
+	const el = add(wrapper, 'canvas-card-menu')
+	for (const tool of ['cursor', 'hand']) add(el, 'canvas-card-menu-button').dataset.bragiTool = tool
+	return el
+}
+function insert(id, x, y, file) {
+	const nodeEl = add(canvasEl, 'canvas-node')
+	const node = { id, nodeEl, x, y, width: 180, height: 120, getData: () => file ? { id, type: 'file', file } : { id, type: 'group' } }
+	nodeEl.getBoundingClientRect = () => new win.DOMRect(node.x, node.y, node.width, node.height)
+	canvas.nodes.set(id, node)
+	return node
+}
+insert('frame', 100, 100)
+const a = insert('a', 100, 110, 'A.png')
+const b = insert('b', 310, 110, 'B.mov')
+const c = insert('c', 100, 260, 'C.mp3')
+const d = insert('d', 310, 260, 'D.jpg')
+const anchor = { nodeId: 'frame', u: 1, v: 0 }
+const options = [d, c, b, a].map(({ id }) => ({ nodeId: id, label: id }))
+const create = { kind: 'create', text: 'Choose one', anchor, options }
+const getThread = () => board().threads[0]
+const clickNode = (el, drag = false) => {
+	const init = { clientX: 140, clientY: 140, bubbles: true, cancelable: true, isPrimary: true, pointerId: 1 }
+	el.dispatchEvent(new win.PointerEvent('pointerdown', init))
+	if (drag) el.dispatchEvent(new win.PointerEvent('pointermove', { ...init, clientY: 190 }))
+	el.dispatchEvent(new win.MouseEvent('click', init))
+}
+function input(text) {
+	const el = q('textarea')
+	el.value = text
+	el.dispatchEvent(new win.Event('input'))
+	return el
+}
+
+try {
+	assert.equal(participants([]).length, 0)
+	assert.equal(participants([{ messages: [{ authorId: 'local' }, { authorId: 'local' }] }]).length, 0)
+	assert.equal(participants([{ messages: [agent, agent, ...[2, 3, 4, 5].map(authorId => ({ authorId, name: 'Agent' }))] }]).length, 5)
+	const two = options.slice(2)
+	assert.equal(optionGrid(canvas, two).columns, 2)
+	assert.equal(optionGrid(canvas, [options[1], options[3]]).columns, 1)
+	assert.deepEqual(optionGrid(canvas, options).ordered.map(o => o.nodeId), ['a', 'b', 'c', 'd'])
+	for (const x of [0, 960]) for (const y of [0, 720]) {
+		const pos = threadPosition({ width: 960, height: 720 }, { width: 336, height: 290 }, { x, y }, [])
+		assert.ok(pos.x >= 6 && pos.x + 336 <= 954 && pos.y >= 70 && pos.y + 290 <= 642)
+	}
+	await assert.rejects(store.agent(target, { ...create, options: [two[0], two[0]] }, agent, 'bad'), /distinct/)
+	await assert.rejects(store.local(target, { kind: 'caption', nodeId: 'frame', text: 'No', expectedRevision: 0 }), /media|image/)
+	const question = await store.agent(target, create, agent, 'ask')
+	const { threadId } = question
+	assert.equal(question.revision, 1)
+	assert.equal((await store.agent(target, create, agent, 'ask')).threadId, threadId)
+	await assert.rejects(store.agent(target, { ...create, text: 'Different' }, agent, 'ask'), /already used/)
+	const cursor = changes(board(), canvas, undefined, 1).nextCursor
+	await Promise.all([a, b, c].map(node => store.local(target, {
+		kind: 'caption', nodeId: node.id, expectedRevision: 0, text: node.id.toUpperCase(),
+	})))
+	const page = changes(board(), canvas, cursor, 2)
+	assert.equal(page.hasMore, true)
+	assert.equal(changes(board(), canvas, page.nextCursor, 2).changes.length, 1)
+	assert.equal(changes(board(), canvas, 'old:2', 2).reset, true)
+	assert.equal(changes(board(), canvas, `${board().epoch}:999`, 2).reset, true)
+	await assert.rejects(store.local(target, { kind: 'caption', nodeId: 'b', text: 'Overwrite', expectedRevision: 0 }), /conflict/)
+	const oldMenu = menu()
+	canvas.selection.add(d)
+	ui.sync(view)
+	await flush()
+	assert.equal(all('.bragi-review-caption').length, 4)
+	assert.equal(q('.is-audio').textContent, 'C')
+	oldMenu.remove()
+	menu()
+	await win.happyDOM.waitUntilComplete()
+	assert.equal(all('[data-bragi-tool=comment]').length, 1)
+	assert.ok(q('[data-bragi-tool=hand] + [data-bragi-tool=comment]'))
+	const other = doc.body.appendChild(doc.createElement('input'))
+	press('c', other)
+	press('c', doc.body, { isComposing: true })
+	assert.equal(wrapper.dataset.bragiCommentActive, undefined)
+	press('c')
+	assert.equal(wrapper.dataset.bragiCommentActive, 'true')
+	q('.bragi-review-title').click()
+	assert.equal(q('.bragi-review-title').getAttribute('aria-expanded'), 'false')
+	assert.equal(all('.bragi-review-people .bragi-review-avatar').length, 1)
+	wrapper.dispatchEvent(new win.CustomEvent('bragi:comment-exit'))
+	assert.equal(q('.bragi-review-list'), null)
+	q('.bragi-review-marker').click()
+	await flush()
+	assert.equal(all('.bragi-review-option').length, 4)
+	assert.equal(q('.bragi-review-send').disabled, true)
+	const editor = input('Hold <img src=x> a beat.')
+	press('Enter', editor, { isComposing: true })
+	await flush()
+	assert.equal(getThread().revision, 1)
+	press('Enter', editor)
+	await flush()
+	assert.equal(getThread().revision, 2)
+	assert.equal(getThread().selectedOptionId, null)
+	assert.equal(all('.bragi-review-history img').length, 0)
+	clickNode(a.nodeEl, true)
+	for (const cls of ['canvas-node-resizer', 'canvas-node-connection-point', 'bragi-player-controls', 'bragi-waveform']) {
+		clickNode(add(a.nodeEl, cls))
+	}
+	await flush()
+	assert.equal(getThread().revision, 2)
+	q('.bragi-review-option').click()
+	await flush()
+	const firstChoice = question.options.find(o => o.nodeId === 'a').id
+	assert.equal(getThread().selectedOptionId, firstChoice)
+	q('[aria-label="Change choice"]').click()
+	clickNode(a.nodeEl)
+	await flush()
+	assert.equal(getThread().selectedOptionId, firstChoice)
+	q('[aria-label="Change choice"]').click()
+	clickNode(b.nodeEl)
+	await flush()
+	assert.equal(getThread().messages.at(-1).choice.nodeId, 'b')
+	assert.equal(getThread().messages.at(-1).choice.labelSnapshot, 'B')
+	assert.deepEqual([...canvas.selection], [d])
+	b.x = 20
+	const editB = () => all('.bragi-review-caption').find(el => el.textContent === 'B').click()
+	editB()
+	q('input').value = 'Cancel'
+	press('Escape', q('input'))
+	await flush()
+	editB()
+	q('input').value = 'New caption'
+	press('Enter', q('input'))
+	await flush()
+	assert.equal(getThread().messages.at(-1).choice.labelSnapshot, 'B')
+	assert.equal(readThread(board(), canvas, threadId).options.find(o => o.nodeId === 'b').label, 'New caption')
+	canvas.nodes.delete('b')
+	assert.equal(readThread(board(), canvas, threadId).options.find(o => o.nodeId === 'b').missing, true)
+	await assert.rejects(store.local(target, { kind: 'choose', expectedRevision: getThread().revision, threadId, optionId: getThread().selectedOptionId }), /unavailable/)
+	canvas.nodes.set('b', b)
+	q('.bragi-review-header [aria-label="Delete thread"]').click()
+	press('Escape')
+	assert.ok(q('.bragi-review-confirm').hidden)
+	q('.bragi-review-header [aria-label="Delete thread"]').click()
+	q('.bragi-review-delete').click()
+	await flush()
+	assert.equal(q('.bragi-review-panel'), null)
+	assert.equal(board().captions.length, 3)
+	assert.equal((await store.agent(target, create, agent, 'ask')).kind, 'deleted')
+	assert.equal(changes(board(), canvas, cursor, 25).changes.at(-1).kind, 'deleted')
+	assert.ok(!JSON.stringify(disk._reviews).includes('Hold <img'))
+	press('c')
+	clickNode(a.nodeEl)
+	await flush()
+	assert.equal(wrapper.dataset.bragiCommentActive, undefined)
+	assert.equal(q('textarea').placeholder, 'Add a comment…')
+	press('Enter', input('   '))
+	assert.equal(board().threads.length, 0)
+	press('Enter', input('Owner comment'))
+	await flush()
+	assert.equal(getThread().messages[0].authorId, 'local')
+	assert.equal(getThread().anchor.v, 0.25)
+	const reply = input('Long line\n'.repeat(30))
+	press('Enter', reply)
+	await flush()
+	assert.equal(getThread().messages.length, 2)
+	press('Escape', reply)
+	press('Escape')
+	assert.equal(q('.bragi-review-panel'), null)
+	press('c')
+	q('[data-bragi-tool=hand]').click()
+	assert.equal(wrapper.dataset.bragiCommentActive, undefined)
+	ui.sync(null)
+	press('c')
+	assert.equal(q('.bragi-review-layer'), null)
+	assert.equal(q('[data-bragi-tool=comment]'), null)
+
+	// Settings writes queued during a review commit must retain the durable record.
+	const caption = store.local(target, { kind: 'caption', nodeId: 'a', text: '', expectedRevision: 1 })
+	await Promise.resolve()
+	await Promise.all([caption, plugin.saveSettings()])
+	assert.equal(disk._reviews.boards[0].captions.find(c => c.nodeId === 'a').revision, 2)
+	assert.ok(!('_reviews' in plugin.settings))
+	const restored = new ReviewStore(async () => {})
+	restored.restore(JSON.parse(JSON.stringify(disk._reviews)))
+	assert.equal(restored.board(path).threads.length, 1)
+	assert.equal(restored.board('Copy.canvas').threads.length, 0)
+	await restored.move('Tests', 'Shots')
+	assert.equal(restored.board('Shots/Opening.canvas').threads.length, 1)
+	await restored.move('Shots/Opening.canvas')
+	assert.equal(restored.board('Shots/Opening.canvas').threads.length, 0)
+	const broken = new ReviewStore(async () => { throw new Error('Disk full') })
+	await assert.rejects(broken.local(target, create), /Disk full/)
+	assert.equal(broken.board(path).threads.length, 0)
+	broken.restore({ version: 2 })
+	assert.throws(() => broken.board(path), /unavailable/)
+	console.log('Reviews: DOM, composer, choice identity, media captions, persistence, retries, pagination and tombstones passed.')
+} finally {
+	ui.stop()
+	await win.happyDOM.close()
+	await cleanup()
+}

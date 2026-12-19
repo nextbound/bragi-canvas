@@ -32,6 +32,10 @@ export function setCanvasInteractionTool(canvas: Canvas, tool: CanvasInteraction
 	preferredTool = tool
 	activeCanvas = canvas
 	applyCanvasInteractionTool(canvas, tool)
+	const wrapper = canvas.wrapperEl
+	if (wrapper?.dataset?.bragiCommentActive === 'true') {
+		wrapper.dispatchEvent(new CustomEvent('bragi:comment-exit'))
+	}
 	ensurePanStateObserver(canvas)
 }
 
