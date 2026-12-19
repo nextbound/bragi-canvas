@@ -4,9 +4,11 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 ## Unreleased
 
-- Add Seedance 2.6 on BytePlus as an opt-in model, with up to 4K output and support for text, frames, multimedia references, editing, and extension. It does not use Seedance 2.5 Draft Mode.
-
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
+
+## 1.69.0 — 2026-12-19
+
+- Add Seedance 2.6 on BytePlus as an opt-in model, with up to 4K output and support for text, frames, multimedia references, editing, and extension. It does not use Seedance 2.5 Draft Mode.
 
 ## 1.68.1 — 2026-12-19
 
