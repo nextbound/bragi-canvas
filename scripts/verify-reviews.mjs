@@ -146,6 +146,22 @@ try {
 	assert.equal(wrapper.dataset.bragiCommentActive, undefined)
 	press('c')
 	assert.equal(wrapper.dataset.bragiCommentActive, 'true')
+	// The review listener runs on the document before a seek/resize can
+	// handle Escape at its focused control. Do not dismiss both modes.
+	for (const gesture of ['seek', 'resize']) {
+		wrapper.dataset.bragiMediaGesture = gesture
+		const control = add(a.nodeEl, gesture === 'seek' ? 'bragi-player-seek' : 'bragi-resize-handle')
+		assert.equal(press('Escape', control), true)
+		clickNode(a.nodeEl)
+		assert.equal(wrapper.dataset.bragiCommentActive, 'true')
+		assert.equal(q('.bragi-review-panel'), null)
+		delete wrapper.dataset.bragiMediaGesture
+		// The handle can still have focus after pointer capture is released.
+		assert.equal(press('Escape', control), false)
+		assert.equal(wrapper.dataset.bragiCommentActive, undefined)
+		control.remove()
+		press('c')
+	}
 	q('.bragi-review-title').click()
 	assert.equal(q('.bragi-review-title').getAttribute('aria-expanded'), 'false')
 	assert.equal(all('.bragi-review-people .bragi-review-avatar').length, 1)
@@ -165,9 +181,23 @@ try {
 	assert.equal(getThread().selectedOptionId, null)
 	assert.equal(all('.bragi-review-history img').length, 0)
 	clickNode(a.nodeEl, true)
-	for (const cls of ['canvas-node-resizer', 'canvas-node-connection-point', 'bragi-player-controls', 'bragi-waveform']) {
+	for (const cls of ['canvas-node-resizer', 'canvas-node-connection-point', 'canvas-interaction-path',
+		'bragi-player-controls', 'bragi-waveform', 'bragi-resize-handle', 'bragi-player-seek']) {
 		clickNode(add(a.nodeEl, cls))
 	}
+	canvasEl.classList.add('is-connecting')
+	clickNode(a.nodeEl)
+	canvasEl.classList.remove('is-connecting')
+	wrapper.classList.add('is-dragging')
+	clickNode(a.nodeEl)
+	wrapper.classList.remove('is-dragging')
+	// A captured pointer can stop on another node just as a gesture begins.
+	a.nodeEl.dispatchEvent(new win.PointerEvent('pointerdown', {
+		clientX: 140, clientY: 140, bubbles: true, isPrimary: true, pointerId: 1,
+	}))
+	wrapper.dataset.bragiMediaGesture = 'seek'
+	a.nodeEl.dispatchEvent(new win.MouseEvent('click', { clientX: 140, clientY: 140, bubbles: true }))
+	delete wrapper.dataset.bragiMediaGesture
 	await flush()
 	assert.equal(getThread().revision, 2)
 	q('.bragi-review-option').click()

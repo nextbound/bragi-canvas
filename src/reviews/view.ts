@@ -1,5 +1,6 @@
 import { Notice, setTooltip } from 'obsidian'
 import { getActiveInteractionTool, setCanvasInteractionTool } from '../canvas-interaction-tool'
+import { ownsMediaGesture } from '../media-resize'
 import type { CanvasTarget } from '../mcp-canvas'
 import type { Canvas, CanvasNode, CanvasView } from '../types/canvas-internal'
 import { owner } from './identity'
@@ -183,6 +184,10 @@ class ReviewView {
 		const target = event.target as Element
 		const doc = this.wrapper.ownerDocument
 		if (target !== doc.body && !this.wrapper.contains(target)) return
+		// The document capture listener must not consume Escape before the
+		// focused resize handle or seek slider can cancel its gesture.
+		if (this.wrapper.dataset.bragiMediaGesture || this.wrapper.classList.contains('is-dragging') ||
+			this.canvas.canvasEl?.classList.contains('is-connecting')) return
 		if (target.closest(editing) || doc.activeElement?.closest(editing) ||
 			this.wrapper.matches('.bragi-inline-tool-mode, .bragi-annotation-mode') ||
 			[...this.canvas.selection].some(n => n.isEditing)) return
@@ -213,6 +218,7 @@ class ReviewView {
 	private pointerDown = (event: PointerEvent) => {
 		this.press = undefined
 		const el = event.target as Element
+		if (ownsMediaGesture(this.wrapper, el)) return
 		if (el.closest('.canvas-card-menu-button') && !this.tool.contains(el)) {
 			if (this.list) this.mode(false)
 			this.close()
@@ -238,12 +244,13 @@ class ReviewView {
 
 	private click = (event: MouseEvent) => {
 		const el = event.target as Element
+		const p = this.press
+		this.press = undefined
+		if (ownsMediaGesture(this.wrapper, el)) return
 		if (el.closest('[data-bragi-tool="cursor"], [data-bragi-tool="hand"]')) {
 			this.mode(false)
 			this.close()
 		}
-		const p = this.press
-		this.press = undefined
 		if (!p || isControl(el, event.clientY)) return
 		event.stopPropagation()
 		event.preventDefault()
