@@ -220,8 +220,10 @@
 	min-height: var(--canvas-node-height);
 }
 
-.bragi-frame-media :is(.bragi-text-node, .bragi-audio-node):not(.bragi-generating, .bragi-generation-failed) .canvas-node-container {
+.canvas-wrapper.bragi-frame-media .canvas-node:is(.bragi-text-node, .bragi-audio-node):not(.bragi-generating, .bragi-generation-failed) .canvas-node-container {
 	background-color: var(--bragi-surface);
+	/* The inset outline replaces the host's outer ring, even on selected themed cards. */
+	box-shadow: none;
 }
 
 /* Native Canvas tints both the normal content and its zoomed-out preview.

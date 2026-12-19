@@ -141,16 +141,23 @@ async function frameAppearanceChecks() {
 		assert.match(menu, /background: var\(--bragi-surface\)/)
 		assert.doesNotMatch(menu, /max-width:\s*100%/)
 		const style = new win.CSSStyleSheet()
-		style.replaceSync('.canvas-node.is-themed .canvas-node-content, .canvas-node-placeholder { background-color: red; } ' + css)
+		style.replaceSync(`
+			.canvas-node.is-themed .canvas-node-content, .canvas-node-placeholder { background-color: red; }
+			.canvas-node.is-selected.is-themed .canvas-node-container,
+			.canvas-node.is-focused.is-themed.is-dragging .canvas-node-container { box-shadow: 0 0 0 2px red; }
+		` + css)
 		doc.adoptedStyleSheets = [style]
 		for (const kind of ['bragi-text-node', 'bragi-audio-node']) {
 			const card = wrapper.appendChild(doc.createElement('div'))
 			card.className = 'canvas-node is-themed ' + kind
-			if (kind === 'bragi-text-node') {
-				const surface = card.appendChild(doc.createElement('div'))
-				surface.className = 'canvas-node-container'
-				assert.match(win.getComputedStyle(surface).borderRadius, /^0(px)?$/)
+			const surface = card.appendChild(doc.createElement('div'))
+			surface.className = 'canvas-node-container'
+			if (kind === 'bragi-text-node') assert.match(win.getComputedStyle(surface).borderRadius, /^0(px)?$/)
+			for (const state of ['is-selected', 'is-focused is-dragging']) {
+				card.className = 'canvas-node is-themed ' + kind + ' ' + state
+				assert.equal(win.getComputedStyle(surface).boxShadow, 'none', 'The host must not double the colored outline')
 			}
+			card.className = 'canvas-node is-themed ' + kind
 			for (const cls of ['canvas-node-content', 'canvas-node-placeholder']) {
 				const content = card.appendChild(doc.createElement('div'))
 				content.className = cls
