@@ -516,7 +516,7 @@ function cancelNativeAlignClose(): void {
 
 function scheduleNativeAlignClose(): void {
 	cancelNativeAlignClose()
-	nativeAlignCloseTimer = window.setTimeout(() => closeNativeAlignMenu(), 150)
+	nativeAlignCloseTimer = window.setTimeout(() => closeNativeAlignMenu(), 90)
 }
 
 function getOpenAlignMenu(): HTMLElement | null {
@@ -562,7 +562,7 @@ function scheduleBragiDropdownClose(): void {
 	cancelBragiDropdownClose()
 	bragiDropdownCloseTimer = window.setTimeout(() => {
 		closeBragiDropdown()
-	}, 150)
+	}, 90)
 }
 
 /** Close any open Bragi dropdown. */
@@ -773,6 +773,8 @@ export function patchCanvasMenu(
 
 			if (selectedNode && nodeData?.type === 'group') {
 				renderFrameMenu(menuEl, canvas, selectedNode, key => findBuiltinByLabel(menuEl, key))
+				// Let the host measure the full row after the labeled actions are in it.
+				if (menuEl.classList.contains('bragi-frame-menu')) next.call(this)
 				syncMenuGap()
 				return result
 			}
@@ -1146,6 +1148,7 @@ export function mountCanvasToolbars(
 		if (!action) return
 		remember(el)
 		el.dataset.bragiControl = action
+		el.dataset.tooltipPosition = 'bottom'
 		if (action === 'reset') zoom = el
 		else setIcon(el, `bragi-ctrl-${action}`)
 	})

@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { Window } from 'happy-dom'
 import { testRuntime } from './test-runtime.mjs'
 
 const host = new Window()
 const { document, HTMLElement, MutationObserver, CustomEvent, Event } = host
+const stylesheet = new host.CSSStyleSheet()
+stylesheet.replaceSync(readFileSync('src/styles.css', 'utf8'))
+document.adoptedStyleSheets = [stylesheet]
 const runtime = await testRuntime(`
 	export { Modal, Setting } from 'obsidian'
 	export { CanvasChrome } from './src/ui/canvas-chrome'
@@ -112,6 +116,17 @@ try {
 	assert.equal(all('.bragi-avatar').length, 1)
 	assert.equal(all('[data-bragi-control]').length, 6)
 	assert.equal(one('[data-bragi-control="reset"]').textContent, '100%')
+	const top = one('[data-bragi-control="undo"]')
+	const bottom = one('[data-bragi-tool="cursor"]')
+	const topStyle = host.getComputedStyle(top)
+	const bottomStyle = host.getComputedStyle(bottom)
+	assert.equal(top.dataset.tooltipPosition, 'bottom')
+	assert.equal(topStyle.getPropertyValue('--icon-size'), '24px')
+	assert.equal(topStyle.transition, bottomStyle.transition)
+	assert.equal(topStyle.width, '32px')
+	assert.equal(host.getComputedStyle(one('[data-bragi-control="reset"]')).width, '42px')
+	assert.equal(host.getComputedStyle(one('.bragi-stack .bragi-avatar')).width, '25px')
+	assert.equal(host.getComputedStyle(one('.bragi-stack .bragi-avatar img')).width, '11px')
 	assert.equal(all('.bragi-card-extra').length, 2)
 	one('.bragi-card-extra').click()
 	one('.bragi-expand').click()

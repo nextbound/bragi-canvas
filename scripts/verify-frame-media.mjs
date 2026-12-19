@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { Window } from 'happy-dom'
 import { testRuntime } from './test-runtime.mjs'
 
 const { module: tools, cleanup } = await testRuntime(`
@@ -102,6 +103,44 @@ function board() {
 		removeNode(node) { this.nodes.delete(node.id) },
 	}
 	return { wrapper, win, layer, canvas, frames, flush, observers }
+}
+
+async function frameAppearanceChecks() {
+	const win = new Window()
+	const doc = win.document
+	const wrapper = doc.body.appendChild(doc.createElement('div'))
+	wrapper.className = 'canvas-wrapper bragi-frame-media'
+	const nodeEl = wrapper.appendChild(doc.createElement('div'))
+	nodeEl.className = 'canvas-node canvas-node-group is-themed'
+	const colors = tools.watchFrameColors(wrapper)
+	let color = '#709eda'
+	try {
+		colors.register({ nodeEl, getData: () => ({ type: 'group', color }) })
+		assert.equal(nodeEl.style.getPropertyValue('--bragi-frame-stroke'), '#709eda')
+		for (const index of ['1', '2', '3', '4', '5', '6']) {
+			color = index
+			nodeEl.dataset.color = index
+			await win.happyDOM.waitUntilComplete()
+			assert.equal(nodeEl.dataset.bragiFrameTint, index)
+			assert.ok(nodeEl.style.getPropertyValue('--bragi-frame-stroke').startsWith('var(--color-'))
+		}
+		color = undefined
+		nodeEl.classList.remove('is-themed')
+		await win.happyDOM.waitUntilComplete()
+		assert.equal(nodeEl.style.getPropertyValue('--bragi-frame-stroke'), '')
+		assert.equal(nodeEl.dataset.bragiFrameTint, undefined)
+		assert.equal(tools.frameTint('invalid'), undefined)
+		const css = readFileSync('src/canvas-frame-media.css', 'utf8')
+		assert.match(css, /--bragi-frame-surface: #efeff1/)
+		assert.doesNotMatch(css, /rgb\(var\(--canvas-color\)\)/)
+		const menu = css.match(/\.bragi-canvas-menu\.bragi-frame-menu\s*\{([^}]*)\}/)[1]
+		assert.match(menu, /min-width: max-content/)
+		assert.match(menu, /background: var\(--bragi-surface\)/)
+		assert.doesNotMatch(menu, /max-width:\s*100%/)
+	} finally {
+		colors.dispose()
+		await win.happyDOM.close()
+	}
 }
 
 function frameChecks() {
@@ -355,6 +394,7 @@ async function waveChecks() {
 }
 
 try {
+	await frameAppearanceChecks()
 	frameChecks()
 	resizeChecks()
 	playerChecks()

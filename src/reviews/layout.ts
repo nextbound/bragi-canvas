@@ -53,10 +53,15 @@ export function threadPosition(view: Rect, panel: Rect, anchor: { x: number; y: 
 		{ x: anchor.x + 30, y: anchor.y - 18 }, { x: anchor.x - width - 30, y: anchor.y - 18 },
 		{ x: anchor.x - width / 2, y: anchor.y + 30 }, { x: anchor.x - width / 2, y: anchor.y - height - 30 },
 		{ x: view.width - width - 12, y: top }, { x: 12, y: top },
-	].map(p => {
+	].map((p, index) => {
 		const x = clamp(p.x, 6, view.width - width - 6)
 		const y = clamp(p.y, top, bottom)
 		let score = Math.abs(x - p.x) + Math.abs(y - p.y)
+		// Parking a conversation in a viewport corner is a last resort, not
+		// preferable to shifting a nearby bubble a few pixels vertically.
+		if (index >= 4) score += view.width + view.height
+		if (anchor.x > x - 20 && anchor.x < x + width + 20 &&
+			anchor.y > y - 20 && anchor.y < y + height + 20) score += width * height * 2
 		for (const r of avoid) {
 			score += Math.max(0, Math.min(x + width, r.x + r.width) - Math.max(x, r.x)) *
 				Math.max(0, Math.min(y + height, r.y + r.height) - Math.max(y, r.y))

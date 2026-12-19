@@ -7,6 +7,58 @@ type Box = Pick<CanvasNode, 'x' | 'y' | 'width' | 'height'>
 const INSET = 20
 const focused = new WeakMap<HTMLElement, { nodeId: string; close: (restoreView?: boolean) => void }>()
 
+// JSON Canvas stores a palette index or a hex color. The host's --canvas-color
+// is not always an RGB channel triplet, so wrapping it in rgb() can invalidate
+// both the outline and the title's background at computed-value time.
+const palette = [
+	'var(--color-red, #fb464c)', 'var(--color-orange, #e9973f)', 'var(--color-yellow, #e0de71)',
+	'var(--color-green, #44cf6e)', 'var(--color-cyan, #53dfdd)', 'var(--color-purple, #a882ff)',
+]
+
+export function frameTint(color?: string): string | undefined {
+	if (!color) return
+	if (/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(color)) return color
+	if (/^[1-6]$/.test(color)) return palette[Number(color) - 1]
+}
+
+export function watchFrameColors(wrapper: HTMLElement) {
+	const nodes = new WeakMap<HTMLElement, CanvasNode>()
+	const Observer = wrapper.ownerDocument?.defaultView?.MutationObserver
+	const reset = (el: HTMLElement) => {
+		delete el.dataset.bragiFrameTint
+		el.style.removeProperty('--bragi-frame-stroke')
+	}
+	const update = (el: HTMLElement) => {
+		const node = nodes.get(el)
+		if (!node || node.nodeEl !== el) return
+		const color = node.getData().color
+		const tint = frameTint(color)
+		if (!tint) {
+			if (el.dataset.bragiFrameTint) reset(el)
+			return
+		}
+		if (el.dataset.bragiFrameTint === color && el.style.getPropertyValue('--bragi-frame-stroke')) return
+		el.style.setProperty('--bragi-frame-stroke', tint)
+		el.dataset.bragiFrameTint = color
+	}
+	const observer = Observer && new Observer(records => {
+		for (const el of new Set(records.map(record => record.target as HTMLElement))) update(el)
+	})
+	return {
+		register(node: CanvasNode) {
+			const el = node.nodeEl
+			if (!el) return
+			nodes.set(el, node)
+			update(el)
+			observer?.observe(el, { attributes: true, attributeFilter: ['class', 'style', 'data-color'] })
+		},
+		dispose() {
+			observer?.disconnect()
+			wrapper.querySelectorAll<HTMLElement>('[data-bragi-frame-tint]').forEach(reset)
+		},
+	}
+}
+
 /** Use the same whole-node containment as generation. Nested groups contribute
  * their own bounds, not just their children. No reparenting or node movement. */
 export function frameBounds(frame: Box, candidates: Iterable<Box>): Box | null {

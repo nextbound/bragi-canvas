@@ -1,5 +1,5 @@
 .canvas-wrapper.bragi-frame-media {
-	--bragi-frame-surface: var(--bragi-surface);
+	--bragi-frame-surface: #efeff1;
 	--bragi-frame-line: var(--bragi-border);
 }
 
@@ -24,21 +24,20 @@
 	border-radius: 0;
 }
 
-.bragi-frame-media .canvas-node-group .canvas-node-content {
+.canvas-wrapper.bragi-frame-media .canvas-node.canvas-node-group :is(.canvas-node-container, .canvas-node-content) {
 	/* Do not reset the native image, position, sizing or repeat properties. */
 	background-color: var(--bragi-frame-surface);
 }
 
-.bragi-frame-media .canvas-node-group:not(.is-themed) .canvas-node-container::before {
-	border: calc(1px * var(--bragi-inverse-scale)) solid var(--bragi-frame-line);
+.canvas-wrapper.bragi-frame-media .canvas-node.canvas-node-group .canvas-node-container::before {
+	border: calc(1px * var(--bragi-inverse-scale)) solid var(--bragi-frame-stroke, var(--bragi-frame-line));
 }
 
-.bragi-frame-media .canvas-node-group.is-themed .canvas-node-container::before {
-	border-width: calc(1px * var(--bragi-inverse-scale));
-	border-color: rgb(var(--canvas-color));
+.canvas-wrapper.bragi-frame-media .canvas-node.canvas-node-group:is(:hover, .is-selected, .is-focused) .canvas-node-container::before {
+	border-color: var(--bragi-frame-stroke, var(--color-accent));
+	border-width: calc(2px * var(--bragi-inverse-scale));
 }
 
-.bragi-frame-media .canvas-node-group:not(.is-themed):is(:hover, .is-selected, .is-focused) .canvas-node-container::before,
 .bragi-frame-media .canvas-node.bragi-media-node:is(:hover, .is-selected, .is-focused):not(.bragi-inline-tool-target) .canvas-node-container::before {
 	border-color: var(--color-accent);
 	border-width: calc(2px * var(--bragi-inverse-scale));
@@ -56,23 +55,33 @@
 	background-color: transparent;
 }
 
-.bragi-frame-media .canvas-node-group:not(.is-themed):is(:hover, .is-selected) .canvas-group-label:not([contenteditable=true]) {
+.bragi-frame-media .canvas-node-group:not([data-bragi-frame-tint]):is(:hover, .is-selected) .canvas-group-label:not([contenteditable=true]) {
 	color: var(--bragi-text);
 }
 
-.bragi-frame-media .canvas-node-group.is-themed .canvas-group-label:not([contenteditable=true]) {
+.canvas-wrapper.bragi-frame-media .canvas-node-group[data-bragi-frame-tint] .canvas-group-label:not([contenteditable=true]) {
 	top: calc(-6px * var(--bragi-inverse-scale));
 	border-radius: 4px;
 	padding: 4px 8px;
 	color: white;
-	background-color: color-mix(in srgb, rgb(var(--canvas-color)) 46%, black);
-	background-color: hsl(from rgb(var(--canvas-color)) h min(s, 37) min(l, 27.25));
+	background-color: #343438;
+	background-color: color-mix(in srgb, var(--bragi-frame-stroke, #60606a) 46%, black);
 }
 
 .bragi-canvas-menu.bragi-frame-menu {
+	/* The native menu's positioning container can have zero width. */
+	box-sizing: border-box;
+	width: max-content;
+	min-width: max-content;
+	max-width: none;
+	flex: none;
+	align-items: center;
 	gap: 1px;
 	padding: 2px;
-	max-width: 100%;
+	background: var(--bragi-surface);
+	border: 1px solid var(--bragi-border);
+	border-radius: 8px;
+	box-shadow: var(--bragi-shadow-sm);
 }
 
 .bragi-frame-menu > :not([data-bragi-frame-action], .bragi-frame-action) {

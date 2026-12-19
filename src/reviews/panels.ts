@@ -14,10 +14,10 @@ export function element<K extends keyof HTMLElementTagNameMap>(parent: HTMLEleme
 	return el
 }
 
-export function button(parent: HTMLElement, cls: string, label: string, click: () => void, icon?: string) {
+export function button(parent: HTMLElement, cls: string, label: string | null, click: () => void, icon?: string) {
 	const el = element(parent, 'button', cls)
 	el.type = 'button'
-	el.setAttribute('aria-label', label)
+	if (label) el.setAttribute('aria-label', label)
 	if (icon) setIcon(el, icon)
 	el.addEventListener('click', click)
 	return el
@@ -33,7 +33,6 @@ function avatar(parent: HTMLElement, author: ReviewAuthor) {
 	const kind = author.authorId === owner.authorId ? 'local' : author.agentKind ?? 'other'
 	const el = participantAvatar(parent, kind)
 	el.classList.add('bragi-review-avatar')
-	el.title = author.name
 }
 
 function authorRow(parent: HTMLElement, author: ReviewAuthor, time: number) {
@@ -47,51 +46,95 @@ function authorRow(parent: HTMLElement, author: ReviewAuthor, time: number) {
 }
 
 export function marker(parent: HTMLElement, author: ReviewAuthor, open: () => void) {
-	const el = button(parent, 'marker', `Open comments by ${author.name}`, open)
+	// Obsidian turns aria-label into a second, black tooltip. Keep an accessible
+	// name inside the button and let the canvas own the preview.
+	const el = button(parent, 'marker', null, open)
+	element(el, 'span', 'sr-only', `Comments by ${author.name}`)
+	el.setAttribute('aria-expanded', 'false')
 	avatar(el, author)
+	return el
+}
+
+function summary(parent: HTMLElement, t: Thread, missing = false) {
+	const first = t.messages[0]
+	authorRow(parent, first, first.createdAt)
+	element(parent, 'span', 'preview', first.text.split(/\r?\n/, 1)[0])
+	const replies = t.messages.length - 1
+	const info = []
+	if (replies) info.push(`${replies} ${replies === 1 ? 'reply' : 'replies'}`)
+	if (missing) info.push('Target unavailable')
+	else if (t.options.length && !t.selectedOptionId) info.push('Needs a choice')
+	if (info.length) element(parent, 'span', 'status', info.join(' · '))
+}
+
+export function preview(layer: HTMLElement, thread: Thread) {
+	const el = element(layer, 'div', 'peek')
+	el.setAttribute('aria-hidden', 'true')
+	summary(el, thread)
 	return el
 }
 
 export function createList(layer: HTMLElement, open: (t: Thread) => void) {
 	const hint = element(layer, 'div', 'hint')
 	bubble(hint)
-	element(hint, 'span', 'label', 'Click a shot to comment')
+	element(hint, 'span', 'label', 'Click to comment')
 	element(hint, 'span', 'key', 'Esc')
 	const list = element(layer, 'div', 'list')
-	const title = button(list, 'title', 'Comments', () => {
-		title.setAttribute('aria-expanded', String(!list.classList.toggle('is-collapsed')))
-	})
-	title.setAttribute('aria-expanded', 'true')
+	const collapse = (on: boolean) => {
+		list.classList.toggle('is-collapsed', on)
+		title.setAttribute('aria-expanded', String(!on))
+	}
+	const title = button(list, 'title', null, () => collapse(!list.classList.contains('is-collapsed')))
+	collapse(false)
 	element(title, 'span', 'label', 'Comments')
+	const count = element(title, 'span', 'count')
 	const people = element(title, 'span', 'people')
 	setIcon(element(title, 'span', 'chevron'), 'chevron-down')
 	const rows = element(list, 'div', 'rows')
+	let active: string | undefined
+	const items = new Map<string, HTMLElement>()
+	const syncTargets = (board: Board, canvas: Canvas) => {
+		for (const t of board.threads) {
+			const item = items.get(t.threadId)
+			const missing = !canvas.nodes.has(t.anchor.nodeId)
+			if (!item || item.dataset.missing === String(missing)) continue
+			item.dataset.missing = String(missing)
+			item.replaceChildren()
+			summary(item, t, missing)
+		}
+	}
 	return {
+		list,
+		collapse,
+		syncTargets,
+		setActive(id?: string) {
+			if (active) items.get(active)?.removeAttribute('aria-current')
+			active = id
+			if (active) items.get(active)?.setAttribute('aria-current', 'true')
+		},
 		remove() { list.remove(); hint.remove() },
 		refresh(board: Board, canvas: Canvas) {
 			const authors = participants(board.threads)
+			count.textContent = String(board.threads.length)
 			people.replaceChildren()
 			for (const author of authors.slice(0, 3)) avatar(people, author)
 			if (authors.length > 3) element(people, 'span', 'overflow', `+${authors.length - 3}`)
 			list.style.setProperty('--bragi-list-width', `${127 + (authors.length ? 14 + Math.min(4, authors.length) * 19 : 0)}px`)
+			const scroll = rows.scrollTop
+			items.clear()
 			rows.replaceChildren()
 			const threads = [...board.threads].sort((a, b) => b.sequence - a.sequence)
 			if (!threads.length) {
 				const empty = element(rows, 'div', 'empty', 'No comments yet')
-				element(empty, 'span', 'date', 'Click a shot to leave a comment.')
+				element(empty, 'span', 'date', 'Click to comment')
 			}
 			for (const t of threads) {
-				const first = t.messages[0]
-				const item = button(rows, 'item', first.text, () => open(t))
-				item.dataset.agent = first.agentKind ?? 'other'
-				const row = authorRow(item, first, first.createdAt)
-				setIcon(element(row, 'span', 'next'), 'chevron-right')
-				element(item, 'span', 'preview', first.text)
-				const choice = [...t.messages].reverse().find(m => m.choice)
-				if (!canvas.nodes.has(t.anchor.nodeId)) element(item, 'span', 'status', 'Target unavailable')
-				else if (choice) element(item, 'span', 'status', `Reviewed · ${choice.text}`)
-				else if (t.options.length) element(item, 'span', 'status is-pending', 'Needs a choice')
+				const item = button(rows, 'item', null, () => open(t))
+				items.set(t.threadId, item)
+				if (active === t.threadId) item.setAttribute('aria-current', 'true')
 			}
+			syncTargets(board, canvas)
+			rows.scrollTop = scroll
 		},
 	}
 }

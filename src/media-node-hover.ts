@@ -3,7 +3,7 @@ import type { App } from 'obsidian'
 import type { Canvas, CanvasNode, CanvasView } from './types/canvas-internal'
 import { getMediaKind, type MediaKind } from './canvas-media-kind'
 import { watchMediaZoom } from './canvas-media-zoom'
-import { watchFrameCanvas } from './canvas-frame'
+import { watchFrameCanvas, watchFrameColors } from './canvas-frame'
 import { watchMediaResize } from './media-resize'
 import { watchMediaPlayers } from './media-player'
 import { ImageGenerationTooltip } from './ui/image-generation-tooltip'
@@ -158,8 +158,10 @@ export class CanvasMedia {
 		const info = new ImageGenerationTooltip(wrapper)
 		const stopHover = watchHover(app, canvas, wrapper, this.nodes)
 		const stopZoom = layer && watchMediaZoom(canvas, layer)
+		const frameColors = watchFrameColors(wrapper)
 		const register = (node: CanvasNode) => {
 			const data = node.getData()
+			if (data.type === 'group') return frameColors.register(node)
 			if (data.type !== 'file') return
 			this.patchFileNode(node)
 			this.decorate(node, info, data)
@@ -184,6 +186,7 @@ export class CanvasMedia {
 				stopPlayers()
 				stopResize()
 				stopFrame()
+				frameColors.dispose()
 				stopHover()
 				stopZoom?.()
 				info.close()
