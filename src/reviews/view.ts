@@ -177,7 +177,8 @@ class ReviewView {
 			this.close()
 			setCanvasInteractionTool(this.canvas, 'cursor')
 			this.wrapper.dataset.bragiCommentActive = 'true'
-			this.wrapper.style.setProperty('--bragi-comment-cursor', `url(${JSON.stringify(commentCursor)}) 2 2, crosshair`)
+			// The lower-left tip of the bubble is the placement point.
+			this.wrapper.style.setProperty('--bragi-comment-cursor', `url(${JSON.stringify(commentCursor)}) 3 29, crosshair`)
 			this.list = createList(this.layer, t => this.show(t.anchor, t, true))
 			this.resize.observe(this.list.list)
 			this.list.refresh(this.board, this.canvas)
