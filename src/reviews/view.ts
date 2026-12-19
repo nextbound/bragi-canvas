@@ -11,8 +11,21 @@ import { mediaKind, missingAnchor, type Anchor, type Board, type ReviewWrite, ty
 import { bubble, button, composing, Conversation, createList, element, marker, preview } from './panels'
 import type { ReviewStore } from './store'
 
+const positions = new WeakMap<HTMLElement, Point>()
+
 function place(el: HTMLElement, x: number, y: number) {
+	const last = positions.get(el)
+	if (last && Math.abs(last.x - x) < 0.001 && Math.abs(last.y - y) < 0.001) return
+	positions.set(el, { x, y })
 	el.style.transform = `translate(${x}px, ${y}px)`
+}
+
+// Captions now live inside native nodes. Keep editing gestures out of the
+// host selection and drag handlers, while allowing the canvas wheel to pan.
+function isolateCaption(el: HTMLElement) {
+	for (const type of ['pointerdown', 'mousedown', 'click', 'dblclick', 'keydown']) {
+		el.addEventListener(type, event => event.stopPropagation())
+	}
 }
 
 function failed(error: unknown) {
@@ -56,6 +69,9 @@ export class ReviewUI {
 
 class ReviewView {
 	private layer: HTMLElement
+	private scene: HTMLElement
+	private origin?: Point & { scale: number }
+	private offset: Point = { x: 0, y: 0 }
 	private tool: HTMLButtonElement
 	private target: CanvasTarget
 	private unsubscribe: () => void
@@ -66,8 +82,13 @@ class ReviewView {
 	private watched = new Map<string, HTMLElement>()
 	private visible = new Set<string>()
 	private anchored = new Map<string, Thread[]>()
-	private freePins: Thread[] = []
+	private freePins: { point: Point; thread: Thread }[] = []
+	private indexed?: Thread[]
+	private threads = new Map<string, Thread>()
 	private labels = new Map<string, string>()
+	private kinds = new WeakMap<CanvasNode, { path?: string; kind: ReturnType<typeof mediaKind> }>()
+	private captionState = new WeakMap<HTMLElement, { text?: string; audio: boolean; editing: boolean; width: number }>()
+	private markerState = new WeakMap<HTMLElement, { expanded: boolean; quiet: boolean }>()
 	private byElement = new WeakMap<Element, CanvasNode>()
 	private markers = new Map<string, HTMLElement>()
 	private captions = new Map<string, HTMLButtonElement>()
@@ -96,6 +117,7 @@ class ReviewView {
 		this.layer = element(wrapper, 'div', 'layer')
 		this.outline = element(this.layer, 'div', 'outline')
 		this.outline.hidden = true
+		this.scene = element(this.layer, 'div', 'scene')
 		this.tool = button(this.layer, 'tool', 'Comment', () => {
 			if (this.list) this.close()
 			this.mode(!this.list)
@@ -134,19 +156,30 @@ class ReviewView {
 			}, { root: wrapper })
 		}
 		this.mutations = new win.MutationObserver(records => {
-			let reindex = false
+			let structural = false
+			let selection = false
 			for (const record of records) {
 				const target = record.target as Element
 				if (this.layer.contains(target)) continue
 				if (record.type === 'childList') {
 					if (target === wrapper || target.closest('.canvas-card-menu')) this.attachTool()
-					if (target === canvas.canvasEl || target.matches('.canvas, .canvas-node')) reindex = true
+					if (target === canvas.canvasEl || target.matches('.canvas')) structural = true
+					if (target.matches('.canvas-node')) {
+						const node = this.byElement.get(target)
+						if (node) this.kinds.delete(node)
+						this.schedule()
+					}
 				} else if (target.matches('.canvas-node, .canvas, .canvas-wrapper')) {
-					if (record.attributeName === 'class') reindex = true
+					if (record.attributeName === 'class' && target.matches('.canvas-node')) {
+						selection = true
+						const node = this.byElement.get(target)
+						if (node) this.kinds.delete(node)
+					}
 					this.schedule()
 				}
 			}
-			if (reindex) this.track()
+			if (structural) this.list?.syncTargets()
+			if (structural || selection) this.track()
 		})
 		this.mutations.observe(wrapper, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] })
 		this.unsubscribe = store.subscribe(changed => {
@@ -229,7 +262,7 @@ class ReviewView {
 	}
 
 	private get thread() {
-		return this.board.threads.find(t => t.threadId === this.open?.threadId)
+		return this.open?.threadId ? this.threads.get(this.open.threadId) : undefined
 	}
 
 	private background(el: Element) {
@@ -247,6 +280,7 @@ class ReviewView {
 			this.close()
 			return
 		}
+		if (!this.list && !this.open) return
 		const blank = this.background(el)
 		if (event.button !== 0 || event.isPrimary === false || event.defaultPrevented || (!blank && isControl(el, event.clientY)) ||
 			this.wrapper.matches('.bragi-inline-tool-mode, .bragi-annotation-mode') || getActiveInteractionTool(this.canvas) === 'hand') return
@@ -419,7 +453,7 @@ class ReviewView {
 		void this.store.local(this.target, action).then(result => {
 			if (this.open !== open || this.events.signal.aborted) return
 			if (action.kind === 'create' && result.kind === 'thread') {
-				this.show(result.anchor, this.board.threads.find(t => t.threadId === result.threadId))
+				this.show(result.anchor, this.threads.get(result.threadId))
 				this.open?.conversation.sent()
 			} else if (action.kind === 'reply') open.conversation.sent()
 		}).catch(failed).finally(() => {
@@ -431,7 +465,13 @@ class ReviewView {
 	private close() {
 		this.stopGlide()
 		if (!this.open) return
-		if (this.open.threadId) this.markers.get(this.open.threadId)?.setAttribute('aria-expanded', 'false')
+		if (this.open.threadId) {
+			const pin = this.markers.get(this.open.threadId)
+			if (pin) {
+				pin.setAttribute('aria-expanded', 'false')
+				this.markerState.delete(pin)
+			}
+		}
 		this.resize.unobserve(this.open.conversation.panel)
 		this.open.conversation.panel.remove()
 		this.open = undefined
@@ -449,31 +489,41 @@ class ReviewView {
 		if (this.peek?.id === id) return
 		this.hidePreview()
 		if (this.open?.threadId === id || !this.markers.has(id)) return
-		const thread = this.board.threads.find(t => t.threadId === id)
+		const thread = this.threads.get(id)
 		if (!thread) return
 		this.peek = { id, el: preview(this.layer, thread) }
 		this.layout()
 	}
 
 	private refresh() {
+		const before = this.board
 		this.board = this.store.board(this.path)
-		this.anchored.clear()
-		this.freePins = []
-		for (const t of this.board.threads) {
-			if (!('nodeId' in t.anchor)) {
-				this.freePins.push(t)
-				continue
-			}
-			const list = this.anchored.get(t.anchor.nodeId) ?? []
-			list.push(t)
-			this.anchored.set(t.anchor.nodeId, list)
+		if (!this.indexed || before.captions !== this.board.captions) {
+			this.labels = new Map(this.board.captions.filter(c => c.text).map(c => [c.nodeId, c.text]))
 		}
-		this.labels = new Map(this.board.captions.filter(c => c.text).map(c => [c.nodeId, c.text]))
+		const threadsChanged = this.indexed !== this.board.threads
+		if (threadsChanged) {
+			this.indexed = this.board.threads
+			this.anchored.clear()
+			this.threads.clear()
+			this.freePins = []
+			for (const t of this.board.threads) {
+				this.threads.set(t.threadId, t)
+				if (!('nodeId' in t.anchor)) {
+					this.freePins.push({ point: t.anchor, thread: t })
+					continue
+				}
+				const list = this.anchored.get(t.anchor.nodeId) ?? []
+				list.push(t)
+				this.anchored.set(t.anchor.nodeId, list)
+			}
+			this.freePins.sort((a, b) => a.point.x - b.point.x)
+		}
 		if (this.open?.threadId && !this.thread) this.close()
 		this.open?.conversation.refresh(this.board, this.thread)
 		this.list?.refresh(this.board, this.canvas)
 		this.track()
-		if (this.peek) {
+		if (this.peek && threadsChanged) {
 			const id = this.peek.id
 			this.hidePreview()
 			this.previewMarker(id)
@@ -481,13 +531,15 @@ class ReviewView {
 	}
 
 	private track() {
-		this.list?.syncTargets(this.board, this.canvas)
 		const ids = new Set([...this.anchored.keys(), ...this.labels.keys()])
 		if (this.open && 'nodeId' in this.open.anchor) ids.add(this.open.anchor.nodeId)
 		if (this.editor) ids.add(this.editor.nodeId)
 		for (const node of this.canvas.selection) ids.add(node.id)
 		for (const [id, el] of this.watched) {
-			if (ids.has(id) && this.canvas.nodes.get(id)?.nodeEl === el) continue
+			if (ids.has(id) && this.canvas.nodes.get(id)?.nodeEl === el) {
+				ids.delete(id)
+				continue
+			}
 			this.intersection?.unobserve(el)
 			this.visible.delete(id)
 			this.watched.delete(id)
@@ -506,6 +558,7 @@ class ReviewView {
 
 	private schedule = () => {
 		if (this.frame !== undefined || this.events.signal.aborted) return
+		if (!this.open && !this.editor && !this.visible.size && !this.freePins.length && !this.markers.size && !this.captions.size) return
 		this.frame = this.wrapper.ownerDocument.defaultView!.requestAnimationFrame(() => {
 			this.frame = undefined
 			this.layout()
@@ -520,16 +573,47 @@ class ReviewView {
 		return { x: r.left - view.left, y: r.top - view.top, width: r.width, height: r.height }
 	}
 
+	/** Sample one mounted node to account for the host's pan, zoom and pane
+	 * offsets. Non-uniform transforms fall back to measured rectangles. */
+	private visibleRects(view: DOMRect, camera: ReturnType<typeof readViewport>) {
+		const rects = new Map<string, Rect>()
+		let transform: typeof this.origin
+		for (const id of this.visible) {
+			const node = this.canvas.nodes.get(id)
+			if (!node?.nodeEl?.isConnected) continue
+			if (!transform) {
+				const r = this.rect(id, view)
+				if (!r) continue
+				rects.set(id, r)
+				const scale = camera?.scale ?? r.width / node.width
+				if (Number.isFinite(scale) && scale > 0 &&
+					Math.abs(node.width * scale - r.width) < 0.5 && Math.abs(node.height * scale - r.height) < 0.5) {
+					transform = { x: r.x - node.x * scale, y: r.y - node.y * scale, scale }
+				}
+				continue
+			}
+			const { scale } = transform
+			const x = transform.x + node.x * scale, y = transform.y + node.y * scale
+			const width = node.width * scale, height = node.height * scale
+			if (x < view.width && y < view.height && x + width > 0 && y + height > 0) rects.set(id, { x, y, width, height })
+		}
+		// The shared translation handles a pure pan without rewriting each
+		// marker. Rebase after zoom or a long trip across the board.
+		if (!transform && camera) transform = { ...screenPoint({ x: 0, y: 0 }, view, camera), scale: camera.scale }
+		if (!transform || !this.origin || this.origin.scale !== transform.scale ||
+			Math.abs(transform.x - this.origin.x) > 4096 || Math.abs(transform.y - this.origin.y) > 4096) this.origin = transform
+		this.offset.x = transform && this.origin ? transform.x - this.origin.x : 0
+		this.offset.y = transform && this.origin ? transform.y - this.origin.y : 0
+		place(this.scene, this.offset.x, this.offset.y)
+		return rects
+	}
+
 	private layout() {
 		const view = this.wrapper.getBoundingClientRect()
-		const rects = new Map<string, Rect>()
-		for (const id of this.visible) {
-			const rect = this.rect(id, view)
-			if (rect) rects.set(id, rect)
-		}
+		const camera = readViewport(this.canvas)
+		const rects = this.visibleRects(view, camera)
 		this.layoutCaptions(rects, view)
 		const shown = new Set<string>()
-		const camera = readViewport(this.canvas)
 		const project = (anchor: Anchor) => {
 			if (!('nodeId' in anchor)) return camera && screenPoint(anchor, view, camera)
 			const r = rects.get(anchor.nodeId) ?? this.rect(anchor.nodeId, view)
@@ -545,12 +629,12 @@ class ReviewView {
 			shown.add(id)
 			let el = this.markers.get(id)
 			if (!el) {
-				el = marker(this.layer, t?.messages[0] ?? owner, () => {
+				el = marker(this.scene, t?.messages[0] ?? owner, () => {
 					if (this.open && (this.open.threadId ?? 'draft') === id) {
 						this.close()
 						return
 					}
-					const live = this.board.threads.find(item => item.threadId === id)
+					const live = this.threads.get(id)
 					if (live) this.show(live.anchor, live)
 				})
 				if (t) {
@@ -562,9 +646,19 @@ class ReviewView {
 				}
 				this.markers.set(id, el)
 			}
-			el.setAttribute('aria-expanded', String(!!this.open && (this.open.threadId ?? 'draft') === id))
-			el.classList.toggle('is-quiet', !!t?.selectedOptionId && this.open?.threadId !== id)
-			place(el, clamp(x - 18, 0, view.width - 36), clamp(y - 18, 0, view.height - 36))
+			const expanded = !!this.open && (this.open.threadId ?? 'draft') === id
+			const quiet = !!t?.selectedOptionId && !expanded
+			const state = this.markerState.get(el)
+			if (state?.expanded !== expanded || state.quiet !== quiet) {
+				el.setAttribute('aria-expanded', String(expanded))
+				el.classList.toggle('is-quiet', quiet)
+				this.markerState.set(el, { expanded, quiet })
+				// The active pin must stay above the panel, outside the pan layer.
+				const parent = expanded ? this.layer : this.scene
+				if (el.parentElement !== parent) parent.appendChild(el)
+			}
+			place(el, clamp(x - 18, 0, view.width - 36) - (expanded ? 0 : this.offset.x),
+				clamp(y - 18, 0, view.height - 36) - (expanded ? 0 : this.offset.y))
 			if (this.peek?.id === id) {
 				const tip = this.peek.el
 				const pos = threadPosition(view, tip.getBoundingClientRect(), { x, y }, [], this.clearance(view))
@@ -572,17 +666,33 @@ class ReviewView {
 			}
 		}
 		for (const id of rects.keys()) for (const t of this.anchored.get(id) ?? []) render(t.anchor, t)
-		for (const t of this.freePins) render(t.anchor, t)
+		if (camera && this.freePins.length) {
+			const halfWidth = view.width / (2 * camera.scale), halfHeight = view.height / (2 * camera.scale)
+			let low = 0, high = this.freePins.length
+			while (low < high) {
+				const mid = (low + high) >>> 1
+				if (this.freePins[mid].point.x < camera.x - halfWidth) low = mid + 1
+				else high = mid
+			}
+			for (let i = low; i < this.freePins.length; i++) {
+				const { point, thread } = this.freePins[i]
+				if (point.x > camera.x + halfWidth) break
+				if (Math.abs(point.y - camera.y) <= halfHeight) render(point, thread)
+			}
+		}
 		if (this.open && !this.open.threadId) render(this.open.anchor)
 		for (const [id, el] of this.markers) if (!shown.has(id)) {
 			if (this.peek?.id === id) this.hidePreview()
 			el.remove()
 			this.markers.delete(id)
 		}
-		this.outline.hidden = true
-		if (!this.open) return
+		if (!this.open) {
+			if (!this.outline.hidden) this.outline.hidden = true
+			return
+		}
 		const { anchor, conversation } = this.open
 		if (missingAnchor(this.canvas, anchor)) {
+			this.outline.hidden = true
 			// Preserve access to history and deletion if a node really was removed.
 			// Never guess a replacement node or attach an orphan to the list.
 			conversation.panel.hidden = false
@@ -596,6 +706,7 @@ class ReviewView {
 		// Never substitute the list's position for an off-screen anchor while
 		// the viewport animates or Obsidian mounts a virtualized node.
 		if (!point || point.x < 0 || point.y < 0 || point.x > view.width || point.y > view.height) {
+			this.outline.hidden = true
 			conversation.panel.hidden = true
 			return
 		}
@@ -603,18 +714,21 @@ class ReviewView {
 		conversation.updateGrid()
 		const avoid: Rect[] = []
 		const thread = this.thread
+		let outline = false
 		for (const o of thread?.options ?? []) {
-			const r = this.rect(o.nodeId, view)
+			const r = rects.get(o.nodeId) ?? this.rect(o.nodeId, view)
 			if (!r) continue
 			avoid.push(r)
 			if (o.id === thread?.selectedOptionId) {
-				this.outline.hidden = false
-				this.outline.dataset.agent = thread.messages[0]?.agentKind ?? 'other'
-				this.outline.style.width = `${r.width}px`
-				this.outline.style.height = `${r.height}px`
+				outline = true
+				const kind = thread.messages[0]?.agentKind ?? 'other'
+				if (this.outline.dataset.agent !== kind) this.outline.dataset.agent = kind
+				if (this.outline.style.width !== `${r.width}px`) this.outline.style.width = `${r.width}px`
+				if (this.outline.style.height !== `${r.height}px`) this.outline.style.height = `${r.height}px`
 				place(this.outline, r.x, r.y)
 			}
 		}
+		if (this.outline.hidden === outline) this.outline.hidden = !outline
 		const pos = threadPosition(this.available(view), conversation.panel.getBoundingClientRect(), point, avoid, this.clearance(view))
 		place(conversation.panel, pos.x, pos.y)
 		const from = this.open.slideFrom
@@ -632,29 +746,54 @@ class ReviewView {
 		const shown = new Set<string>()
 		for (const [id, r] of rects) {
 			const node = this.canvas.nodes.get(id)
-			const kind = mediaKind(node)
-			if (!node || !kind || r.x < -12 || r.y < -10 || r.width < 42) continue
+			if (!node || r.width < 42 || r.height < 34) continue
 			const text = this.labels.get(id)
 			if (!text && !this.canvas.selection.has(node) && this.editor?.nodeId !== id) continue
+			let cached = this.kinds.get(node)
+			if (!cached || cached.path !== node.file?.path) {
+				cached = { path: node.file?.path, kind: mediaKind(node) }
+				this.kinds.set(node, cached)
+			}
+			const { kind } = cached
+			if (!kind) continue
+			const audio = kind === 'audio', editing = this.editor?.nodeId === id
+			// Reserve the top right of an audio card for playback options.
+			const scale = r.width / node.width
+			const width = Math.min(160, audio ? (node.width - 44) * Math.max(1, scale) - 12 : r.width - 20)
+			if (!editing && (width < 22 || (audio && node.height < 80))) continue
 			shown.add(id)
 			let el = this.captions.get(id)
 			if (!el) {
-				el = button(this.layer, 'caption', 'Edit caption', () => this.editCaption(id))
+				el = button(node.nodeEl, 'caption', 'Edit caption', () => this.editCaption(id))
+				isolateCaption(el)
 				this.captions.set(id, el)
+			} else if (el.parentElement !== node.nodeEl) {
+				// A virtualized file node may be remounted with the same ID.
+				node.nodeEl.appendChild(el)
 			}
-			el.classList.toggle('is-empty', !text)
-			el.classList.toggle('is-audio', kind === 'audio')
-			el.hidden = this.editor?.nodeId === id
-			el.title = text || 'Add caption'
-			if (el.textContent !== (text || 'Add caption…')) el.textContent = text || 'Add caption…'
-			const x = r.x + (kind === 'audio' ? 12 : 10)
-			el.style.maxWidth = `${Math.min(160, r.width - 20)}px`
-			place(el, x, r.y + 10)
+			const state = this.captionState.get(el)
+			if (!state || state.text !== text || state.audio !== audio || state.editing !== editing || state.width !== width) {
+				if (!state || state.text !== text) {
+					el.classList.toggle('is-empty', !text)
+					el.title = text || 'Add caption'
+					el.textContent = text || 'Add caption…'
+				}
+				if (state?.audio !== audio) el.classList.toggle('is-audio', audio)
+				if (state?.editing !== editing) el.hidden = editing
+				if (state?.width !== width) el.style.maxWidth = `${width}px`
+				this.captionState.set(el, { text, audio, editing, width })
+			}
 			if (this.editor?.nodeId === id) {
 				const input = this.editor.input
-				input.classList.toggle('is-audio', kind === 'audio')
-				input.style.maxWidth = `${Math.min(376, Math.max(32, view.width - x - 6))}px`
-				place(input, x, r.y + 10)
+				if (input.parentElement !== node.nodeEl) {
+					input.blur()
+					continue
+				}
+				input.classList.toggle('is-audio', audio)
+				const displayScale = audio ? Math.min(1, scale) : 1
+				const x = r.x + (audio ? 12 * displayScale : 10)
+				const limit = Math.min(376, Math.max(48, (view.width - x - 6) / displayScale))
+				if (input.style.maxWidth !== limit + 'px') input.style.maxWidth = limit + 'px'
 			}
 		}
 		for (const [id, el] of this.captions) if (!shown.has(id)) {
@@ -667,7 +806,10 @@ class ReviewView {
 	private editCaption(nodeId: string) {
 		this.editor?.input.blur()
 		const current = this.board.captions.find(c => c.nodeId === nodeId)
-		const input = element(this.layer, 'input', 'caption-input')
+		const host = this.canvas.nodes.get(nodeId)?.nodeEl
+		if (!host?.isConnected) return
+		const input = element(host, 'input', 'caption-input')
+		isolateCaption(input)
 		this.editor = { nodeId, input }
 		input.type = 'text'
 		input.setAttribute('aria-label', 'Caption')
@@ -708,6 +850,9 @@ class ReviewView {
 		this.resize.disconnect()
 		if (this.frame !== undefined) this.wrapper.ownerDocument.defaultView?.cancelAnimationFrame(this.frame)
 		this.mode(false)
+		this.editor?.input.remove()
+		for (const caption of this.captions.values()) caption.remove()
+		this.captions.clear()
 		this.layer.remove()
 		this.tool.remove()
 	}

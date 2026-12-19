@@ -2,7 +2,7 @@ import { Menu, Notice, setIcon } from 'obsidian'
 import type { App } from 'obsidian'
 import type { Canvas, CanvasNode } from './types/canvas-internal'
 import { bindMediaSeek, playbackPosition } from './media-playback'
-import { WaveformQueue } from './media-waveform'
+import { canDrawWaveform, WaveformQueue } from './media-waveform'
 
 function drawWave(slider: HTMLElement, bars: number[]) {
 	// Both layers use the same full-width path. Only the clip boundary moves.
@@ -44,20 +44,46 @@ function mountPlayer(
 	let disposed = false
 	let cancelWave: (() => void) | undefined
 	let waveTimer: number | undefined
+	let waveWanted = false
+	let waveRendered = false
 	let menu: Menu | undefined
+	const loadWave = () => {
+		if (!audio || disposed || waveRendered || cancelWave || !canDrawWaveform(media.duration)) return
+		// Visibility alone may reuse a cached envelope, never read a cold file.
+		if (!waveWanted && !waves.hasSamples) return
+		const data = node.getData()
+		const file = data.type === 'file' && app.vault.getFileByPath(data.file)
+		if (!file) return
+		const render = (bars: number[]) => {
+			if (disposed || waveRendered) return
+			waveRendered = true
+			drawWave(slider, bars)
+		}
+		const cached = waves.cached(file, node.width - 32)
+		if (cached) render(cached)
+		else if (waveWanted) cancelWave = waves.request(file, media.duration, node.width - 32, render)
+	}
+	const cancelHover = () => {
+		if (waveTimer !== undefined) win.clearTimeout(waveTimer)
+		waveTimer = undefined
+	}
 	const requestWave = () => {
-		if (!audio || cancelWave || waveTimer !== undefined || !(media.duration > 0 && Number.isFinite(media.duration))) return
-		// Do not decode an entire zoomed-out board, or a card briefly passing
-		// through the viewport during a pan. Retry on interaction or playback.
-		if (media.paused && node.width * (node.canvas.scale ?? 1) < 100) return
+		cancelHover()
+		waveWanted = true
+		loadWave()
+	}
+	const hover = () => {
+		if (waveRendered || cancelWave || waveTimer !== undefined || node.width * (node.canvas.scale ?? 1) < 100) return
 		waveTimer = win.setTimeout(() => {
 			waveTimer = undefined
-			const data = node.getData()
-			const file = data.type === 'file' && app.vault.getFileByPath(data.file)
-			if (file) cancelWave = waves.request(file, media.duration, node.width - 32, bars => drawWave(slider, bars))
+			requestWave()
 		}, 150)
 	}
+	let paintedTime = -1, paintedDuration = -1
 	const paint = (seconds: number) => {
+		if (seconds === paintedTime && media.duration === paintedDuration) return
+		paintedTime = seconds
+		paintedDuration = media.duration
 		const { current, fraction, label } = playbackPosition(seconds, media.duration)
 		slider.style.setProperty('--bragi-elapsed', `${fraction * 100}%`)
 		if (label !== time.textContent) {
@@ -86,8 +112,15 @@ function mountPlayer(
 			setIcon(toggle, active ? 'pause' : 'play')
 			toggle.setAttribute('aria-label', active ? 'Pause' : 'Play')
 		}
-		if (active && !tick) animate()
-		requestWave()
+		if (active && !tick) tick = win.requestAnimationFrame(animate)
+		if (!active && tick) {
+			win.cancelAnimationFrame(tick)
+			tick = 0
+		}
+		if (audio && !waveRendered && !cancelWave) {
+			if (active) requestWave()
+			else if (!event || event.type === 'durationchange' || event.type === 'loadedmetadata') loadWave()
+		}
 	}
 	const play = () => {
 		if (media.ended) media.currentTime = 0
@@ -117,7 +150,12 @@ function mountPlayer(
 		root.addEventListener(type, event => event.stopPropagation())
 	}
 	const stopSeek = bindMediaSeek(wrapper, slider, media, paint, play)
-	if (audio) node.nodeEl.addEventListener('pointerenter', requestWave)
+	if (audio) {
+		node.nodeEl.addEventListener('pointerenter', hover)
+		node.nodeEl.addEventListener('pointerleave', cancelHover)
+		root.addEventListener('focusin', requestWave)
+		root.addEventListener('pointerdown', requestWave, true)
+	}
 	const events = ['timeupdate', 'durationchange', 'loadedmetadata', 'seeking', 'seeked', 'play', 'pause', 'ended'] as const
 	for (const type of events) media.addEventListener(type, sync)
 	media.controls = false
@@ -127,8 +165,11 @@ function mountPlayer(
 		dispose() {
 			disposed = true
 			if (tick) win.cancelAnimationFrame(tick)
-			if (waveTimer !== undefined) win.clearTimeout(waveTimer)
-			node.nodeEl.removeEventListener('pointerenter', requestWave)
+			cancelHover()
+			node.nodeEl.removeEventListener('pointerenter', hover)
+			node.nodeEl.removeEventListener('pointerleave', cancelHover)
+			root.removeEventListener('focusin', requestWave)
+			root.removeEventListener('pointerdown', requestWave, true)
 			cancelWave?.()
 			for (const type of events) media.removeEventListener(type, sync)
 			stopSeek()

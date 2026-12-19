@@ -163,6 +163,10 @@ try {
 	note.updateNodeLabel('My notes')
 	assert.equal(note.labelEl.textContent, 'My notes')
 	assert.equal(note.nodeEl.classList.contains('bragi-media-node'), false)
+	const text = { id: 'prompt', nodeEl: { classList: classes() }, getData: () => ({ type: 'text' }) }
+	second.addNode(text)
+	assert.equal(text.nodeEl.classList.contains('bragi-text-node'), true)
+	assert.equal(note.nodeEl.classList.contains('bragi-text-node'), false)
 
 	first.canvasEl.changed()
 	assert.equal(first.zooming(), false, 'A pan retains the scale')
@@ -208,6 +212,7 @@ try {
 	manager.stop()
 	assert.equal(firstDrop.meta, undefined)
 	assert.equal(second.addNode, originalAdd)
+	assert.equal(text.nodeEl.classList.contains('bragi-text-node'), false)
 	assert.equal(second.win.listeners.size, 0)
 	assert.equal(FileNode.prototype.render, originalRender)
 

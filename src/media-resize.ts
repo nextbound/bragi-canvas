@@ -7,13 +7,19 @@ const corners = ['nw', 'ne', 'sw', 'se'] as const
 type Corner = typeof corners[number]
 const MIN_SIDE = 48
 
+// Leave room for the time, seek bar and caption. Smaller saved cards may
+// grow from their original size without jumping on the first pointer move.
+function minimumScale({ width, height }: Box, audio: boolean) {
+	return Math.min(1, Math.max((audio ? 160 : MIN_SIDE) / width, (audio ? 96 : MIN_SIDE) / height))
+}
+
 /** Project the pointer delta onto the original diagonal. Round the dimensions
  * before computing the origin because the host rounds all four fields. */
-export function resizedBox(start: Box, corner: Corner, dx: number, dy: number, scale: number): Box {
+export function resizedBox(start: Box, corner: Corner, dx: number, dy: number, scale: number, audio = false): Box {
 	const { width, height } = start
 	const west = corner.endsWith('w'), north = corner.startsWith('n')
 	const along = (west ? -dx : dx) * width + (north ? -dy : dy) * height
-	const factor = Math.max(Math.min(1, MIN_SIDE / Math.min(width, height)), 1 + along / scale / (width ** 2 + height ** 2))
+	const factor = Math.max(minimumScale(start, audio), 1 + along / scale / (width ** 2 + height ** 2))
 	return scaledBox(start, corner, factor)
 }
 
@@ -32,11 +38,11 @@ type Match = { peer: CanvasNode; before: Box; box: Box; distance: number }
 
 /** A proportional resize has just one degree of freedom. Index possible sizes
  * once on pointerdown so moves never measure or walk the canvas. */
-function resizeGuides(canvas: Canvas, node: CanvasNode, start: Box, corner: Corner, scale: number, layer: HTMLElement) {
+function resizeGuides(canvas: Canvas, node: CanvasNode, start: Box, corner: Corner, scale: number, layer: HTMLElement, audio: boolean) {
 	if (canvas.options?.snapToObjects === false) return
 	const west = corner.endsWith('w'), north = corner.startsWith('n')
 	const fixedX = start.x + (west ? start.width : 0), fixedY = start.y + (north ? start.height : 0)
-	const minimum = Math.min(MIN_SIDE, start.width, start.height)
+	const minimum = minimumScale(start, audio)
 	const matches = new Map<number, Match>()
 	for (const peer of canvas.getViewportNodes?.(true) ?? canvas.nodes.values()) {
 		if (peer === node || !peer.nodeEl?.isConnected || peer.width <= 0 || peer.height <= 0) continue
@@ -45,8 +51,8 @@ function resizeGuides(canvas: Canvas, node: CanvasNode, start: Box, corner: Corn
 		const distance = (x + width / 2 - fixedX) ** 2 + (y + height / 2 - fixedY) ** 2
 		if (!Number.isFinite(distance)) continue
 		const add = (factor: number) => {
+			if (factor < minimum) return
 			const box = scaledBox(start, corner, factor)
-			if (Math.min(box.width, box.height) < minimum) return
 			const key = Math.max(box.width, box.height)
 			const old = matches.get(key)
 			if (!old || distance < old.distance) matches.set(key, { peer, before, box, distance })
@@ -128,12 +134,13 @@ function resizeGuides(canvas: Canvas, node: CanvasNode, start: Box, corner: Corn
 
 export function beginResize(canvas: Canvas, node: CanvasNode, corner: Corner, down: PointerEvent, scale: number, layer?: HTMLElement) {
 	const start = snapshot(node)
-	const guides = layer && resizeGuides(canvas, node, start, corner, scale, layer)
+	const audio = node.nodeEl.classList.contains('bragi-audio-node')
+	const guides = layer && resizeGuides(canvas, node, start, corner, scale, layer, audio)
 	let finished = false
 	return {
 		move(event: PointerEvent) {
 			if (finished) return
-			const raw = resizedBox(start, corner, event.clientX - down.clientX, event.clientY - down.clientY, scale)
+			const raw = resizedBox(start, corner, event.clientX - down.clientX, event.clientY - down.clientY, scale, audio)
 			const box = guides?.snap(raw, event) ?? raw
 			if (!same(node, box)) node.moveAndResize(box)
 		},
@@ -174,8 +181,7 @@ export function watchMediaResize(canvas: Canvas, wrapper: HTMLElement, nodes: We
 	const host = canvas.nodeInteractionLayer
 	const syncPoints = () => {
 		const target = host?.target
-		host?.interactionEl?.classList.toggle('bragi-media-points', !!target &&
-			(target === local || target.nodeEl.classList.contains('bragi-audio-node')))
+		host?.interactionEl?.classList.toggle('bragi-media-points', !!target && target === local)
 	}
 	syncPoints()
 	const unpatch = host?.setTarget && around(host, {
@@ -187,7 +193,7 @@ export function watchMediaResize(canvas: Canvas, wrapper: HTMLElement, nodes: We
 	})
 	const valid = (node: CanvasNode) => !disposed && canvas.selection.size === 1 && canvas.selection.has(node)
 		&& canvas.nodes.get(node.id) === node && node.nodeEl.isConnected && wrapper.contains(node.nodeEl)
-		&& node.nodeEl.matches('.bragi-media-node:not(.bragi-audio-node, .bragi-generating, .bragi-generation-failed)')
+		&& node.nodeEl.matches('.bragi-media-node:not(.bragi-generating, .bragi-generation-failed)')
 		&& canEditCanvas(canvas, wrapper) && !node.isEditing && !!node.moveAndResize
 		&& node.width > 0 && node.height > 0 && Number.isFinite(canvas.scale) && (canvas.scale ?? 0) > 0
 

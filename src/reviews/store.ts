@@ -72,9 +72,9 @@ export class ReviewStore {
 				if (receipt.digest !== digest) throw new Error('Idempotency key already used for a different request.')
 				return result(base, receipt.id)
 			}
-			const b = structuredClone(base)
+			const b = { ...base }
 			const id = applyWrite(b, canvas, action, author)
-			if (key) b.receipts.push({ key, digest, id })
+			if (key) b.receipts = [...base.receipts, { key, digest, id }]
 			const data = { ...this.data, boards: [...this.data.boards.filter(old => old.path !== path), b] }
 			await this.persist(data)
 			this.data = data

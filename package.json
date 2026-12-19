@@ -70,6 +70,7 @@
     "test:canvas-generation-placement": "node scripts/verify-canvas-generation-placement.mjs",
     "test:multi-canvas": "node scripts/verify-multi-canvas.mjs",
     "test:reviews": "node scripts/verify-reviews.mjs",
+    "test:review-layout": "node scripts/verify-review-layout.mjs",
     "test:canvas-collaboration": "node scripts/verify-canvas-collaboration.mjs",
     "test:canvas-media": "node scripts/verify-canvas-media.mjs",
     "test:frame-media": "node scripts/verify-frame-media.mjs",

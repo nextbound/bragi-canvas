@@ -162,6 +162,10 @@ export class CanvasMedia {
 		const register = (node: CanvasNode) => {
 			const data = node.getData()
 			if (data.type === 'group') return frameColors.register(node)
+			if (data.type === 'text') {
+				node.nodeEl?.classList.add('bragi-text-node')
+				return
+			}
 			if (data.type !== 'file') return
 			this.patchFileNode(node)
 			this.decorate(node, info, data)
@@ -190,7 +194,10 @@ export class CanvasMedia {
 				stopHover()
 				stopZoom?.()
 				info.close()
-				for (const node of canvas.nodes.values()) this.clear(node, info)
+				for (const node of canvas.nodes.values()) {
+					node.nodeEl?.classList.remove('bragi-text-node')
+					this.clear(node, info)
+				}
 			},
 		}
 	}

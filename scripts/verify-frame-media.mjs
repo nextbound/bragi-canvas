@@ -138,8 +138,18 @@ async function frameAppearanceChecks() {
 		assert.match(menu, /background: var\(--bragi-surface\)/)
 		assert.doesNotMatch(menu, /max-width:\s*100%/)
 		const style = new win.CSSStyleSheet()
-		style.replaceSync(css)
+		style.replaceSync('.canvas-node.is-themed .canvas-node-content, .canvas-node-placeholder { background-color: red; } ' + css)
 		doc.adoptedStyleSheets = [style]
+		for (const kind of ['bragi-text-node', 'bragi-audio-node']) {
+			const card = wrapper.appendChild(doc.createElement('div'))
+			card.className = 'canvas-node is-themed ' + kind
+			for (const cls of ['canvas-node-content', 'canvas-node-placeholder']) {
+				const content = card.appendChild(doc.createElement('div'))
+				content.className = cls
+				assert.equal(win.getComputedStyle(content).backgroundColor, 'transparent')
+			}
+			card.remove()
+		}
 		const toolbar = wrapper.appendChild(doc.createElement('div'))
 		toolbar.className = 'bragi-canvas-menu'
 		const item = cls => {
@@ -267,7 +277,10 @@ function resizeChecks() {
 	const { canvas, wrapper, layer, flush, observers, win } = board()
 	const nodeEl = element()
 	nodeEl.closest = key => key === '.canvas-wrapper' ? wrapper : key === '.canvas-node' ? nodeEl : null
-	nodeEl.matches = () => !nodeEl.audio
+	nodeEl.matches = selector => {
+		if (selector.startsWith('.bragi-media-node:not(')) return !selector.includes('.bragi-audio-node')
+		return false
+	}
 	const node = { ...start, id: 'shot', nodeEl, moveAndResize(box) { Object.assign(this, box) } }
 	canvas.nodes.set(node.id, node)
 	canvas.selection.add(node)
@@ -275,11 +288,25 @@ function resizeChecks() {
 	const press = () => { wrapper.fire('pointerdown', { target: nodeEl }); flush() }
 	flush()
 	assert.equal(layer.children.length, 0, 'Programmatic selection creates no handles')
-	nodeEl.audio = true
+	nodeEl.classList.add('bragi-audio-node')
+	node.height = 144
 	press()
-	assert.equal(layer.children.length, 0, 'Audio has no corner targets')
-	nodeEl.audio = false
+	assert.equal(layer.children[0].children.length, 4)
+	for (const handle of layer.children[0].children) {
+		handle.fire('pointerdown')
+		handle.fire('pointermove', { clientX: 80, clientY: 25 })
+		assert.notEqual(node.width, 400)
+		assert.ok(Math.abs(node.height - node.width * 144 / 400) < 1)
+		wrapper.fire('keydown', { key: 'Escape' })
+		assert.equal(node.width, 400)
+		assert.equal(node.height, 144)
+	}
+	assert.equal(tools.resizedBox(node, 'se', -900, -900, 1, true).height, 96)
+	assert.equal(tools.resizedBox({ ...node, height: 72 }, 'se', -900, -900, 1, true).height, 72)
+	nodeEl.classList.remove('bragi-audio-node')
+	node.height = start.height
 	canvas.selection.add({})
+	observers[0].changed()
 	press()
 	assert.equal(layer.children.length, 0, 'Multiple selection stays native')
 	canvas.selection = new Set([node])
@@ -401,7 +428,7 @@ function resizeGuideChecks() {
 	}
 }
 
-function playerChecks() {
+async function playerChecks() {
 	const { wrapper, canvas, win, frames } = board()
 	const nodeEl = element(), containerEl = element()
 	const media = Object.assign(element(), {
@@ -417,7 +444,11 @@ function playerChecks() {
 	const timers = new Set()
 	win.setTimeout = fn => { timers.add(fn); return fn }
 	win.clearTimeout = fn => timers.delete(fn)
-	const stop = tools.watchMediaPlayers({}, canvas, wrapper, new WeakMap([[nodeEl, node]]))
+	const file = { path: 'instrument.wav', stat: { size: 4000, mtime: 20 } }
+	node.getData = () => ({ type: 'file', file: file.path })
+	let reads = 0
+	const app = { vault: { getFileByPath: () => file, readBinary() { reads++; return new ArrayBuffer(2) } } }
+	const stop = tools.watchMediaPlayers(app, canvas, wrapper, new WeakMap([[nodeEl, node]]))
 	assert.equal(containerEl.children.length, 0)
 	const visible = isIntersecting => win.visibility([{ target: nodeEl, isIntersecting }])
 	visible(true)
@@ -463,6 +494,31 @@ function playerChecks() {
 	visible(false)
 	assert.equal(media.controls, true)
 	assert.equal(containerEl.children.length + media.listeners.size + timers.size + frames.size, 0)
+	globalThis.OfflineAudioContext = class {
+		decodeAudioData() {
+			return { duration: 20, length: 64, numberOfChannels: 1, getChannelData: () => new Float32Array(64) }
+		}
+	}
+	media.duration = 20
+	media.paused = true
+	visible(true)
+	media.fire('loadedmetadata')
+	assert.equal(timers.size + reads, 0, 'Visibility and metadata alone do not request audio')
+	nodeEl.fire('pointerenter')
+	assert.equal(timers.size, 1)
+	nodeEl.fire('pointerleave')
+	assert.equal(timers.size + reads, 0, 'A passing pointer does not trigger a read')
+	containerEl.children[0].fire('focusin')
+	await new Promise(resolve => setImmediate(resolve))
+	assert.equal(reads, 1)
+	assert.ok(containerEl.children[0].children[0].classList.contains('has-waveform'))
+	visible(false)
+	node.width = 600
+	visible(true)
+	assert.ok(containerEl.children[0].children[0].classList.contains('has-waveform'))
+	assert.equal(reads, 1)
+	visible(false)
+	delete globalThis.OfflineAudioContext
 	media.tagName = 'VIDEO'
 	visible(true)
 	assert.ok(containerEl.children[0].classList.contains('is-video'))
@@ -499,10 +555,18 @@ async function waveChecks() {
 	assert.equal(results[0].length, 80)
 	assert.equal(results[0][0], 1)
 	assert.equal(results[0][79], 17)
-	queue.request(file, 32, 300, draw)
+	for (let i = 1; i < 25; i++) queue.request({ ...file, path: i + '.ogg' }, 32, 240, draw)
+	await drain()
+	assert.equal(reads, 25)
+	for (let i = 0; i < 25; i++) queue.request(i ? { ...file, path: i + '.ogg' } : file, 32, 300, draw)
+	await drain()
+	assert.equal(reads, 25, 'Changing width and revisiting 25 recordings must reuse samples')
+	assert.equal(results.at(-1).length, 100)
+	const beforeDisposal = results.length
+	queue.request({ ...file, path: 'disposed.ogg' }, 32, 300, draw)
 	queue.dispose()
 	await drain()
-	assert.equal(results.length, 2, 'An in-flight decode cannot paint after disposal')
+	assert.equal(results.length, beforeDisposal, 'An in-flight decode cannot paint after disposal')
 	delete globalThis.OfflineAudioContext
 }
 
@@ -511,7 +575,7 @@ try {
 	frameChecks()
 	resizeChecks()
 	resizeGuideChecks()
-	playerChecks()
+	await playerChecks()
 	await waveChecks()
 	const css = readFileSync('src/canvas-frame-media.css', 'utf8')
 	for (const rule of ['stroke-dasharray: calc(4px * var(--bragi-inverse-scale)) calc(4px * var(--bragi-inverse-scale))',

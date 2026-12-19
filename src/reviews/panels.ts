@@ -35,13 +35,14 @@ function avatar(parent: HTMLElement, author: ReviewAuthor) {
 	el.classList.add('bragi-review-avatar')
 }
 
+const dayFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
+const timeFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
+
 function authorRow(parent: HTMLElement, author: ReviewAuthor, time: number) {
 	const row = element(parent, 'span', 'author')
 	avatar(row, author)
 	element(row, 'span', 'name', author.name)
-	const date = new Date(time)
-	const day = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-	element(row, 'span', 'date', `${day}, ${date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`)
+	element(row, 'span', 'date', `${dayFormat.format(time)}, ${timeFormat.format(time)}`)
 	return row
 }
 
@@ -80,9 +81,13 @@ export function createList(layer: HTMLElement, open: (t: Thread) => void) {
 	element(hint, 'span', 'label', 'Click to comment')
 	element(hint, 'span', 'key', 'Esc')
 	const list = element(layer, 'div', 'list')
-	const collapse = (on: boolean) => {
+	let collapsed = false
+	let latest: { threads: Thread[]; canvas: Canvas } | undefined
+	function collapse(on: boolean) {
+		collapsed = on
 		list.classList.toggle('is-collapsed', on)
 		title.setAttribute('aria-expanded', String(!on))
+		if (latest) render()
 	}
 	const title = button(list, 'title', null, () => collapse(!list.classList.contains('is-collapsed')))
 	collapse(false)
@@ -92,49 +97,77 @@ export function createList(layer: HTMLElement, open: (t: Thread) => void) {
 	setIcon(element(title, 'span', 'chevron'), 'chevron-down')
 	const rows = element(list, 'div', 'rows')
 	let active: string | undefined
-	const items = new Map<string, HTMLElement>()
-	const syncTargets = (board: Board, canvas: Canvas) => {
-		for (const t of board.threads) {
-			const item = items.get(t.threadId)
-			const missing = missingAnchor(canvas, t.anchor)
-			if (!item || item.dataset.missing === String(missing)) continue
-			item.dataset.missing = String(missing)
-			item.replaceChildren()
-			summary(item, t, missing)
-		}
+	const items = new Map<string, { el: HTMLElement; thread: Thread }>()
+	let empty: HTMLElement | undefined
+	function updateRow(el: HTMLElement, t: Thread, canvas: Canvas, changed: boolean) {
+		const missing = missingAnchor(canvas, t.anchor)
+		if (!changed && el.dataset.missing === String(missing)) return
+		el.dataset.missing = String(missing)
+		el.replaceChildren()
+		summary(el, t, missing)
 	}
-	return {
-		list,
-		collapse,
-		syncTargets,
-		setActive(id?: string) {
-			if (active) items.get(active)?.removeAttribute('aria-current')
-			active = id
-			if (active) items.get(active)?.setAttribute('aria-current', 'true')
-		},
-		remove() { list.remove(); hint.remove() },
-		refresh(board: Board, canvas: Canvas) {
-			const authors = participants(board.threads)
-			count.textContent = String(board.threads.length)
+	function render() {
+		if (!latest) return
+		const { threads, canvas } = latest
+		if (collapsed) {
+			const authors = participants(threads)
 			people.replaceChildren()
 			for (const author of authors.slice(0, 3)) avatar(people, author)
 			if (authors.length > 3) element(people, 'span', 'overflow', `+${authors.length - 3}`)
 			list.style.setProperty('--bragi-list-width', `${127 + (authors.length ? 14 + Math.min(4, authors.length) * 19 : 0)}px`)
-			const scroll = rows.scrollTop
-			items.clear()
-			rows.replaceChildren()
-			const threads = [...board.threads].sort((a, b) => b.sequence - a.sequence)
-			if (!threads.length) {
-				const empty = element(rows, 'div', 'empty', 'No comments yet')
-				element(empty, 'span', 'date', 'Click to comment')
+			return
+		}
+		const scroll = rows.scrollTop
+		const keep = new Set(threads.map(t => t.threadId))
+		for (const [id, item] of items) if (!keep.has(id)) {
+			item.el.remove()
+			items.delete(id)
+		}
+		if (!threads.length && !empty) {
+			empty = element(rows, 'div', 'empty', 'No comments yet')
+			element(empty, 'span', 'date', 'Click to comment')
+		} else if (threads.length && empty) {
+			empty.remove()
+			empty = undefined
+		}
+		const ordered = [...threads].sort((a, b) => b.sequence - a.sequence)
+		for (const [index, t] of ordered.entries()) {
+			const id = t.threadId
+			let item = items.get(id)
+			const changed = item?.thread !== t
+			if (!item) {
+				const el = button(rows, 'item', null, () => {
+					const current = items.get(id)
+					if (current) open(current.thread)
+				})
+				item = { el, thread: t }
+				items.set(id, item)
+				if (active === id) el.setAttribute('aria-current', 'true')
 			}
-			for (const t of threads) {
-				const item = button(rows, 'item', null, () => open(t))
-				items.set(t.threadId, item)
-				if (active === t.threadId) item.setAttribute('aria-current', 'true')
-			}
-			syncTargets(board, canvas)
-			rows.scrollTop = scroll
+			item.thread = t
+			if (rows.children[index] !== item.el) rows.insertBefore(item.el, rows.children[index] ?? null)
+			updateRow(item.el, t, canvas, changed)
+		}
+		rows.scrollTop = scroll
+	}
+	return {
+		list,
+		collapse,
+		syncTargets() {
+			if (!latest || collapsed) return
+			for (const { el, thread } of items.values()) updateRow(el, thread, latest.canvas, false)
+		},
+		setActive(id?: string) {
+			if (active) items.get(active)?.el.removeAttribute('aria-current')
+			active = id
+			if (active) items.get(active)?.el.setAttribute('aria-current', 'true')
+		},
+		remove() { list.remove(); hint.remove() },
+		refresh(board: Board, canvas: Canvas) {
+			if (latest?.threads === board.threads && latest.canvas === canvas) return
+			latest = { threads: board.threads, canvas }
+			if (count.textContent !== String(board.threads.length)) count.textContent = String(board.threads.length)
+			render()
 		},
 	}
 }
@@ -252,6 +285,15 @@ export class Conversation {
 	}
 
 	refresh(board: Board, thread?: Thread) {
+		if (board !== this.board && this.thread === thread) {
+			const captionsChanged = board.captions !== this.board.captions
+			this.board = board
+			if (captionsChanged && this.choosing) {
+				this.gridKey = ''
+				this.updateGrid()
+			}
+			return
+		}
 		this.board = board
 		this.panel.dataset.agent = thread?.messages[0]?.agentKind ?? 'other'
 		// A new reply invalidates the deletion the owner was about to confirm.
@@ -266,7 +308,7 @@ export class Conversation {
 				const row = authorRow(this.history, m, m.createdAt)
 				if (m === lastChoice && !this.editing) button(row, 'control', 'Change choice', () => {
 					this.editing = true
-					this.refresh(board, thread)
+					this.refresh(this.board, this.thread)
 				}, 'pencil')
 				element(this.history, 'div', 'message', m.text)
 			}

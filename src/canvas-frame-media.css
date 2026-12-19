@@ -216,7 +216,17 @@
 	background-color: var(--bragi-surface);
 }
 
-.bragi-frame-media .bragi-audio-node:not(.is-selected, .is-focused, :hover) .canvas-node-container::before {
+/* Native Canvas tints both the normal content and its zoomed-out preview.
+   Leave notes, groups and generation placeholders under their own rules. */
+.bragi-frame-media .canvas-node:is(.bragi-text-node, .bragi-audio-node).is-themed:not(.bragi-generating, .bragi-generation-failed) :is(.canvas-node-content, .canvas-node-placeholder) {
+	background-color: transparent;
+}
+
+.bragi-frame-media .canvas-node:is(.bragi-text-node, .bragi-audio-node).is-themed:not(.bragi-generating, .bragi-generation-failed, .bragi-inline-tool-target) .canvas-node-container::before {
+	border: 2px solid var(--canvas-color);
+}
+
+.bragi-frame-media .bragi-audio-node:not(.is-themed, .is-selected, .is-focused, :hover) .canvas-node-container::before {
 	border: 1px solid var(--bragi-node-border);
 }
 

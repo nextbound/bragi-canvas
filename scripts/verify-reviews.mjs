@@ -121,9 +121,12 @@ try {
 	assert.equal((await store.agent(target, create, agent, 'ask')).threadId, threadId)
 	await assert.rejects(store.agent(target, { ...create, text: 'Different' }, agent, 'ask'), /already used/)
 	const cursor = changes(board(), canvas, undefined, 1).nextCursor
+	const beforeCaptions = board()
 	await Promise.all([a, b, c].map(node => store.local(target, {
 		kind: 'caption', nodeId: node.id, expectedRevision: 0, text: node.id.toUpperCase(),
 	})))
+	assert.equal(board().threads, beforeCaptions.threads, 'Caption writes share untouched threads')
+	assert.equal(beforeCaptions.captions.length, 0)
 	const page = changes(board(), canvas, cursor, 2)
 	assert.equal(page.hasMore, true)
 	assert.equal(changes(board(), canvas, page.nextCursor, 2).changes.length, 1)
@@ -136,6 +139,8 @@ try {
 	await flush()
 	assert.equal(all('.bragi-review-caption').length, 4)
 	assert.equal(q('.is-audio').textContent, 'C')
+	assert.equal(q('.is-audio').parentElement, c.nodeEl)
+	assert.equal(win.getComputedStyle(q('.bragi-review-caption')).fontWeight, '400')
 	oldMenu.remove()
 	menu()
 	await win.happyDOM.waitUntilComplete()
@@ -148,7 +153,7 @@ try {
 	assert.deepEqual(size('.bragi-review-tool'), ['32px', '32px'])
 	assert.deepEqual(size('.bragi-review-bubble'), ['24px', '24px'])
 	assert.deepEqual(size('.bragi-review-marker'), ['36px', '36px'])
-	assert.ok(q('.bragi-review-marker .bragi-avatar[data-agent=codex] img'))
+	assert.deepEqual(size('.bragi-review-marker .bragi-avatar[data-agent=codex] img'), ['11px', '11px'])
 	assert.match(q('.bragi-review-bubble').style.getPropertyValue('--bragi-comment-icon'), /stroke-width=\\"1\.375\\"/)
 	const other = doc.body.appendChild(doc.createElement('input'))
 	press('c', other)
@@ -279,7 +284,7 @@ try {
 	q('.bragi-review-title').click()
 	assert.equal(q('.bragi-review-title').getAttribute('aria-expanded'), 'false')
 	assert.equal(all('.bragi-review-people .bragi-review-avatar').length, 1)
-	assert.ok(q('.bragi-review-people .bragi-avatar[data-agent=codex]'))
+	assert.deepEqual(size('.bragi-review-people .bragi-avatar[data-agent=codex] img'), ['11px', '11px'])
 	wrapper.dispatchEvent(new win.CustomEvent('bragi:comment-exit'))
 	assert.equal(q('.bragi-review-list'), null)
 	assert.equal(wrapper.style.getPropertyValue('--bragi-comment-cursor'), '')
@@ -297,7 +302,7 @@ try {
 	assert.equal(getThread().selectedOptionId, null)
 	assert.equal(all('.bragi-review-message img').length, 0)
 	assert.equal(all('.bragi-review-history img').length, 2)
-	assert.ok(q('.bragi-review-history .bragi-avatar[data-agent=local] img'))
+	assert.deepEqual(size('.bragi-review-history .bragi-avatar[data-agent=local] img'), ['11px', '11px'])
 	assert.equal(all('.bragi-review-message').at(-1).textContent, 'Hold <img src=x> a beat.')
 	clickNode(a.nodeEl, true)
 	for (const cls of ['canvas-node-resizer', 'canvas-node-connection-point', 'canvas-interaction-path',
@@ -337,6 +342,8 @@ try {
 	b.x = 20
 	const editB = () => all('.bragi-review-caption').find(el => el.textContent === 'B').click()
 	editB()
+	assert.equal(q('input').parentElement, b.nodeEl)
+	assert.equal(win.getComputedStyle(b.nodeEl.querySelector('button.bragi-review-caption')).display, 'none')
 	q('input').dispatchEvent(new win.Event('compositionstart'))
 	press('Enter', q('input'))
 	assert.ok(q('input'))
@@ -394,6 +401,9 @@ try {
 	assert.equal(q('.bragi-review-item .bragi-review-status').textContent, '1 reply')
 	q('.bragi-review-title').click()
 	assert.equal(all('.bragi-review-people .bragi-review-avatar').length, 0)
+	const frozenRow = q('.bragi-review-item')
+	const frozenSummary = q('.bragi-review-item .bragi-review-status')
+	const beforeReplies = getThread()
 	for (let i = 1; i <= 4; i++) {
 		await store.agent(target, {
 			kind: 'reply', threadId: getThread().threadId, expectedRevision: getThread().revision, text: 'Following',
@@ -401,7 +411,12 @@ try {
 	}
 	assert.equal(all('.bragi-review-people .bragi-review-avatar').length, 3)
 	assert.equal(q('.bragi-review-overflow').textContent, '+2')
+	assert.equal(beforeReplies.messages.length, 2, 'Published messages are immutable')
+	assert.equal(q('.bragi-review-item .bragi-review-status'), frozenSummary, 'Collapsed rows are not rebuilt')
+	q('.bragi-review-title').click()
+	assert.equal(q('.bragi-review-item'), frozenRow)
 	assert.equal(q('.bragi-review-item .bragi-review-status').textContent, '5 replies')
+	q('.bragi-review-title').click()
 	// A second pin on the background is fixed to the board, not the screen.
 	const nodesBefore = canvas.nodes.size
 	clickNode(canvasEl, true)
@@ -427,6 +442,10 @@ try {
 	const animate = win.HTMLElement.prototype.animate
 	win.HTMLElement.prototype.animate = (keyframes, settings) => slides.push({ keyframes, settings })
 	q('.bragi-review-title').click()
+	assert.equal(all('.bragi-review-item')[1], frozenRow, 'A new thread preserves existing rows and order')
+	const unchangedSummary = frozenRow.querySelector('.bragi-review-status')
+	await store.local(target, { kind: 'caption', nodeId: 'c', text: 'New audio label', expectedRevision: 1 })
+	assert.equal(frozenRow.querySelector('.bragi-review-status'), unchangedSummary)
 	q('.bragi-review-panel').getBoundingClientRect = () => new win.DOMRect(420, 218, 336, 210)
 	all('.bragi-review-item')[1].click()
 	assert.equal(slides.length, 1)
@@ -458,6 +477,18 @@ try {
 	const broken = new ReviewStore(async () => { throw new Error('Disk full') })
 	await assert.rejects(broken.local(target, create), /Disk full/)
 	assert.equal(broken.board(path).threads.length, 0)
+	broken.restore(disk._reviews)
+	const published = broken.board(path)
+	const prior = structuredClone(published)
+	const original = published.threads[0]
+	for (const action of [
+		{ kind: 'reply', threadId: original.threadId, expectedRevision: original.revision, text: 'Not saved' },
+		{ kind: 'delete', threadId: original.threadId, expectedRevision: original.revision },
+		{ kind: 'caption', nodeId: 'a', text: 'Not saved', expectedRevision: 2 },
+	]) {
+		await assert.rejects(broken.local(target, action), /Disk full/)
+		assert.deepEqual(broken.board(path), prior)
+	}
 	broken.restore({ version: 2 })
 	assert.throws(() => broken.board(path), /unavailable/)
 	console.log('Reviews: DOM, composer, choice identity, media captions, persistence, retries, pagination and tombstones passed.')

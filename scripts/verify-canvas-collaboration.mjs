@@ -143,6 +143,8 @@ try {
 		assert.equal(read(selector).borderRadius, '14px', selector)
 	}
 	assert.equal(read('.bragi-file-trigger').width, '46px')
+	assert.equal(read('.bragi-people').paddingLeft, '8px')
+	assert.equal(read('.bragi-people').paddingRight, '8px')
 	const tray = read('.bragi-view-controls')
 	assert.equal(tray.width, '217px')
 	for (const inset of [tray.paddingLeft, tray.paddingRight, tray.paddingTop, tray.paddingBottom]) {
@@ -262,7 +264,13 @@ try {
 	const codex = () => one('.bragi-stack [data-agent="codex"]').parentElement
 	codex().dispatchEvent(new Event('pointerenter'))
 	tick()
-	assert.ok(one('.bragi-agent-marker.is-node'))
+	const marker = one('.bragi-agent-marker.is-node')
+	assert.ok(marker)
+	const updates = new MutationObserver(() => {})
+	updates.observe(marker, { attributes: true })
+	for (let i = 0; i < 120; i++) tick()
+	assert.equal(updates.takeRecords().length, 0, 'Stationary markers must not rewrite styles or classes')
+	updates.disconnect()
 	assert.equal(a.canvas.frames, 0)
 	codex().click()
 	tick()

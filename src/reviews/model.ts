@@ -83,7 +83,8 @@ function requireNode(canvas: Canvas, id: string) {
 	if (!canvas.nodes.has(id)) throw new Error(`Node unavailable: ${id}`)
 }
 
-// Mutate a private draft only. Review decisions never touch the graph or a task queue.
+// The store supplies a shallow draft. Replace only the touched collection and
+// record: published snapshots must stay unchanged even if persistence fails.
 export function applyWrite(b: Board, canvas: Canvas, action: ReviewWrite, author: ReviewAuthor): string {
 	const now = Date.now()
 	const next = { sequence: ++b.sequence, updatedAt: now }
@@ -91,11 +92,11 @@ export function applyWrite(b: Board, canvas: Canvas, action: ReviewWrite, author
 	if (action.kind === 'caption') {
 		const { nodeId } = action
 		if (!mediaKind(canvas.nodes.get(nodeId))) throw new Error('Caption requires an image, video or audio node.')
-		const previous = b.captions.find(c => c.nodeId === nodeId)
-		checkRevision(previous?.revision ?? 0, action.expectedRevision)
+		const index = b.captions.findIndex(c => c.nodeId === nodeId)
+		checkRevision(b.captions[index]?.revision ?? 0, action.expectedRevision)
 		const value = { ...next, nodeId, authorId: author.authorId, text: captionText.parse(action.text), revision: action.expectedRevision + 1 }
-		if (previous) Object.assign(previous, value)
-		else b.captions.push(value)
+		b.captions = b.captions.slice()
+		b.captions[index < 0 ? b.captions.length : index] = value
 		return nodeId
 	}
 	if (action.kind === 'create') {
@@ -104,7 +105,7 @@ export function applyWrite(b: Board, canvas: Canvas, action: ReviewWrite, author
 		const candidates = action.options ? options.parse(action.options) : []
 		if (new Set(candidates.map(c => c.nodeId)).size !== candidates.length) throw new Error('Use distinct candidate nodes.')
 		const threadId = crypto.randomUUID()
-		b.threads.push({
+		b.threads = [...b.threads, {
 			...next, threadId, revision: 1, anchor: target, messages: [post(action.text)], selectedOptionId: null,
 			options: candidates.map(({ nodeId, label }) => {
 				requireNode(canvas, nodeId)
@@ -112,19 +113,23 @@ export function applyWrite(b: Board, canvas: Canvas, action: ReviewWrite, author
 				if (!labelSnapshot) throw new Error(`Supply a label or set a caption for ${nodeId}.`)
 				return { id: crypto.randomUUID(), nodeId, labelSnapshot }
 			}),
-		})
+		}]
 		return threadId
 	}
-	const t = b.threads.find(t => t.threadId === action.threadId)
-	if (!t) throw new Error('Thread unavailable. Read the latest changes.')
-	checkRevision(t.revision, action.expectedRevision)
-	Object.assign(t, next)
-	t.revision++
+	const index = b.threads.findIndex(t => t.threadId === action.threadId)
+	const previous = b.threads[index]
+	if (!previous) throw new Error('Thread unavailable. Read the latest changes.')
+	checkRevision(previous.revision, action.expectedRevision)
+	const t = { ...previous, ...next, revision: previous.revision + 1 }
+	b.threads = b.threads.slice()
+	if (action.kind === 'delete') {
+		b.threads.splice(index, 1)
+		b.deleted = [...b.deleted, { ...next, revision: t.revision, threadId: t.threadId }]
+		return t.threadId
+	}
+	b.threads[index] = t
 	if (action.kind === 'reply') {
-		t.messages.push(post(action.text))
-	} else if (action.kind === 'delete') {
-		b.threads.splice(b.threads.indexOf(t), 1)
-		b.deleted.push({ ...next, revision: t.revision, threadId: t.threadId })
+		t.messages = [...t.messages, post(action.text)]
 	} else {
 		if ('nodeId' in t.anchor) requireNode(canvas, t.anchor.nodeId)
 		const option = t.options.find(o => o.id === action.optionId)
@@ -132,10 +137,10 @@ export function applyWrite(b: Board, canvas: Canvas, action: ReviewWrite, author
 		requireNode(canvas, option.nodeId)
 		const labelSnapshot = optionLabel(b, option)
 		t.selectedOptionId = option.id
-		t.messages.push({
+		t.messages = [...t.messages, {
 			...post(labelSnapshot),
 			choice: { optionId: option.id, nodeId: option.nodeId, labelSnapshot },
-		})
+		}]
 	}
 	return t.threadId
 }

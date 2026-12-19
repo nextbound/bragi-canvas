@@ -1431,7 +1431,7 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 
 .bragi-people {
 	position: relative;
-	padding: 0 5px;
+	padding: 0 8px;
 }
 
 .bragi-chrome .bragi-face {
@@ -1463,14 +1463,10 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	background: var(--bragi-agent);
 }
 
-.bragi-avatar img {
-	width: 14px;
-	height: 14px;
-	object-fit: contain;
-}
+.bragi-avatar img { object-fit: contain; }
 
 .bragi-face .bragi-avatar { width: 25px; height: 25px; }
-.bragi-chrome .bragi-avatar :is(img, .svg-icon) {
+:is(.bragi-chrome, .bragi-review-layer) .bragi-avatar :is(img, .svg-icon) {
 	width: 11px;
 	height: 11px;
 	max-width: 11px;
@@ -4409,19 +4405,27 @@ button.bragi-remove-key {
 }
 
 :is(.bragi-inline-tool-mode, .bragi-annotation-mode) .bragi-review-layer,
-.bragi-review-layer > .bragi-review-caption[hidden],
+:is(.bragi-inline-tool-mode, .bragi-annotation-mode) .canvas-node > :is(.bragi-review-caption, .bragi-review-caption-input),
+.canvas-node > button.bragi-review-caption[hidden],
 .bragi-review-layer [hidden],
 .bragi-review-panel.is-confirming > :not(.bragi-review-header, .bragi-review-confirm),
 .bragi-review-panel.is-confirming .bragi-review-header .bragi-review-control:first-of-type {
 	display: none;
 }
 
-.bragi-review-layer > * {
+.bragi-review-layer > *,
+.bragi-review-scene > * {
 	position: absolute;
 	top: 0;
 	left: 0;
 	box-sizing: border-box;
 	pointer-events: auto;
+}
+
+.bragi-review-layer > .bragi-review-scene {
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
 }
 
 .bragi-review-layer button {
@@ -4639,7 +4643,7 @@ button.bragi-remove-key {
 .bragi-review-preview,
 .bragi-review-status,
 .bragi-review-layer .bragi-review-option,
-.bragi-review-layer .bragi-review-caption {
+.canvas-node > .bragi-review-caption {
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -4684,11 +4688,6 @@ button.bragi-remove-key {
 .bragi-review-layer .svg-icon {
 	width: 16px;
 	height: 16px;
-}
-
-.bragi-review-avatar .svg-icon {
-	width: 19.5px;
-	height: 19.5px;
 }
 
 .bragi-review-layer .bragi-review-marker {
@@ -4893,9 +4892,18 @@ button.bragi-remove-key {
 	background: color-mix(in srgb, var(--bragi-danger) 12%, transparent);
 }
 
-.bragi-review-layer button.bragi-review-caption,
-.bragi-review-layer input.bragi-review-caption-input {
+/* The node owns pan and drag. Cancel just its zoom to keep text legible. */
+.canvas-node > button.bragi-review-caption,
+.canvas-node > input.bragi-review-caption-input {
+	--bragi-caption-scale: calc(var(--zoom-multiplier, 1) * var(--zoom-multiplier, 1));
+	position: absolute;
+	transform-origin: top left;
+	transform: scale(var(--bragi-caption-scale));
+	top: calc(10px * var(--bragi-caption-scale));
+	left: calc(10px * var(--bragi-caption-scale));
+	z-index: 3;
 	display: block;
+	box-sizing: border-box;
 	height: 24px;
 	max-width: 160px;
 	width: max-content;
@@ -4905,23 +4913,33 @@ button.bragi-remove-key {
 	border: none;
 	box-shadow: none;
 	color: var(--bragi-text);
-	font: 500 12px/16px var(--font-interface);
+	font-family: var(--font-interface);
+	font-size: 12px;
+	font-weight: 400;
+	line-height: 16px;
 }
 
-.bragi-review-layer :is(button.bragi-review-caption, input.bragi-review-caption-input).is-audio {
+.canvas-node > button.bragi-review-caption {
+	cursor: pointer;
+	text-align: start;
+}
+
+.canvas-node > :is(button.bragi-review-caption, input.bragi-review-caption-input).is-audio {
+	/* Keep the label above the waveform as the audio controls shrink. */
+	--bragi-caption-scale: min(1, calc(var(--zoom-multiplier, 1) * var(--zoom-multiplier, 1)));
+	left: calc(12px * var(--bragi-caption-scale));
 	background: var(--bragi-surface-muted);
 }
 
-.bragi-review-layer .bragi-review-caption.is-empty {
+.canvas-node > .bragi-review-caption.is-empty {
 	color: var(--bragi-text-muted);
 }
 
-.bragi-review-layer input.bragi-review-caption-input:focus {
+.canvas-node > input.bragi-review-caption-input:focus {
 	field-sizing: content;
 	width: auto;
 	min-width: 48px;
 	outline: none;
-	z-index: 2;
 	caret-color: var(--color-accent);
 }
 
@@ -5152,7 +5170,17 @@ button.bragi-remove-key {
 	background-color: var(--bragi-surface);
 }
 
-.bragi-frame-media .bragi-audio-node:not(.is-selected, .is-focused, :hover) .canvas-node-container::before {
+/* Native Canvas tints both the normal content and its zoomed-out preview.
+   Leave notes, groups and generation placeholders under their own rules. */
+.bragi-frame-media .canvas-node:is(.bragi-text-node, .bragi-audio-node).is-themed:not(.bragi-generating, .bragi-generation-failed) :is(.canvas-node-content, .canvas-node-placeholder) {
+	background-color: transparent;
+}
+
+.bragi-frame-media .canvas-node:is(.bragi-text-node, .bragi-audio-node).is-themed:not(.bragi-generating, .bragi-generation-failed, .bragi-inline-tool-target) .canvas-node-container::before {
+	border: 2px solid var(--canvas-color);
+}
+
+.bragi-frame-media .bragi-audio-node:not(.is-themed, .is-selected, .is-focused, :hover) .canvas-node-container::before {
 	border: 1px solid var(--bragi-node-border);
 }
 

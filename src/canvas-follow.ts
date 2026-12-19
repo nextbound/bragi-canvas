@@ -40,6 +40,7 @@ export class CanvasFollow {
 	private people: Participant[] = []
 	private readonly layer: HTMLElement
 	private readonly markers = new Map<string, HTMLElement>()
+	private readonly painted = new WeakMap<HTMLElement, string>()
 	private readonly recent = new Map<string, number>()
 	private frame = 0
 	private lastView?: string
@@ -155,7 +156,11 @@ export class CanvasFollow {
 			const top = height / 2 + (box.y - viewport.y) * viewport.scale
 			const w = box.width * viewport.scale
 			const h = box.height * viewport.scale
-			marker.toggleClass('is-node', !!person.focus && 'nodeId' in person.focus)
+			const isNode = !!person.focus && 'nodeId' in person.focus
+			const geometry = [isNode, left, top, w, h, width, height].join(',')
+			if (this.painted.get(marker) === geometry) continue
+			this.painted.set(marker, geometry)
+			marker.toggleClass('is-node', isNode)
 			marker.setCssProps({
 				'--focus-left': `${left}px`, '--focus-top': `${top}px`, '--focus-width': `${w}px`, '--focus-height': `${h}px`,
 				'--pointer-x': `${Math.max(4, Math.min(width - 124, left + w / 2)) - left}px`,
