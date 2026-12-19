@@ -16,7 +16,11 @@ const win = new Window()
 globalThis.MutationObserver = win.MutationObserver
 globalThis.CustomEvent = win.CustomEvent
 const doc = win.document
-doc.head.appendChild(doc.createElement('style')).textContent = await readFile('src/styles.css', 'utf8')
+const css = await readFile('src/styles.css', 'utf8')
+const sheet = new win.CSSStyleSheet()
+// Let the simulated DOM match the in-flight hover state at the current frame.
+sheet.replaceSync(css.replaceAll(':hover', '.simulated-hover').replace('@media (prefers-reduced-motion: no-preference)', '@media all'))
+doc.adoptedStyleSheets = [sheet]
 const frames = new Map()
 let counter = 0
 win.requestAnimationFrame = fn => { frames.set(++counter, fn); return counter }
@@ -27,11 +31,12 @@ win.IntersectionObserver = class {
 	unobserve() {}
 	disconnect() {}
 }
-async function flush() {
+async function flush(time = 0) {
 	await new Promise(resolve => setImmediate(resolve))
-	for (const [id, fn] of frames) {
+	for (const [id, fn] of [...frames]) {
+		if (!frames.has(id)) continue
 		frames.delete(id)
-		fn()
+		fn(time)
 	}
 }
 const path = 'Tests/Opening.canvas'
@@ -148,12 +153,40 @@ try {
 	press('c')
 	assert.equal(wrapper.dataset.bragiCommentActive, 'true')
 	assert.equal(q('.bragi-review-hint .bragi-review-label').textContent, 'Click to comment')
-	assert.match(wrapper.style.getPropertyValue('--bragi-comment-cursor'), /url\(.*4 20, crosshair/)
+	assert.match(wrapper.style.getPropertyValue('--bragi-comment-cursor'), /url\(.*2 2, crosshair/)
 	assert.equal(q('.bragi-review-count').textContent, '1')
 	assert.equal(q('.bragi-review-item').hasAttribute('aria-label'), false, 'No duplicated Obsidian tooltip')
 	assert.equal(q('.bragi-review-item .bragi-review-preview').textContent, create.text)
 	assert.equal(q('.bragi-review-item .bragi-review-next'), null)
 	const pin = q('.bragi-review-marker')
+	// At large translations the old scale on the hit box threw the marker
+	// completely out from under a stationary pointer. Exercise the real CSS
+	// target and event listeners across repeated enter/leave cycles.
+	const frameNode = canvas.nodes.get('frame')
+	frameNode.x = 638
+	frameNode.nodeEl.classList.add('is-dragging')
+	await win.happyDOM.waitUntilComplete()
+	await flush()
+	const transform = pin.style.transform
+	assert.match(transform, /translate\(800px,/)
+	const oldLocation = new win.DOMMatrix().scale(1.06).translate(800, 82)
+	assert.ok(oldLocation.e - 800 > 36)
+	for (let cycle = 0; cycle < 20; cycle++) {
+		pin.classList.add('simulated-hover')
+		pin.dispatchEvent(new win.PointerEvent('pointerenter', { pointerType: 'mouse' }))
+		const tip = q('.bragi-review-peek')
+		assert.ok(tip)
+		assert.equal(win.getComputedStyle(tip).pointerEvents, 'none')
+		assert.notEqual(win.getComputedStyle(pin).getPropertyValue('scale'), '1.06')
+		assert.equal(win.getComputedStyle(pin.querySelector('.bragi-review-avatar')).getPropertyValue('scale'), '1.06')
+		pin.dispatchEvent(new win.PointerEvent('pointerenter', { pointerType: 'mouse' }))
+		assert.equal(tip, q('.bragi-review-peek'))
+		assert.equal(pin.style.transform, transform)
+		pin.classList.remove('simulated-hover')
+		pin.dispatchEvent(new win.PointerEvent('pointerleave'))
+		assert.equal(q('.bragi-review-peek'), null)
+	}
+	frameNode.x = 100
 	pin.dispatchEvent(new win.PointerEvent('pointerenter', { pointerType: 'mouse' }))
 	assert.equal(q('.bragi-review-peek .bragi-review-preview').textContent, create.text)
 	assert.equal(q('.bragi-review-panel'), null)
@@ -167,7 +200,6 @@ try {
 	assert.equal(pin.getAttribute('aria-expanded'), 'false')
 	assert.ok(q('.bragi-review-list'))
 	// Only part of the frame intersects the viewport. Its anchor is off screen.
-	const frameNode = canvas.nodes.get('frame')
 	frameNode.width = 1500
 	let pan
 	canvas.panTo = (x, y) => { pan = [x, y] }
@@ -190,6 +222,12 @@ try {
 	q('.bragi-review-list').getBoundingClientRect = () => new win.DOMRect(608, 70, 336, 290)
 	Object.assign(canvas, { x: 0, y: 0, zoom: 1, scale: 2, markViewportChanged() {}, requestFrame() {} })
 	q('.bragi-review-item').click()
+	await flush(0)
+	assert.equal(canvas.tx, 0, 'No teleport on the initial frame')
+	await flush(120)
+	assert.equal(canvas.tx, (820 + (480 - 132) / 2) / 2)
+	assert.equal(canvas.ty, 50)
+	await flush(240)
 	assert.equal(canvas.tZoom, 1)
 	assert.equal(canvas.tx, 820 + (480 - 132) / 2)
 	assert.equal(canvas.ty, 100)
@@ -319,7 +357,7 @@ try {
 	press('c')
 	clickNode(a.nodeEl)
 	await flush()
-	assert.equal(wrapper.dataset.bragiCommentActive, undefined)
+	assert.equal(wrapper.dataset.bragiCommentActive, 'true')
 	assert.equal(q('textarea').placeholder, 'Add a comment…')
 	press('Enter', input('   '))
 	assert.equal(board().threads.length, 0)
@@ -353,6 +391,38 @@ try {
 	assert.equal(all('.bragi-review-people .bragi-review-avatar').length, 3)
 	assert.equal(q('.bragi-review-overflow').textContent, '+2')
 	assert.equal(q('.bragi-review-item .bragi-review-status').textContent, '5 replies')
+	// A second pin on the background is fixed to the board, not the screen.
+	const nodesBefore = canvas.nodes.size
+	clickNode(canvasEl, true)
+	assert.equal(q('.bragi-review-panel'), null)
+	clickNode(canvasEl)
+	assert.equal(q('textarea').placeholder, 'Add a comment…')
+	assert.equal(wrapper.dataset.bragiCommentActive, 'true')
+	press('Enter', input('Canvas note'))
+	await flush()
+	assert.equal(wrapper.dataset.bragiCommentActive, 'true')
+	const free = board().threads[1]
+	assert.deepEqual(free.anchor, { x: -170, y: -110 })
+	assert.equal(canvas.nodes.size, nodesBefore)
+	assert.equal(readThread(board(), canvas, free.threadId).anchor.missing, false)
+	assert.equal(all('.bragi-review-marker').length, 2)
+	canvas.x = 20
+	canvas.scale = 1
+	canvasEl.classList.add('is-panning')
+	await win.happyDOM.waitUntilComplete()
+	await flush()
+	assert.equal(q('.bragi-review-marker[aria-expanded=true]').style.transform, 'translate(272px, 232px)')
+	const slides = []
+	const animate = win.HTMLElement.prototype.animate
+	win.HTMLElement.prototype.animate = (keyframes, settings) => slides.push({ keyframes, settings })
+	q('.bragi-review-title').click()
+	q('.bragi-review-panel').getBoundingClientRect = () => new win.DOMRect(420, 218, 336, 210)
+	all('.bragi-review-item')[1].click()
+	assert.equal(slides.length, 1)
+	assert.notEqual(slides[0].keyframes[0].translate, slides[0].keyframes[1].translate)
+	assert.equal(slides[0].settings.duration, 210)
+	win.HTMLElement.prototype.animate = animate
+	await store.local(target, { kind: 'delete', threadId: free.threadId, expectedRevision: free.revision })
 	q('[data-bragi-tool=hand]').click()
 	assert.equal(wrapper.dataset.bragiCommentActive, undefined)
 	ui.sync(null)

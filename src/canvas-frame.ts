@@ -151,6 +151,7 @@ export function clearFrameMenu(menu: HTMLElement): void {
 	menu.classList.remove('bragi-frame-menu')
 	menu.classList.remove('bragi-frame-compact')
 	menu.querySelectorAll<HTMLElement>('[data-bragi-frame-action]').forEach(el => delete el.dataset.bragiFrameAction)
+	menu.querySelectorAll<HTMLElement>('[data-bragi-frame-extra]').forEach(el => delete el.dataset.bragiFrameExtra)
 	menu.querySelectorAll('.bragi-frame-action').forEach(el => el.remove())
 }
 
@@ -170,6 +171,10 @@ export function renderFrameMenu(menu: HTMLElement, canvas: Canvas, node: CanvasN
 	for (const [button, name] of [[color, 'color'], [align, 'align'], [background, 'background']] as const) {
 		button.dataset.bragiFrameAction = name
 		setIcon(button, `bragi-${name}`)
+	}
+	for (const child of Array.from(menu.children)) {
+		if (!child.matches('.clickable-icon, .canvas-menu-separator') || child.hasAttribute('data-bragi-frame-action')) continue
+		child.setAttribute('data-bragi-frame-extra', '')
 	}
 	const button = (label: string, icon: string, run: () => void, showText = true) => {
 		const el = menu.createEl('button', { cls: 'clickable-icon bragi-frame-action bragi-menu-injected', attr: { type: 'button', 'aria-label': label } })

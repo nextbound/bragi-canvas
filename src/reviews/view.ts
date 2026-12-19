@@ -6,8 +6,8 @@ import { ownsMediaGesture } from '../media-resize'
 import type { CanvasTarget } from '../mcp-canvas'
 import type { Canvas, CanvasNode, CanvasView } from '../types/canvas-internal'
 import { owner } from './identity'
-import { clamp, editing, isControl, threadPosition, type Rect } from './layout'
-import { mediaKind, type Anchor, type Board, type ReviewWrite, type Thread } from './model'
+import { canvasPoint, clamp, editing, isControl, screenPoint, threadPosition, type Point, type Rect } from './layout'
+import { mediaKind, missingAnchor, type Anchor, type Board, type ReviewWrite, type Thread } from './model'
 import { bubble, button, composing, Conversation, createList, element, marker, preview } from './panels'
 import type { ReviewStore } from './store'
 
@@ -23,6 +23,8 @@ interface OpenThread {
 	threadId?: string
 	anchor: Anchor
 	conversation: Conversation
+	slideFrom?: Point
+	writing?: boolean
 }
 
 /** The active leaf owns all listeners and overlays, never the MCP target. */
@@ -64,6 +66,7 @@ class ReviewView {
 	private watched = new Map<string, HTMLElement>()
 	private visible = new Set<string>()
 	private anchored = new Map<string, Thread[]>()
+	private freePins: Thread[] = []
 	private labels = new Map<string, string>()
 	private byElement = new WeakMap<Element, CanvasNode>()
 	private markers = new Map<string, HTMLElement>()
@@ -74,8 +77,8 @@ class ReviewView {
 	private open?: OpenThread
 	private peek?: { id: string; el: HTMLElement }
 	private frame?: number
-	private writing = false
-	private press?: { id: string; x: number; y: number; pointer: number; dragged: boolean }
+	private glide?: number
+	private press?: { id?: string; x: number; y: number; pointer: number; dragged: boolean }
 
 	constructor(
 		private store: ReviewStore, view: CanvasView, private canvas: Canvas,
@@ -113,6 +116,7 @@ class ReviewView {
 		}, { signal })
 		doc.addEventListener('keydown', this.keydown, { signal, capture: true })
 		wrapper.addEventListener('pointerdown', this.pointerDown, { signal, capture: true })
+		wrapper.addEventListener('wheel', this.stopGlide, { signal, capture: true, passive: true })
 		wrapper.addEventListener('pointermove', this.pointerMove, { signal, capture: true })
 		wrapper.addEventListener('pointercancel', () => { this.press = undefined }, { signal })
 		wrapper.addEventListener('click', this.click, { signal, capture: true })
@@ -173,7 +177,7 @@ class ReviewView {
 			this.close()
 			setCanvasInteractionTool(this.canvas, 'cursor')
 			this.wrapper.dataset.bragiCommentActive = 'true'
-			this.wrapper.style.setProperty('--bragi-comment-cursor', `url(${JSON.stringify(commentCursor)}) 4 20, crosshair`)
+			this.wrapper.style.setProperty('--bragi-comment-cursor', `url(${JSON.stringify(commentCursor)}) 2 2, crosshair`)
 			this.list = createList(this.layer, t => this.show(t.anchor, t, true))
 			this.resize.observe(this.list.list)
 			this.list.refresh(this.board, this.canvas)
@@ -227,7 +231,13 @@ class ReviewView {
 		return this.board.threads.find(t => t.threadId === this.open?.threadId)
 	}
 
+	private background(el: Element) {
+		return el === this.wrapper || el === this.canvas.canvasEl ||
+			(el.closest('.canvas-wrapper') === this.wrapper && el.matches('.canvas-background, .canvas-background *, svg.canvas-edges'))
+	}
+
 	private pointerDown = (event: PointerEvent) => {
+		this.stopGlide()
 		this.press = undefined
 		const el = event.target as Element
 		if (ownsMediaGesture(this.wrapper, el)) return
@@ -236,15 +246,16 @@ class ReviewView {
 			this.close()
 			return
 		}
-		if (event.button !== 0 || event.isPrimary === false || event.defaultPrevented || isControl(el, event.clientY) ||
+		const blank = this.background(el)
+		if (event.button !== 0 || event.isPrimary === false || event.defaultPrevented || (!blank && isControl(el, event.clientY)) ||
 			this.wrapper.matches('.bragi-inline-tool-mode, .bragi-annotation-mode') || getActiveInteractionTool(this.canvas) === 'hand') return
 		const node = this.nodeAt(el)
-		if (!node || node.isEditing) {
+		if (node?.isEditing || (!node && !(blank && this.list))) {
 			if (this.open && !node) this.close()
 			return
 		}
-		if (!this.list && !(this.open?.conversation.choosing && this.thread?.options.some(o => o.nodeId === node.id))) return
-		this.press = { id: node.id, x: event.clientX, y: event.clientY, pointer: event.pointerId, dragged: false }
+		if (!this.list && !(this.open?.conversation.choosing && this.thread?.options.some(o => o.nodeId === node?.id))) return
+		this.press = { id: node?.id, x: event.clientX, y: event.clientY, pointer: event.pointerId, dragged: false }
 		event.preventDefault()
 		event.stopPropagation()
 	}
@@ -263,18 +274,26 @@ class ReviewView {
 			this.mode(false)
 			this.close()
 		}
-		if (!p || isControl(el, event.clientY)) return
+		if (!p || (!this.background(el) && isControl(el, event.clientY))) return
 		event.stopPropagation()
 		event.preventDefault()
 		const node = this.nodeAt(el)
 		if (p.dragged || node?.id !== p.id || Math.hypot(event.clientX - p.x, event.clientY - p.y) > 4) return
+		if (!node) {
+			if (!this.list || !this.background(el)) return
+			const camera = readViewport(this.canvas)
+			if (!camera) return
+			const view = this.wrapper.getBoundingClientRect()
+			this.show(canvasPoint({ x: p.x - view.left, y: p.y - view.top }, view, camera))
+			return
+		}
 		const option = this.open?.conversation.choosing && this.thread?.options.find(o => o.nodeId === p.id)
 		if (option) {
 			this.choose(option.id)
 		} else if (this.list) {
 			const r = node.nodeEl.getBoundingClientRect()
 			if (r.width && r.height) this.show({
-				nodeId: p.id, u: clamp((p.x - r.left) / r.width, 0, 1), v: clamp((p.y - r.top) / r.height, 0, 1),
+				nodeId: node.id, u: clamp((p.x - r.left) / r.width, 0, 1), v: clamp((p.y - r.top) / r.height, 0, 1),
 			})
 		}
 	}
@@ -290,35 +309,69 @@ class ReviewView {
 		return { x: 0, y: 0, width, height: view.height }
 	}
 
-	private reveal(node: CanvasNode, anchor: Anchor) {
+	private stopGlide = () => {
+		if (this.glide === undefined) return
+		this.wrapper.ownerDocument.defaultView!.cancelAnimationFrame(this.glide)
+		this.glide = undefined
+	}
+
+	private reveal(anchor: Anchor) {
+		this.stopGlide()
 		const view = this.wrapper.getBoundingClientRect()
 		const { width, height } = this.available(view, true)
-		const r = this.rect(node.id, view)
-		const x = node.x + anchor.u * node.width
-		const y = node.y + anchor.v * node.height
-		if (r) {
-			const px = r.x + r.width * anchor.u
-			const py = r.y + r.height * anchor.v
+		const viewport = readViewport(this.canvas)
+		let world: Point
+		let point: Point | undefined
+		if ('nodeId' in anchor) {
+			const node = this.canvas.nodes.get(anchor.nodeId)
+			if (!node) return
+			world = { x: node.x + anchor.u * node.width, y: node.y + anchor.v * node.height }
+			const r = this.rect(node.id, view)
+			if (r) point = { x: r.x + r.width * anchor.u, y: r.y + r.height * anchor.v }
+		} else {
+			world = anchor
+			if (viewport) point = screenPoint(anchor, view, viewport)
+		}
+		if (point) {
+			const { x: px, y: py } = point
 			// A large frame can intersect the viewport while its pin is off screen.
 			if (px >= 30 && px <= width - 30 && py >= 90 && py <= height - 90 &&
 				Math.max(px, width - px) >= 372) return
 		}
-		const viewport = readViewport(this.canvas)
-		if (viewport) {
-			const targetX = Math.max(30, (width - 336) / 2)
-			const center = x + (view.width / 2 - targetX) / viewport.scale
-			if (animateViewportTo(this.canvas, center, y, viewport.zoom)) return
+		if (!viewport || !this.canvas.markViewportChanged) {
+			this.canvas.panTo?.(world.x, world.y)
+			return
 		}
-		this.canvas.panTo?.(x, y)
+		const win = this.wrapper.ownerDocument.defaultView!
+		const targetX = Math.max(30, (width - 336) / 2)
+		const center = world.x + (view.width / 2 - targetX) / viewport.scale
+		if (win.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+			animateViewportTo(this.canvas, center, world.y, viewport.zoom)
+			return
+		}
+		let start: number | undefined
+		const tick = (now: number) => {
+			start ??= now
+			const t = Math.min(1, (now - start) / 240)
+			const progress = t * t * (3 - 2 * t)
+			animateViewportTo(this.canvas, viewport.x + (center - viewport.x) * progress,
+				viewport.y + (world.y - viewport.y) * progress, viewport.zoom)
+			this.schedule()
+			this.glide = t < 1 ? win.requestAnimationFrame(tick) : undefined
+		}
+		this.glide = win.requestAnimationFrame(tick)
 	}
 
 	private show(anchor: Anchor, thread?: Thread, navigate = false) {
-		const node = this.canvas.nodes.get(anchor.nodeId)
 		this.hidePreview()
-		if (!thread) this.mode(false)
-		if (navigate && node) this.reveal(node, anchor)
-		if (thread && this.open?.threadId === thread.threadId) return
+		if (thread && this.open?.threadId === thread.threadId) {
+			if (navigate) this.reveal(anchor)
+			return
+		}
+		const previous = this.open?.conversation.panel
+		const oldRect = navigate && previous && !previous.hidden ? previous.getBoundingClientRect() : null
 		this.close()
+		if (navigate) this.reveal(anchor)
 		this.list?.setActive(thread?.threadId)
 		const conversation = new Conversation(this.layer, this.canvas, this.board, thread, {
 			close: () => this.close(), layout: this.schedule,
@@ -333,7 +386,10 @@ class ReviewView {
 				if (t) this.submit({ kind: 'delete', threadId: t.threadId, expectedRevision: t.revision })
 			},
 		})
-		this.open = { anchor, threadId: thread?.threadId, conversation }
+		this.open = {
+			anchor, threadId: thread?.threadId, conversation,
+			slideFrom: oldRect ? { x: oldRect.left, y: oldRect.top } : undefined,
+		}
 		this.resize.observe(conversation.panel)
 		this.track()
 		this.layout()
@@ -351,8 +407,8 @@ class ReviewView {
 
 	private submit(action: ReviewWrite) {
 		const open = this.open
-		if (!open || this.writing) return
-		this.writing = true
+		if (!open || open.writing) return
+		open.writing = true
 		open.conversation.setBusy(true)
 		void this.store.local(this.target, action).then(result => {
 			if (this.open !== open || this.events.signal.aborted) return
@@ -361,12 +417,13 @@ class ReviewView {
 				this.open?.conversation.sent()
 			} else if (action.kind === 'reply') open.conversation.sent()
 		}).catch(failed).finally(() => {
-			this.writing = false
+			open.writing = false
 			open.conversation.setBusy(false)
 		})
 	}
 
 	private close() {
+		this.stopGlide()
 		if (!this.open) return
 		if (this.open.threadId) this.markers.get(this.open.threadId)?.setAttribute('aria-expanded', 'false')
 		this.resize.unobserve(this.open.conversation.panel)
@@ -383,6 +440,7 @@ class ReviewView {
 	}
 
 	private previewMarker(id: string) {
+		if (this.peek?.id === id) return
 		this.hidePreview()
 		if (this.open?.threadId === id || !this.markers.has(id)) return
 		const thread = this.board.threads.find(t => t.threadId === id)
@@ -394,7 +452,12 @@ class ReviewView {
 	private refresh() {
 		this.board = this.store.board(this.path)
 		this.anchored.clear()
+		this.freePins = []
 		for (const t of this.board.threads) {
+			if (!('nodeId' in t.anchor)) {
+				this.freePins.push(t)
+				continue
+			}
 			const list = this.anchored.get(t.anchor.nodeId) ?? []
 			list.push(t)
 			this.anchored.set(t.anchor.nodeId, list)
@@ -404,13 +467,17 @@ class ReviewView {
 		this.open?.conversation.refresh(this.board, this.thread)
 		this.list?.refresh(this.board, this.canvas)
 		this.track()
-		if (this.peek) this.previewMarker(this.peek.id)
+		if (this.peek) {
+			const id = this.peek.id
+			this.hidePreview()
+			this.previewMarker(id)
+		}
 	}
 
 	private track() {
 		this.list?.syncTargets(this.board, this.canvas)
 		const ids = new Set([...this.anchored.keys(), ...this.labels.keys()])
-		if (this.open) ids.add(this.open.anchor.nodeId)
+		if (this.open && 'nodeId' in this.open.anchor) ids.add(this.open.anchor.nodeId)
 		if (this.editor) ids.add(this.editor.nodeId)
 		for (const node of this.canvas.selection) ids.add(node.id)
 		for (const [id, el] of this.watched) {
@@ -456,10 +523,17 @@ class ReviewView {
 		}
 		this.layoutCaptions(rects, view)
 		const shown = new Set<string>()
-		const render = (anchor: Anchor, t?: Thread) => {
-			const r = rects.get(anchor.nodeId)
+		const camera = readViewport(this.canvas)
+		const project = (anchor: Anchor) => {
+			if (!('nodeId' in anchor)) return camera && screenPoint(anchor, view, camera)
+			const r = rects.get(anchor.nodeId) ?? this.rect(anchor.nodeId, view)
 			if (!r) return
-			const x = r.x + r.width * anchor.u, y = r.y + r.height * anchor.v
+			return { x: r.x + r.width * anchor.u, y: r.y + r.height * anchor.v }
+		}
+		const render = (anchor: Anchor, t?: Thread) => {
+			const point = project(anchor)
+			if (!point) return
+			const { x, y } = point
 			if (x < 0 || y < 0 || x > view.width || y > view.height) return
 			const id = t?.threadId ?? 'draft'
 			shown.add(id)
@@ -492,6 +566,7 @@ class ReviewView {
 			}
 		}
 		for (const id of rects.keys()) for (const t of this.anchored.get(id) ?? []) render(t.anchor, t)
+		for (const t of this.freePins) render(t.anchor, t)
 		if (this.open && !this.open.threadId) render(this.open.anchor)
 		for (const [id, el] of this.markers) if (!shown.has(id)) {
 			if (this.peek?.id === id) this.hidePreview()
@@ -501,7 +576,7 @@ class ReviewView {
 		this.outline.hidden = true
 		if (!this.open) return
 		const { anchor, conversation } = this.open
-		if (!this.canvas.nodes.has(anchor.nodeId)) {
+		if (missingAnchor(this.canvas, anchor)) {
 			// Preserve access to history and deletion if a node really was removed.
 			// Never guess a replacement node or attach an orphan to the list.
 			conversation.panel.hidden = false
@@ -511,8 +586,7 @@ class ReviewView {
 				Math.max(6, (view.height - size.height) / 2))
 			return
 		}
-		const r = rects.get(anchor.nodeId) ?? this.rect(anchor.nodeId, view)
-		const point = r && { x: r.x + r.width * anchor.u, y: r.y + r.height * anchor.v }
+		const point = project(anchor)
 		// Never substitute the list's position for an off-screen anchor while
 		// the viewport animates or Obsidian mounts a virtualized node.
 		if (!point || point.x < 0 || point.y < 0 || point.x > view.width || point.y > view.height) {
@@ -537,6 +611,15 @@ class ReviewView {
 		}
 		const pos = threadPosition(this.available(view), conversation.panel.getBoundingClientRect(), point, avoid)
 		place(conversation.panel, pos.x, pos.y)
+		const from = this.open.slideFrom
+		if (from) {
+			this.open.slideFrom = undefined
+			if (!this.wrapper.ownerDocument.defaultView!.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+				const offset = `${from.x - view.left - pos.x}px ${from.y - view.top - pos.y}px`
+				conversation.panel.animate?.([{ translate: offset }, { translate: '0px 0px' }],
+					{ duration: 210, easing: 'cubic-bezier(.2,.75,.25,1)' })
+			}
+		}
 	}
 
 	private layoutCaptions(rects: Map<string, Rect>, view: DOMRect) {
@@ -610,6 +693,7 @@ class ReviewView {
 	}
 
 	dispose() {
+		this.stopGlide()
 		this.events.abort()
 		this.hidePreview()
 		this.unsubscribe()

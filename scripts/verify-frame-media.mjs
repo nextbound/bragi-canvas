@@ -137,6 +137,37 @@ async function frameAppearanceChecks() {
 		assert.match(menu, /min-width: max-content/)
 		assert.match(menu, /background: var\(--bragi-surface\)/)
 		assert.doesNotMatch(menu, /max-width:\s*100%/)
+		const style = new win.CSSStyleSheet()
+		style.replaceSync(css)
+		doc.adoptedStyleSheets = [style]
+		const toolbar = wrapper.appendChild(doc.createElement('div'))
+		toolbar.className = 'bragi-canvas-menu'
+		const item = cls => {
+			const el = toolbar.appendChild(doc.createElement('div'))
+			el.className = cls
+			return el
+		}
+		toolbar.createEl = (_, options) => {
+			const el = item(options.cls)
+			el.createSpan = () => el.appendChild(doc.createElement('span'))
+			return el
+		}
+		const native = { colo: item('clickable-icon'), align: item('clickable-icon'), background: item('clickable-icon') }
+		const extra = item('clickable-icon')
+		const group = { moveAndResize() {}, x: 0, y: 0, width: 300, height: 150 }
+		const canvas = {
+			wrapperEl: wrapper, markViewportChanged() {}, requestSave() {}, removeNode() {}, getEdgesForNode() {},
+			nodes: new Map([['group', group]]),
+		}
+		let picker
+		native.colo.onclick = () => { picker = item('canvas-menu-color-picker') }
+		tools.renderFrameMenu(toolbar, canvas, group, key => native[key])
+		native.colo.click()
+		assert.equal(win.getComputedStyle(extra).display, 'none')
+		assert.equal(win.getComputedStyle(toolbar).overflow, 'visible')
+		assert.notEqual(win.getComputedStyle(picker).display, 'none', 'A palette mounted by the host must remain visible')
+		tools.clearFrameMenu(toolbar)
+		assert.equal(extra.hasAttribute('data-bragi-frame-extra'), false)
 	} finally {
 		colors.dispose()
 		await win.happyDOM.close()

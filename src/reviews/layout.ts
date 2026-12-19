@@ -42,6 +42,23 @@ export function optionGrid(canvas: Canvas, options: Option[]) {
 }
 
 export interface Rect { x: number; y: number; width: number; height: number }
+export interface Point { x: number; y: number }
+type Camera = Point & { scale: number }
+
+/** Background pins use world coordinates, not screen offsets or placeholder nodes. */
+export function canvasPoint(screen: Point, view: Pick<Rect, 'width' | 'height'>, camera: Camera): Point {
+	return {
+		x: camera.x + (screen.x - view.width / 2) / camera.scale,
+		y: camera.y + (screen.y - view.height / 2) / camera.scale,
+	}
+}
+
+export function screenPoint(world: Point, view: Pick<Rect, 'width' | 'height'>, camera: Camera): Point {
+	return {
+		x: view.width / 2 + (world.x - camera.x) * camera.scale,
+		y: view.height / 2 + (world.y - camera.y) * camera.scale,
+	}
+}
 
 // Prefer beside the marker. Near an edge, minimize coverage of actual candidates,
 // including a single large frame. Reserve room for canvas chrome at both ends.

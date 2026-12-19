@@ -6,7 +6,8 @@ import { testRuntime } from './test-runtime.mjs'
 const host = new Window()
 const { document, HTMLElement, MutationObserver, CustomEvent, Event } = host
 const stylesheet = new host.CSSStyleSheet()
-stylesheet.replaceSync(readFileSync('src/styles.css', 'utf8'))
+stylesheet.replaceSync('.canvas-controls, .canvas-control-group { pointer-events: none; } .canvas-wrapper { --bragi-hover: #eee; }\n' +
+	readFileSync('src/styles.css', 'utf8').replaceAll(':hover', '.simulated-hover'))
 document.adoptedStyleSheets = [stylesheet]
 const runtime = await testRuntime(`
 	export { Modal, Setting } from 'obsidian'
@@ -80,9 +81,13 @@ function board(path) {
 	const wrapper = document.body.createDiv({ cls: 'canvas-wrapper' })
 	Object.defineProperties(wrapper, { clientWidth: { value: 1000 }, clientHeight: { value: 700 } })
 	const controls = wrapper.createDiv({ cls: 'canvas-controls' })
+	const history = controls.createDiv({ cls: 'canvas-control-group' })
+	let position = 1
 	for (const name of ['Undo', 'Redo', 'Zoom in', 'Zoom out', 'Reset zoom', 'Zoom to fit', 'Canvas settings', 'Canvas help']) {
-		const control = controls.createDiv({ cls: 'canvas-control-item', attr: { 'aria-label': name } })
+		const parent = name === 'Undo' || name === 'Redo' ? history : controls
+		const control = parent.createDiv({ cls: 'canvas-control-item', attr: { 'aria-label': name } })
 		if (name === 'Canvas help') control.onclick = () => help++
+		if (parent === history) control.onclick = () => { position += name === 'Undo' ? -1 : 1 }
 	}
 	const bar = wrapper.createDiv({ cls: 'canvas-card-menu' })
 	for (let i = 0; i < 3; i++) bar.createDiv({ cls: 'canvas-card-menu-button mod-draggable' })
@@ -93,7 +98,7 @@ function board(path) {
 		selection: new Set(['mine']),
 		nodes: new Map([['a', { x: 100, y: 120, width: 200, height: 100 }], ['b', { x: 800, y: 80, width: 200, height: 200 }]]),
 	}
-	return { view: { canvas, file: { path } }, wrapper, path, canvas, assertLive() {} }
+	return { view: { canvas, file: { path } }, wrapper, path, canvas, assertLive() {}, position: () => position }
 }
 const a = board('A.canvas'), b = board('B.canvas')
 const leaves = [a, b]
@@ -124,6 +129,16 @@ try {
 	assert.equal(topStyle.getPropertyValue('--icon-size'), '24px')
 	assert.equal(topStyle.transition, bottomStyle.transition)
 	assert.equal(topStyle.width, '32px')
+	for (const [action, value] of [['undo', 0], ['redo', 1]]) {
+		const control = one(`[data-bragi-control="${action}"]`)
+		assert.equal(host.getComputedStyle(control).pointerEvents, 'auto')
+		const initial = host.getComputedStyle(control).backgroundColor
+		control.classList.add('simulated-hover')
+		assert.notEqual(host.getComputedStyle(control).backgroundColor, initial)
+		control.click()
+		assert.equal(a.position(), value, 'The original history handler must run exactly once')
+		control.classList.remove('simulated-hover')
+	}
 	assert.equal(host.getComputedStyle(one('[data-bragi-control="reset"]')).width, '42px')
 	assert.equal(host.getComputedStyle(one('.bragi-stack .bragi-avatar')).width, '25px')
 	assert.equal(host.getComputedStyle(one('.bragi-stack .bragi-avatar img')).width, '11px')

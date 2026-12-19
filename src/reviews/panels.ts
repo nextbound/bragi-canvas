@@ -2,7 +2,7 @@ import { setIcon } from 'obsidian'
 import type { Canvas } from '../types/canvas-internal'
 import { avatar as participantAvatar } from '../ui/participant-avatar'
 import { owner, type ReviewAuthor } from './identity'
-import { optionLabel, participants, type Board, type Thread } from './model'
+import { missingAnchor, optionLabel, participants, type Board, type Thread } from './model'
 import { optionGrid } from './layout'
 import commentIcon from '../icons/canvas-comment-regular.svg'
 
@@ -96,7 +96,7 @@ export function createList(layer: HTMLElement, open: (t: Thread) => void) {
 	const syncTargets = (board: Board, canvas: Canvas) => {
 		for (const t of board.threads) {
 			const item = items.get(t.threadId)
-			const missing = !canvas.nodes.has(t.anchor.nodeId)
+			const missing = missingAnchor(canvas, t.anchor)
 			if (!item || item.dataset.missing === String(missing)) continue
 			item.dataset.missing = String(missing)
 			item.replaceChildren()
@@ -281,7 +281,7 @@ export class Conversation {
 		const t = this.thread
 		if (!t) return
 		const { ordered, columns } = optionGrid(this.canvas, t.options)
-		const missing = !this.canvas.nodes.has(t.anchor.nodeId)
+		const missing = missingAnchor(this.canvas, t.anchor)
 		const key = JSON.stringify([missing, columns, this.choosing, ordered.map(o => [o.id, this.canvas.nodes.has(o.nodeId)])])
 		if (key === this.gridKey) return
 		this.gridKey = key

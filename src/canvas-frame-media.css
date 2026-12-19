@@ -74,6 +74,7 @@
 	width: max-content;
 	min-width: max-content;
 	max-width: none;
+	overflow: visible;
 	flex: none;
 	align-items: center;
 	gap: 1px;
@@ -84,7 +85,9 @@
 	box-shadow: var(--bragi-shadow-sm);
 }
 
-.bragi-frame-menu > :not([data-bragi-frame-action], .bragi-frame-action) {
+/* Obsidian inserts the color picker into the menu when its button opens.
+   Only hide the extra controls that were present at initial rendering. */
+.bragi-frame-menu > [data-bragi-frame-extra] {
 	display: none;
 }
 
@@ -94,7 +97,7 @@
 .bragi-frame-menu > [data-bragi-frame-action="align"] { order: -2; }
 .bragi-frame-menu > [data-bragi-frame-action="background"] { order: -1; }
 
-.bragi-canvas-menu.bragi-frame-menu .clickable-icon {
+.bragi-canvas-menu.bragi-frame-menu > .clickable-icon {
 	height: 32px;
 	width: auto;
 	gap: 5px;
@@ -107,7 +110,7 @@
 }
 
 .bragi-frame-menu .bragi-frame-action:disabled { opacity: 0.4; }
-.bragi-canvas-menu.bragi-frame-menu .clickable-icon:not(:disabled):hover { background-color: var(--bragi-hover); }
+.bragi-canvas-menu.bragi-frame-menu > .clickable-icon:not(:disabled):hover { background-color: var(--bragi-hover); }
 
 .bragi-frame-menu [data-bragi-frame-action="background"],
 .bragi-frame-menu .bragi-frame-action:last-child {

@@ -177,6 +177,12 @@ try {
 	assert.equal(review.messages[0].agentKind, 'codex')
 	assert.deepEqual(people(A)[0].focus, { nodeId: 'shared' })
 	assert.equal((await y('list_review_changes')).changes.length, 0)
+	const note = await y('create_thread', { anchor: { x: -120.5, y: 640 }, text: 'Leave space here.', idempotencyKey: 'free-pin' })
+	assert.deepEqual(note.anchor, { x: -120.5, y: 640, missing: false })
+	assert.deepEqual((await y('get_thread', { threadId: note.threadId })).anchor, note.anchor)
+	assert.deepEqual((await y('list_review_changes')).changes[0].anchor, note.anchor)
+	await assert.rejects(x('get_thread', { threadId: note.threadId }), /not found/)
+	await assert.rejects(x('create_thread', { ...question, anchor: { ...question.anchor, x: 2, y: 3 } }))
 	assert.equal((await y('create_thread', { ...question, canvasPath: A })).threadId, threadId)
 	const cursor = (await x('list_review_changes')).nextCursor
 	const replies = await Promise.allSettled([x, y].map((call, i) => call('reply_thread', {

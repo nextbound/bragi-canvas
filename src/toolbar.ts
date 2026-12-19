@@ -773,8 +773,8 @@ export function patchCanvasMenu(
 
 			if (selectedNode && nodeData?.type === 'group') {
 				renderFrameMenu(menuEl, canvas, selectedNode, key => findBuiltinByLabel(menuEl, key))
-				// Let the host measure the full row after the labeled actions are in it.
-				if (menuEl.classList.contains('bragi-frame-menu')) next.call(this)
+				// The gap sync measures the final row on the next frame. Rendering
+				// the host menu a second time can tear down its active color picker.
 				syncMenuGap()
 				return result
 			}

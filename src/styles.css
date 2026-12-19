@@ -1344,18 +1344,27 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	gap: 0;
 	width: 211px;
 	padding: 0 4px;
+	pointer-events: auto;
 	z-index: var(--bragi-hand-layer, 10);
 }
 
 .bragi-view-controls .canvas-control-group {
 	display: contents;
+	pointer-events: auto;
 }
 
 .bragi-view-controls .canvas-control-item:not([data-bragi-control]) {
 	display: none;
 }
 
-.bragi-view-controls [data-bragi-control] { --icon-size: 24px; }
+.canvas-controls.bragi-view-controls .canvas-control-item[data-bragi-control] {
+	--icon-size: 24px;
+	position: relative;
+	pointer-events: auto;
+}
+
+/* Only the native button owns a click, never its replacement SVG. */
+.bragi-view-controls [data-bragi-control] svg { pointer-events: none; }
 
 .bragi-view-controls [data-bragi-control="undo"] { order: 1; }
 .bragi-view-controls [data-bragi-control="redo"] { order: 2; }
@@ -1762,7 +1771,7 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	cursor: pointer;
 }
 
-.canvas-controls.bragi-view-controls .canvas-control-item[data-bragi-control]:not(.is-disabled, [aria-disabled=true], :disabled):hover,
+.canvas-controls.bragi-view-controls .canvas-control-item[data-bragi-control]:hover,
 .canvas-card-menu .canvas-card-menu-button:hover {
 	background-color: var(--bragi-hover);
 	color: var(--bragi-text);
@@ -1815,7 +1824,6 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 
 .canvas-controls.bragi-view-controls .canvas-control-item[data-bragi-control]:is(.is-disabled, [aria-disabled=true], :disabled) {
 	cursor: default;
-	background-color: transparent;
 }
 
 .bragi-card-menu-ready .bragi-feature-icon { --icon-size: 24px; }
@@ -4660,6 +4668,7 @@ button.bragi-remove-key {
 .bragi-review-marker .bragi-review-avatar {
 	width: 26px;
 	height: 26px;
+	pointer-events: none;
 }
 
 .bragi-review-marker.is-quiet:not(:hover) .bragi-review-avatar {
@@ -4696,10 +4705,12 @@ button.bragi-remove-key {
 		from { opacity: 0; translate: 0 3px; }
 		to { opacity: 1; translate: 0 0; }
 	}
-	.bragi-review-layer .bragi-review-marker {
+	/* Scaling the translated button scales its entire screen offset and
+	   moves the pointer out of the hit area. Only animate its content. */
+	.bragi-review-marker .bragi-review-avatar {
 		transition: scale 100ms ease-out;
 	}
-	.bragi-review-layer .bragi-review-marker:is(:hover, :focus-visible) {
+	.bragi-review-marker:is(:hover, :focus-visible) .bragi-review-avatar {
 		scale: 1.06;
 	}
 }

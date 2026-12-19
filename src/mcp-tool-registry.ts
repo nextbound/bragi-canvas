@@ -248,7 +248,7 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 					let nodeId: string | undefined
 					if ('kind' in result) {
 						if (result.kind === 'caption' && !result.missing) nodeId = result.nodeId
-						if (result.kind === 'thread' && !result.anchor.missing) nodeId = result.anchor.nodeId
+						if (result.kind === 'thread' && !result.anchor.missing && 'nodeId' in result.anchor) nodeId = result.anchor.nodeId
 					}
 					publish?.(target, nodeId ? { nodeId } : undefined)
 					return ok(result)
@@ -261,7 +261,7 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 	return [
 		reviewTool({
 			name: 'create_thread',
-			description: 'Post a node or frame comment. For a single choice, supply 2–4 distinct node options with captions or fallback labels. Anchor u,v are fractions from top left. Does not wait for a decision.',
+			description: 'Post a comment at a node or frame ({nodeId,u,v} fractions from top left) or fixed canvas coordinates ({x,y} in world units). For a single choice, supply 2–4 distinct node options with captions or fallback labels. Does not wait for a decision.',
 			inputSchema: { anchor, text: body, options: z.array(candidate).min(2).max(4).optional(), idempotencyKey },
 			run: ({ idempotencyKey, ...args }, store, target) =>
 				store.agent(target, { kind: 'create', ...args }, agentAuthor(session), idempotencyKey),
