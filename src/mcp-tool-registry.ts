@@ -357,10 +357,10 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 				id: z.string().describe('Node ID'),
 				text: z.string().optional().describe('New text content'),
 				expectedText: z.string().optional().describe('Reject this update if the current text has changed.'),
-				x: z.number().optional().describe('New X position'),
-				y: z.number().optional().describe('New Y position'),
-				width: z.number().optional().describe('New width'),
-				height: z.number().optional().describe('New height'),
+				x: z.number().finite().optional().describe('New X position'),
+				y: z.number().finite().optional().describe('New Y position'),
+				width: z.number().finite().optional().describe('New width'),
+				height: z.number().finite().optional().describe('New height'),
 				color: z.string().optional().describe('Node color'),
 			},
 			handler: ({ id, text, expectedText, x, y, width, height, color }, canvas) => {
@@ -370,7 +370,6 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 					throw new Error(`Text changed: ${id}. Read the node again before updating.`)
 				}
 
-				// For geometry-only updates, moveAndResize is safe and fast.
 				// For text/color updates we rebuild the node via importData,
 				// because node.setText() and repeated setData() calls from an
 				// external (non-UI) caller can leave Obsidian's canvas in a
@@ -395,13 +394,20 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 					return ok(undefined, { nodeId: id })
 				}
 
-				// Geometry-only path: moveAndResize keeps live state coherent.
-				const move: MoveAndResizeOptions = {}
-				if (x !== undefined) move.x = x
-				if (y !== undefined) move.y = y
-				if (width !== undefined) move.width = width
-				if (height !== undefined) move.height = height
-				if (Object.keys(move).length > 0) node.moveAndResize(move)
+				// Canvas rounds all four fields. A missing value would put NaN in its spatial index.
+				if (x !== undefined || y !== undefined || width !== undefined || height !== undefined) {
+					const current = node.getData()
+					const move: MoveAndResizeOptions = {
+						x: x ?? current.x,
+						y: y ?? current.y,
+						width: width ?? current.width,
+						height: height ?? current.height,
+					}
+					if (!Object.values(move).every(Number.isFinite)) {
+						throw new Error(`Invalid node geometry: ${id}. Supply finite x, y, width and height.`)
+					}
+					node.moveAndResize(move)
+				}
 				void canvas.requestSave()
 				return ok(undefined, { nodeId: id })
 			},

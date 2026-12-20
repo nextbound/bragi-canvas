@@ -37,7 +37,13 @@ function view(path) {
 		removeNode: node => nodes.delete(node.id),
 	}
 	function insert(data) {
-		const node = { id: data.id, canvas, text: data.text, getData: () => data, setData: next => Object.assign(data, next) }
+		const node = {
+			id: data.id, canvas, text: data.text, getData: () => data, setData: next => Object.assign(data, next),
+			moveAndResize(box) {
+				// Obsidian rounds all four fields. An omitted field becomes NaN in the spatial index.
+				for (const key of ['x', 'y', 'width', 'height']) data[key] = Math.round(box[key])
+			},
+		}
 		nodes.set(node.id, node)
 		return node
 	}
@@ -255,12 +261,38 @@ try {
 	assert.equal((await y('get_selection'))[0].id, 'shared')
 	a.canvas.nodes.get('shared').isEditing = true
 	await assert.rejects(x('delete_node', { id: 'shared' }), /being edited/)
+	await assert.rejects(x('update_node', { id: 'shared', height: 240 }), /being edited/)
 	await assert.rejects(y('update_nodes_batch', { updates: [{ id: 'shared', x: 100 }] }), /being edited/)
 	a.canvas.nodes.get('shared').isEditing = false
 	const change = (call, text) => call('update_node', { id: 'shared', text, expectedText: A })
 	const edits = await Promise.allSettled([change(x, 'one'), change(y, 'two')])
 	assert.equal(edits.filter(item => item.status === 'fulfilled').length, 1)
 	assert.match(edits.find(item => item.status === 'rejected').reason.message, /Text changed/)
+
+	const initial = { x: 120, y: -20, width: 500, height: 250 }
+	const { id } = await x('create_group_node', { ...initial, label: 'Frame' })
+	const expected = { ...initial }
+	const fields = Object.keys(initial)
+	for (let mask = 1; mask < 16; mask++) {
+		const values = { x: 0, y: -mask, width: 500 + mask, height: 250 + mask }
+		const patch = Object.fromEntries(fields.filter((_, i) => mask & (1 << i)).map(key => [key, values[key]]))
+		await x('update_node', { id, ...patch })
+		Object.assign(expected, patch)
+		const { node } = await x('get_node', { id })
+		for (const key of fields) assert.equal(node[key], expected[key], `Field ${key} after ${JSON.stringify(patch)}`)
+	}
+	await x('update_node', { id, height: 480, color: '3' })
+	const frame = (await x('get_node', { id })).node
+	assert.deepEqual(frame, { id, type: 'group', ...expected, height: 480, color: '3' })
+	await x('update_nodes_batch', { updates: [{ id, x: -100 }] })
+	assert.deepEqual((await x('get_node', { id })).node, { ...frame, x: -100 })
+	const damaged = a.canvas.nodes.get(id)
+	damaged.setData({ width: NaN })
+	await assert.rejects(x('update_node', { id, height: 600 }), /Invalid node geometry/)
+	assert.equal(damaged.getData().height, 480)
+	await x('update_node', { id, ...initial })
+	assert.deepEqual((await x('get_node', { id })).node, { ...frame, ...initial })
+	assert.equal(b.canvas.nodes.has(id), false)
 	foreground = b
 	leaves.shift()
 	await assert.rejects(x('create_thread', question), /not open/)
