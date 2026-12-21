@@ -68,7 +68,7 @@ Only connect clients you trust to open and modify vault canvases without a confi
 
 Use `list_open_canvases` to find an open board and `bind_canvas({ path: "Projects/A.canvas" })` to target it for the session. Use `open_canvas` to open a saved board in the background and bind it. Multiple agents can share a board or work on different ones. Send `canvasPath` on every canvas call when clients share a connection or omit session headers. An explicit path overrides the binding for one call. A closed target returns an error. Legacy unbound calls without a path follow the active tab; reviews never do.
 
-### Canvas notes
+### Canvas notes (1.71.0 and later)
 
 Open the participant list in the upper left and choose **Canvas notes**. Save Markdown conventions, decisions and next steps for this canvas. Only saved changes are shared. If someone else saves first, review their version and reconcile your draft before saving.
 
