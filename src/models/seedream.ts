@@ -26,6 +26,7 @@ export const seedream55: ModelConfig = {
 	supportedProviders: {
 		byteplus: { apiModelId: 'dola-seedream-5-5-261028', editableApiModelId: true, refDelivery: { image: 'inline' } },
 		svnewapi: { apiModelId: 'sv-seedream-5.5' },
+		beatapi: { apiModelId: 'seedream-5.5' },
 	},
 	modes: ['text-to-image'],
 	params: [
@@ -33,6 +34,7 @@ export const seedream55: ModelConfig = {
 		{
 			id: 'resolution', label: 'Resolution', type: 'select', default: '2K',
 			options: [...SEEDREAM_5_PRO_FLASH_RESOLUTIONS, { label: 'UHD', value: 'UHD' }],
+			providerOverrides: { beatapi: { options: SEEDREAM_5_PRO_FLASH_RESOLUTIONS, default: '2K' } },
 		},
 		{
 			id: 'background', label: 'Background', type: 'select', default: 'auto',
@@ -41,10 +43,12 @@ export const seedream55: ModelConfig = {
 				{ label: 'Transparent', value: 'transparent' },
 				{ label: 'Opaque', value: 'opaque' },
 			],
+			providerOverrides: { beatapi: { hidden: true } },
 		},
 		{
 			id: 'output_format', label: 'Format', type: 'select', default: 'png',
 			options: [{ label: 'PNG', value: 'png' }, { label: 'JPEG', value: 'jpeg' }],
+			providerOverrides: { beatapi: { hidden: true } },
 		},
 	],
 }

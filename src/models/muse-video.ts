@@ -27,13 +27,17 @@ export const museVideo: ModelConfig = {
 export const MUSE_VIDEO_2_ID = 'muse-video-2-ext'
 export const MUSE_VIDEO_2_DURATION = { min: 4, max: 30, default: 10 }
 export const MUSE_VIDEO_2_RATIOS = [...MUSE_VIDEO_RATIOS, '21:9']
+const BEATAPI_MUSE_VIDEO_2_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9']
 
 export const museVideo2: ModelConfig = {
 	id: MUSE_VIDEO_2_ID,
 	name: 'Muse Video 2.0 Ext',
 	type: 'video',
-	supportedProviders: { apimart: { apiModelId: MUSE_VIDEO_2_ID } },
-	modes: ['text-to-video', 'first-frame', 'first-last-frame', 'image-ref'],
+	supportedProviders: {
+		apimart: { apiModelId: MUSE_VIDEO_2_ID, modes: ['text-to-video', 'first-frame', 'first-last-frame', 'image-ref'] },
+		beatapi: { apiModelId: 'muse-video-2', modes: ['text-to-video', 'image-ref', 'video-ref', 'video-edit', 'video-extend'] },
+	},
+	modes: ['text-to-video', 'first-frame', 'first-last-frame', 'image-ref', 'video-ref', 'video-edit', 'video-extend'],
 	params: [
 		{ id: 'duration', label: 'Duration', type: 'range', ...MUSE_VIDEO_2_DURATION, step: 1, unit: 's' },
 		{
@@ -43,6 +47,12 @@ export const museVideo2: ModelConfig = {
 		{
 			id: 'aspect_ratio', label: 'Ratio', type: 'select', default: 'auto',
 			options: [{ label: 'Auto', value: 'auto' }, ...MUSE_VIDEO_2_RATIOS.map(value => ({ label: value, value }))],
+			providerOverrides: {
+				beatapi: {
+					default: '16:9',
+					options: BEATAPI_MUSE_VIDEO_2_RATIOS.map(value => ({ label: value, value })),
+				},
+			},
 		},
 		{
 			id: 'generate_audio', label: 'Audio', type: 'select', default: 'true',

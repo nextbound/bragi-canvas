@@ -58,6 +58,7 @@ export const seedance25: ModelConfig = {
 		},
 		svnewapi: { apiModelId: 'sv-seedance-2.5' },
 		apimart: { apiModelId: 'seedance-2.5', modes: apimartModes },
+		beatapi: { apiModelId: 'seedance-2.5' },
 	},
 	modes: [...apimartModes, 'video-extend', 'video-edit'],
 	params: [
@@ -86,6 +87,7 @@ export const seedance25: ModelConfig = {
 				byteplus: { options: [...draftResolutions, { label: '4K', value: '4k' }] },
 				svnewapi: { options: draftResolutions },
 				apimart: { options: resolutions4k },
+				beatapi: { options: resolutions4k },
 			},
 			options: seedance25Resolutions,
 			default: '720p',
@@ -115,13 +117,55 @@ export const seedance26: ModelConfig = {
 			editableApiModelId: true,
 			refDelivery: { image: 'native_asset', video: 'native_asset', audio: 'native_asset', nativeAssetProvider: 'byteplus' },
 		},
+		beatapi: { apiModelId: 'seedance-2.6' },
 	},
 	modes: seedance25.modes,
 	params: seedance25.params.map(param => ({
 		...param,
-		providerOverrides: undefined,
+		providerOverrides: param.id === 'output_format'
+			? { beatapi: { hidden: true } }
+			: undefined,
 		...(param.id === 'resolution' ? { options: resolutions4k.filter(option => option.value !== '480p') } : {}),
 	})),
+}
+
+export const seedance26Flash: ModelConfig = {
+	id: 'seedance-2.6-flash',
+	name: 'Seedance 2.6 Flash',
+	type: 'video',
+	supportedProviders: {
+		beatapi: { apiModelId: 'seedance-2.6-flash' },
+	},
+	modes: seedance25.modes,
+	params: [
+		{
+			id: 'duration',
+			label: 'Duration',
+			type: 'select',
+			options: [autoDuration, ...longDurations],
+			optionsByMode: { 'video-edit': [autoDuration] },
+			default: '-1',
+		},
+		{
+			id: 'ratio',
+			label: 'Ratio',
+			type: 'select',
+			options: seedance25Ratios,
+			optionsByMode: { ...seedance25FrameRatios, 'video-extend': adaptiveOnly, 'video-edit': adaptiveOnly },
+			default: 'adaptive',
+		},
+		{
+			id: 'resolution',
+			label: 'Resolution',
+			type: 'select',
+			options: [
+				{ label: '720p', value: '720p' },
+				{ label: '1080p', value: '1080p' },
+			],
+			default: '720p',
+		},
+		generateAudio,
+	],
 }
 
 function seedance2Params(fast: boolean, apimartOnly = false): ModelParam[] {
@@ -197,7 +241,10 @@ export const seedance25Flash: ModelConfig = {
 	id: 'seedance-2.5-flash',
 	name: 'Seedance 2.5 Flash',
 	type: 'video',
-	supportedProviders: { apimart: { apiModelId: 'seedance-2-5-flash' } },
+	supportedProviders: {
+		apimart: { apiModelId: 'seedance-2-5-flash' },
+		beatapi: { apiModelId: 'seedance-2.5-flash' },
+	},
 	modes: apimartModes,
 	params: [
 		{ id: 'duration', label: 'Duration', type: 'select', options: longDurations, default: '5' },

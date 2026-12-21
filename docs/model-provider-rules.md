@@ -10,6 +10,23 @@ Use these checks when adding a built-in model/provider pairing:
 - For async video, return `{ done: false, taskId }` from `generateVideo` and implement `checkStatus`. Async audio/video tasks keep their original provider, task ID, canvas and output directory across retries and restarts. Retry temporary failures by checking the existing task, never by submitting another generation. Unclear responses, credential failures and local write failures must remain recoverable through `needs-attention` / **Resume checking**. Only explicit remote failure or cancellation is terminal; deleting a node or closing a canvas must not cause a new paid submission. Persist a downloaded result before applying it to the canvas. See `obsidian-review-checklist.md`.
 - Upload local upstream media with the built-in Bragi temporary relay before sending it to providers that require public URLs.
 
+## BeatAPI (opt-in)
+
+- Base URL: `https://api.beatapi.io` (docs: [docs.beatapi.io](https://docs.beatapi.io)). Settings schema 21 adds a blank `beatapi` API key field without auto-enabling any model or provider connection.
+- Connection check uses `GET /v1/models` with `Authorization: Bearer <key>`. All reference images, videos, and audio files are delivered as temporary HTTPS URLs through Bragi Relay.
+- Image tasks submit to `POST /v1/images/tasks` and video tasks submit to `POST /v1/videos/tasks`; both return `data.id` and poll `GET /v1/tasks/{task_id}` until `status` is `succeeded` or `failed`. Completed media URLs in `data.output.media` (falling back to `data.output.url`) are downloaded without sending provider credentials.
+- **Video models**:
+  - `muse-video-2-ext` (`muse-video-2`): `text-to-video`, `image-ref`, `video-ref`, `video-edit`, `video-extend`; 720p, 4–30s, ratios `16:9`/`9:16`/`1:1`/`4:3`/`3:4`/`21:9`, up to 20 images / 5 videos / 5 audios (20 combined; audio requires an image or video).
+  - `seedance-2.6` (`seedance-2.6`) and `seedance-2.6-flash` (`seedance-2.6-flash`), plus `seedance-2.5` (`seedance-2.5`) and `seedance-2.5-flash` (`seedance-2.5-flash`): frame modes send `images` (1–2); reference, edit, and extend modes send `reference_images`/`reference_videos`/`reference_audios` and `task_type` (`reference`, `edit`, `extend`; omitted on 2.5 Flash). Duration is 4–30s (omitted on `video-edit`). Seedance 2.6 supports 720p/1080p/4K without `output_format`; 2.6 Flash supports 720p/1080p and up to 10 images / 5 videos / 5 audios (20 total).
+  - `kling-4.5-preview` (`kling-v4.5-preview`): `text-to-video`, `first-frame`, `first-last-frame`; 1080p, 4–45s, six fixed ratios, synchronized audio toggle; no reference video/audio inputs.
+  - `happywan` (`happywan`) and `happywan-beta` (`happywan-beta`): 480p/720p/1080p, 4–45s, up to 50 images / 10 videos / 10 audios (audio requires an image or video). Standard `happywan` also supports first-frame and first-last-frame (`images`) and omits `aspect_ratio` when `adaptive` is chosen without `reference_videos`; `happywan-beta` supports `text-to-video` and `reference-to-video` with fixed ratios and always-on audio.
+- **Image models**:
+  - `muse-image-2` (`muse-image-2`): `text-to-image` with 0–10 reference images and ratios `auto`, `1:1`, `16:9`, `9:16`, `4:3`, `3:4`.
+  - `midjourney` (aggregated: `v9` -> `mj-v9`, `v8.2` -> `mj-v8.2`): sends `action: "generate"`, structured `aspect_ratio` and `quality` (`standard`, `hd`, plus `4k` on V9), `speed` (`fast`/`relax`) on V8.2 only, and appends non-default creative flags (`--s`, `--c`, `--weird`, `--raw`, `--sref`) to `prompt` when not already written. V9 accepts at most 1 image prompt (none at `4k`); V8.2 accepts 1–5. Saves all returned candidate images.
+  - `gpt-image-2` (`gpt-image-2`) and `gpt-image-2.6` (aggregated `variant`: `flare-beta`, `sunburst-beta`, `flare`, `sunburst`): 1K/2K/4K, up to 16 reference images; `quality` is sent only for non-beta 2.6 variants when not `auto`.
+  - `seedream-5.5` (`seedream-5.5`): 1K/1.5K/2K, up to 10 reference images; hides unsupported `background` and `output_format`.
+  - `nano-banana-3` (`nano-banana-3`): 1K/2K/4K/8K, 15 aspect ratios, `auto`/`transparent` background (explicitly sends `output_format: "png"` when `transparent` is selected), up to 14 reference images.
+
 ## BreezeBlue voice previews
 
 - `breeze-tts-2-multilingual` supports Design only through BreezeBlue's synchronous `/v1/voice-previews/design` endpoint. The upstream text supplies `voice_description`; the current node supplies preview `text`. Both must contain 3–500 Unicode characters.

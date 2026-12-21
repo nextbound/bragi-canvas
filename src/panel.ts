@@ -1,4 +1,4 @@
-import { HAPPYWAN_ID } from './models/happywan'
+import { HAPPYWAN_BETA_ID, HAPPYWAN_ID } from './models/happywan'
 import { WAND_VEGA_10_MAX, wandVegaMediaIssue } from './models/wand-vega'
 import { allowsEmptyPrompt } from './generation-prompt'
 import { keyframeTemplate, kling4PromptOptional } from './kling-keyframes'
@@ -784,7 +784,7 @@ export function showGenerateBar(
 		if (m.type === 'text') return getConnectedConfiguredProviderIds(settings, m).some(id => textUpstreamIssue(m, id) === null)
 		// Image and audio models — always compatible for now
 		if (m.type !== 'video') return true
-		if (m.id === HAPPYWAN_ID) {
+		if (m.id === HAPPYWAN_ID || m.id === HAPPYWAN_BETA_ID) {
 			const hasMedia = upstreamImageCount + upstreamVideoCount + upstreamAudioCount > 0
 			const mode = hasMedia ? 'reference-to-video' : 'text-to-video'
 			return getConnectedConfiguredProviderIds(settings, m).some(id => getProviderModes(m, id).includes(mode))

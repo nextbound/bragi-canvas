@@ -26,7 +26,8 @@ export function resolveReferencePrompt(
 				return before + '<' + (kind === 'Image' ? 'Picture' : kind) + ' ' + digits + '>'
 			}
 			if (model.id === 'seed-audio-1.5' && alias === 'aud') return before + '@audio' + digits
-			if (model.id === 'kling-4.0' || model.id === 'minimax-h3' || model.id === 'pixverse-v7' || model.id === 'magi-2') {
+			if (model.id === 'kling-4.0' || model.id === 'minimax-h3' || model.id === 'pixverse-v7' || model.id === 'magi-2'
+				|| (model.id === 'muse-video-2-ext' && provider === 'beatapi')) {
 				return before + '@' + kind + digits
 			}
 			return before + kind + ' ' + digits

@@ -29,6 +29,7 @@ export const gptImage: ModelConfig = {
 		tokenrouter: { apiModelId: 'openai/gpt-5.4-image-2', refDelivery: { image: 'inline' } },
 		apimart: { apiModelId: 'gpt-image-2-official' },
 		svnewapi: { apiModelId: 'sv-gpt-image-2' },
+		beatapi: { apiModelId: 'gpt-image-2' },
 	},
 	modes: ['text-to-image'],
 	params: [
@@ -50,6 +51,16 @@ export const gptImage: ModelConfig = {
 				{ label: '4K', value: '4K' },
 			],
 			default: '2K',
+			providerOverrides: {
+				beatapi: {
+					options: [
+						{ label: '1K', value: '1K' },
+						{ label: '2K', value: '2K' },
+						{ label: '4K', value: '4K' },
+					],
+					default: '1K',
+				},
+			},
 		},
 		{
 			id: 'quality',
@@ -62,6 +73,7 @@ export const gptImage: ModelConfig = {
 				{ label: 'High', value: 'high' },
 			],
 			default: 'auto',
+			providerOverrides: { beatapi: { hidden: true } },
 		},
 	],
 }
@@ -82,7 +94,7 @@ export const gptImageOfficial: ModelConfig = {
 		svnewapi: { apiModelId: 'sv-gpt-image-2-official' },
 	},
 	modes: gptImage.modes,
-	params: gptImage.params,
+	params: gptImage.params.map(param => ({ ...param, providerOverrides: undefined })),
 }
 
 /**
@@ -154,14 +166,30 @@ export const gptImage25: ModelConfig = {
 	],
 }
 
-/** APIMart GPT Image 2.6 reuses the still-image interaction and variant controls. */
+/** GPT Image 2.6 reuses the still-image interaction and variant controls. */
 export const gptImage26: ModelConfig = {
 	id: 'gpt-image-2.6',
 	name: 'GPT Image 2.6',
 	type: 'image',
 	supportedProviders: {
 		apimart: { apiModelId: 'gpt-image-2.6', aggregated: true },
+		beatapi: { apiModelId: 'gpt-image-2.6', aggregated: true },
 	},
 	modes: gptImage25.modes,
-	params: gptImage25.params,
+	params: gptImage25.params.map(param => param.id === 'variant'
+		? {
+			...param,
+			providerOverrides: {
+				beatapi: {
+					options: [
+						{ label: 'Flare Beta', value: 'flare-beta' },
+						{ label: 'Sunburst Beta', value: 'sunburst-beta' },
+						{ label: 'Flare', value: 'flare' },
+						{ label: 'Sunburst', value: 'sunburst' },
+					],
+					default: 'flare-beta',
+				},
+			},
+		}
+		: param),
 }

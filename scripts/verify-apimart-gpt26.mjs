@@ -19,7 +19,7 @@ try {
 	const id = 'gpt-image-2.6'
 	const models = ALL_MODELS.filter(model => model.id.startsWith(id))
 	assert.equal(models.length, 1)
-	assert.deepEqual(Object.keys(models[0].supportedProviders), ['apimart'])
+	assert.ok(models[0].supportedProviders.apimart)
 	assert.deepEqual(models[0].modes, ['text-to-image'])
 	assert.equal(isAggregated(models[0], 'apimart'), true)
 	assert.equal(isApiModelIdEditable(models[0], 'apimart'), false)

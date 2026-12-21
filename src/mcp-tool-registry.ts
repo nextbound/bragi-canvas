@@ -1,4 +1,4 @@
-import { HAPPYWAN_ID } from './models/happywan'
+import { HAPPYWAN_BETA_ID, HAPPYWAN_ID } from './models/happywan'
 import { allowsEmptyPrompt } from './generation-prompt'
 import { inferMode } from './generation-mode'
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return -- MCP request payloads and Canvas bridge data arrive as runtime-shaped JSON that is validated at the command boundary. */
@@ -709,7 +709,9 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 				if (isTokenHub && params && Object.keys(params).some(key => !model.params.some(param => param.id === key))) {
 					throw new Error('An unsupported Wand Vega parameter was supplied. Connect media references with canvas arrows.')
 				}
-				const inferFromUpstream = (model.id === HAPPYWAN_ID && provider === 'dashscope') || isMuseVideo || isPixverse || isTokenHub || model.id === 'vidu-q4-preview' || model.id === 'magi-2' || model.id === 'seed-audio-1.5'
+				const inferFromUpstream = (model.id === HAPPYWAN_ID && (provider === 'dashscope' || provider === 'beatapi'))
+					|| (model.id === HAPPYWAN_BETA_ID && provider === 'beatapi')
+					|| isMuseVideo || isPixverse || isTokenHub || model.id === 'vidu-q4-preview' || model.id === 'magi-2' || model.id === 'seed-audio-1.5'
 				const promptInputs = inferFromUpstream ? getUpstreamInputs(canvas, node) : null
 				const selectedMode = (mode as Mode) || (promptInputs
 					? inferMode(providerModes, getOrderedImages(canvas, node).length, promptInputs.videos.length, promptInputs.audios.length)
