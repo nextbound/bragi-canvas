@@ -207,10 +207,11 @@ Reference [APIMart Kling 4.0 long image](https://docs.apimart.ai/en/api-referenc
 
 ## BytePlus Seedance 2.6
 
-- Bragi model ID: `seedance-2.6`; ModelArk model ID: `dreamina-seedance-2-6-261215`. BytePlus only; existing opt-in and custom endpoint controls apply. See the [official ModelArk guide](https://docs.byteplus.com/en/docs/modelark/seedance-2-6).
+- Bragi model ID: `seedance-2.6`; ModelArk model ID: `dreamina-seedance-2-6-261215`. Providers: BytePlus and SVRouter (`svnewapi`, gateway model `sv-seedance-2.6`). Existing opt-in and BytePlus custom endpoint controls apply. See the [official ModelArk guide](https://docs.byteplus.com/en/docs/modelark/seedance-2-6).
 - Shares the Seedance 2.5 input roles, mode constraints, native asset or relay delivery, and 30-image / 10-video / 10-audio limits. Reference clips have a combined 30-second limit for video and a separate 30-second limit for audio, enforced by ModelArk.
 - Output is 720p, 1080p, or 4K; neither 480p nor Draft is supported. MP4 and MOV are available; MP4 at 1080p and 4K uses 10-bit HEVC. Duration is Auto or 4–30 seconds.
 - Only Seedance 2.6 explicitly sets `omni_reference_task_type`: `reference` for reference modes, `edit` for video edit, and `extend` for video extend. Use distinct edit or extension wording in the prompt. Frame and edit/extend modes use Adaptive ratio, and edit uses Auto duration.
+- SVRouter sends the same gateway body as `sv-seedance-2.5`: `mode`, `images`/`audios`/`videos` and `metadata` (`genMode`, `ratio`, `duration`, `resolution`, `generate_audio`, `output_format`, `watermark: false`). The gateway sets `omni_reference_task_type` from the mode exactly like the direct BytePlus path, rejects 480p and Draft with a 400 before charging, and bills BytePlus list price on the returned tokens. Face-bearing references use the gateway asset flow, as on 2.5.
 
 ## Volcengine and BytePlus Seedance 2.5
 

@@ -18,8 +18,8 @@ assert.match(
 
 assert.match(
 	source,
-	/const SV_VIDEO_SEEDANCE_RE = \/\^sv-seedance-2\\\.\(\?:0\|5\)\(\?:-\|\$\)\//,
-	'SV NewAPI Seedance special handling must include Seedance 2.0 and 2.5 virtual models.',
+	/const SV_VIDEO_SEEDANCE_RE = \/\^sv-seedance-2\\\.\(\?:0\|5\|6\)\(\?:-\|\$\)\//,
+	'SV NewAPI Seedance special handling must include Seedance 2.0, 2.5 and 2.6 virtual models.',
 )
 
 assert.match(

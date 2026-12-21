@@ -88,6 +88,13 @@ try {
 	assert.equal(svRequests.length, 3)
 	assert.equal(svRequests[2].headers.Authorization, 'Bearer sv-key')
 	assert.deepEqual(JSON.parse(svRequests[2].body), expectedSvFinal)
+
+	// SVRouter Seedance 2.6 uses the same gateway metadata contract, with 4K and no draft.
+	svRequests.length = 0
+	await svProvider.generateVideo('Desert clouds', { modelId: 'sv-seedance-2.6', resolution: '4k', genMode: 'video-ref', duration: '-1', ratio: 'adaptive', generate_audio: 'false', output_format: 'mp4', refImages: ['https://cdn.example/ref.png'], refAudios: ['https://cdn.example/ref.mp3'], refVideos: ['https://cdn.example/ref.mp4'] })
+	assert.deepEqual(JSON.parse(svRequests[0].body), { model: 'sv-seedance-2.6', prompt: 'Desert clouds', mode: 'video-ref', metadata: { watermark: false, genMode: 'video-ref', ratio: 'adaptive', duration: -1, resolution: '4k', generate_audio: false, output_format: 'mp4' }, images: ['https://cdn.example/ref.png'], audios: ['https://cdn.example/ref.mp3'], videos: ['https://cdn.example/ref.mp4'] })
+	await assert.rejects(() => svProvider.generateVideo('Desert clouds', { modelId: 'sv-seedance-2.6', resolution: 'draft' }), /only supported by Seedance 2.5/)
+	assert.equal(svRequests.length, 1)
 	globalThis.__request = async () => ({ status: 400, json: { error: { code: 'draft_task_not_ready', message: 'draft task task_sv_draft has not succeeded' } } })
 	await assert.rejects(() => svProvider.generateVideoFromDraft(svDraft), error => error.message.includes('has not succeeded'))
 	for (const changed of [{ bragiSeedanceDraft: undefined }, { type: 'text' }, { file: 'image.png' }, { bragiSeedanceDraft: { ...draft, providerId: 'bytedance' } }]) assert.equal(canFinalizeSeedanceDraft({ ...data, ...changed }, 'byteplus'), false)

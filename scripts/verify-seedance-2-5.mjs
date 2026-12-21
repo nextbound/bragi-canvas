@@ -206,6 +206,11 @@ try {
 		assert.equal(settings.providerModelPrefs.svnewapi['seedance-2.5'], true)
 		assert.equal(settings.modelPrefs['seedance-2.5'].selectedProvider, 'bytedance')
 		assert.deepEqual(catalog.module.migrateSettings(settings).settings, settings)
+		const seedance26 = catalog.module.ALL_MODELS.find(model => model.id === 'seedance-2.6')
+		assert.equal(seedance26.supportedProviders.svnewapi.apiModelId, 'sv-seedance-2.6')
+		assert.deepEqual(seedance26.params.find(param => param.id === 'resolution').options.map(option => option.value), ['720p', '1080p', '4k'])
+		const unchanged = catalog.module.migrateSettings({settingsSchemaVersion:11,providers:{svnewapi:'test'},modelPrefs:{},providerModelPrefs:{}}).settings
+		assert.notEqual(unchanged.modelPrefs['seedance-2.6']?.enabled, true, 'Seedance 2.6 on SVRouter stays opt-in')
 	} finally { await catalog.cleanup() }
 
 	console.log('Seedance 2.5 provider checks passed.')
