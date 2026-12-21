@@ -128,7 +128,7 @@ export default class BragiCanvas extends Plugin {
 		const moveReviews = (from: string, to?: string) => {
 			void this.reviews.move(from, to).then(() => {
 				if (!this.unloaded) this.reviewUI.sync(this.activeCanvasView())
-			}).catch(() => new Notice('Could not move review data. Check plugin data before continuing.'))
+			}).catch(() => new Notice('Could not move reviews and canvas notes. Check plugin data before continuing.'))
 		}
 		this.registerEvent(this.app.vault.on('rename', (file, from) => moveReviews(from, file.path)))
 		this.registerEvent(this.app.vault.on('delete', file => moveReviews(file.path)))
@@ -423,7 +423,7 @@ export default class BragiCanvas extends Plugin {
 	private syncChrome(): void {
 		if (this.unloaded) return
 		this.canvasChrome.sync({
-			app: this.app, manifest: this.manifest, presence: this.presence,
+			app: this.app, manifest: this.manifest, presence: this.presence, reviews: this.reviews,
 			active: () => this.getActiveCanvas(),
 			invite: () => this.settingsTab?.showMcp(),
 		})

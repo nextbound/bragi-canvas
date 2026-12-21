@@ -68,6 +68,14 @@ Only connect clients you trust to open and modify vault canvases without a confi
 
 Use `list_open_canvases` to find an open board and `bind_canvas({ path: "Projects/A.canvas" })` to target it for the session. Use `open_canvas` to open a saved board in the background and bind it. Multiple agents can share a board or work on different ones. Send `canvasPath` on every canvas call when clients share a connection or omit session headers. An explicit path overrides the binding for one call. A closed target returns an error. Legacy unbound calls without a path follow the active tab; reviews never do.
 
+### Canvas notes
+
+Open the participant list in the upper left and choose **Canvas notes**. Save Markdown conventions, decisions and next steps for this canvas. Only saved changes are shared. If someone else saves first, review their version and reconcile your draft before saving.
+
+On builds advertising `get_canvas_notes`, agents read the bound canvas or supply `canvasPath`. Both `open_canvas` and `bind_canvas` include existing notes. Before changing the canvas, writing reviews or generating, apply the guidance and pass its top-level `notesVersion` on each write. Blank notes keep legacy calls working. Use `set_canvas_notes` or `append_canvas_notes` with the last read version, including `null` for a new document. Re-read after a conflict.
+
+Notes share the local storage and file lifecycle described under inline reviews. A connected client can read, change or send them to its own service. Keep secrets out of notes. They never grant permissions or automatically enter generation prompts.
+
 ### Inline reviews (1.70.0 and later)
 
 Press **C** or use the bottom comment tool. Click a node, frame or empty canvas space to start a thread. A pin placed on empty space keeps its canvas coordinates; other pins move with their node. After posting, click the next location without switching tools. Click an existing marker to reply, pick a candidate by text or by node, or change a decision with the pencil. Only the local owner can decide or delete a thread. Select an image, video or audio node to edit its top-left caption. Enter or blur saves; Escape cancels.
