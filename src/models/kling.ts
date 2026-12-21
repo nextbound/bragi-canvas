@@ -146,6 +146,25 @@ const KLING_OMNI_PARAMS: ModelParam[] = [
 	},
 ]
 
+export const KLING_45_PREVIEW_ID = 'kling-4.5-preview'
+export const KLING_45_APIMART_ID = 'kling-v4.5-preview'
+export const KLING_45_RATIOS = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16']
+
+export const kling45Preview: ModelConfig = {
+	id: KLING_45_PREVIEW_ID,
+	name: 'Kling 4.5 Preview',
+	type: 'video',
+	supportedProviders: { apimart: { apiModelId: KLING_45_APIMART_ID } },
+	modes: [...KLING_FRAMED_MODES],
+	params: [
+		{ id: 'duration', label: 'Duration', type: 'range', default: 5, min: 3, max: 45, step: 1, unit: 's' },
+		{ id: 'resolution', label: 'Resolution', type: 'select', default: '1080p',
+			options: ['480p', '1080p'].map(value => ({ label: value, value })) },
+		{ id: 'aspect_ratio', label: 'Ratio', type: 'select', default: '16:9', modes: ['text-to-video'],
+			options: KLING_45_RATIOS.map(value => ({ label: value, value })) },
+	],
+}
+
 export const kling3: ModelConfig = {
 	id: 'kling-3.0',
 	name: 'Kling 3.0',

@@ -9,6 +9,8 @@ import { BUILTIN_BRAGI_RELAY } from './bragi-relay'
 import { uploadRef } from './upload'
 import { buildApimartKlingOmniRequest, KLING_OMNI_MODEL_ID } from './kling-omni-payload'
 import { buildApimartKling4Request, KLING4_MODEL_ID } from './apimart-kling4-payload'
+import { buildApimartKling45Request } from './apimart-kling45-payload'
+import { KLING_45_APIMART_ID, KLING_45_PREVIEW_ID } from '../models/kling'
 import { buildApimartMinimaxH3Request, MINIMAX_H3_MODEL_ID } from './apimart-minimax-h3-payload'
 import { buildApimartSeedanceRequest, getApimartSeedanceModel } from './apimart-seedance-payload'
 import { PIXVERSE_V7_ID } from '../models/pixverse'
@@ -341,6 +343,12 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 		if (modelId === PIXVERSE_V7_ID) return this.generatePixverse(prompt, params)
 		if (modelId === MUSE_VIDEO_ID || modelId === MUSE_VIDEO_2_ID) return this.generateMuseVideo(modelId, prompt, params)
 		if (modelId === VIDU_Q4_API_MODEL) return this.generateVidu(prompt, params)
+		if (modelId === KLING_45_APIMART_ID || context?.catalogModelId === KLING_45_PREVIEW_ID) {
+			if (modelId !== KLING_45_APIMART_ID || (context && context.catalogModelId !== KLING_45_PREVIEW_ID)) {
+				throw new Error('APIMart Kling 4.5 Preview requires its matching catalog and API model IDs.')
+			}
+			return this.generateKling45(prompt, params)
+		}
 		if (modelId === KLING4_MODEL_ID) return this.generateKling4(prompt, params)
 		if (modelId === MINIMAX_H3_MODEL_ID) {
 			return this.generateMinimaxH3(prompt, params)
@@ -492,6 +500,24 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 		const first = resp.json?.data?.[0]
 		const taskId = first?.task_id || first?.id
 		if (!taskId) throw new Error('APIMart Vidu Q4 Preview: no task_id in submit response.')
+		return { done: false, taskId }
+	}
+
+	private async generateKling45(prompt: string, params: Record<string, unknown> = {}): Promise<GenerateVideoResult> {
+		const body = buildApimartKling45Request(prompt, params)
+		if (body.image_urls) {
+			body.image_urls = await Promise.all(body.image_urls.map(ref => this.ensureRelayUrl(ref, 'image')))
+		}
+		const response = await requestUrl({
+			url: `${API_BASE}/videos/generations`, method: 'POST',
+			headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this.apiKey}` },
+			body: JSON.stringify(body), throw: false,
+		})
+		if (response.status === 401 || response.status === 403) throw new Error('APIMart: invalid API key or model access denied')
+		if (response.status >= 400) throw new Error(`APIMart Kling 4.5 Preview: ${parseApimartError(response)}`)
+		const data = recordValue(response.json).data
+		const taskId = Array.isArray(data) ? recordValue(data[0]).task_id : undefined
+		if (typeof taskId !== 'string' || !taskId.trim()) throw new Error('APIMart Kling 4.5 Preview: no task ID in submit response.')
 		return { done: false, taskId }
 	}
 
