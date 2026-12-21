@@ -27,7 +27,11 @@ const thread = z.object({
 })
 const caption = z.object({ ...stamp, nodeId: identifier, text: captionText, authorId: identifier })
 const deleted = z.object({ ...stamp, threadId: identifier })
+const notes = z.object({ markdown: z.string(), notesVersion: z.string().uuid() })
+export type CanvasNotes = { markdown: string; notesVersion: string | null }
+
 const board = z.object({
+	notes: notes.optional(),
 	path: z.string(), epoch: identifier, sequence: revision,
 	threads: z.array(thread), captions: z.array(caption), deleted: z.array(deleted),
 	receipts: z.array(z.object({ key: identifier, digest: identifier, id: identifier })),

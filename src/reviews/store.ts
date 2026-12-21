@@ -2,8 +2,24 @@ import type { CanvasTarget } from '../mcp-canvas'
 import { owner, type ReviewAuthor } from './identity'
 import {
 	applyWrite, identifier, newBoard, readCaption, readThread, reviewData,
-	type AgentWrite, type Board, type ReviewData, type ReviewWrite,
+	type AgentWrite, type Board, type CanvasNotes, type ReviewData, type ReviewWrite,
 } from './model'
+
+export class NotesConflict extends Error {
+	constructor(readonly latest: CanvasNotes) {
+		super('Canvas notes changed. Call get_canvas_notes, review the latest Markdown and retry with its notesVersion.')
+	}
+}
+
+function currentNotes(board: Board): CanvasNotes {
+	return board.notes ?? { markdown: '', notesVersion: null }
+}
+
+export function checkNotes(board: Board, version?: string | null) {
+	const notes = currentNotes(board)
+	if (version === undefined && !notes.markdown.trim()) return
+	if (version !== notes.notesVersion) throw new NotesConflict(notes)
+}
 
 async function fingerprint(action: AgentWrite) {
 	const bytes = new TextEncoder().encode(JSON.stringify(action))
@@ -34,7 +50,7 @@ export class ReviewStore {
 	}
 
 	board(path: string): Board {
-		if (this.blocked) throw new Error('Reviews unavailable. Check plugin data before continuing.')
+		if (this.blocked) throw new Error('Reviews and canvas notes unavailable. Check plugin data before continuing.')
 		return this.data.boards.find(b => b.path === path) ?? newBoard(path)
 	}
 
@@ -51,21 +67,49 @@ export class ReviewStore {
 		return read(this.board(target.path))
 	}
 
+	getNotes(target: CanvasTarget) {
+		return this.read(target, currentNotes)
+	}
+
+	saveNotes(target: CanvasTarget, version: string | null, markdown: string, append = false) {
+		return this.enqueue(async () => {
+			target.assertLive()
+			if (!target.path) throw new Error('Canvas notes require a saved canvas.')
+			const board = this.board(target.path)
+			checkNotes(board, version)
+			const current = currentNotes(board)
+			const next = append ? current.markdown + markdown : markdown
+			if (next === current.markdown) return current
+			// Keep a fresh version on clear so an old draft cannot recreate removed notes.
+			const notes = { markdown: next, notesVersion: crypto.randomUUID() }
+			await this.commit({ ...board, notes })
+			return notes
+		})
+	}
+
+	private async commit(board: Board) {
+		const data = { ...this.data, boards: [...this.data.boards.filter(old => old.path !== board.path), board] }
+		await this.persist(data)
+		this.data = data
+		for (const notify of this.listeners) notify(board.path)
+	}
+
 	local(target: CanvasTarget, action: ReviewWrite) {
 		return this.write(target, action, owner)
 	}
 
-	agent(target: CanvasTarget, action: AgentWrite, author: ReviewAuthor, key: string) {
-		return this.write(target, action, author, identifier.parse(key))
+	agent(target: CanvasTarget, action: AgentWrite, author: ReviewAuthor, key: string, notesVersion?: string | null) {
+		return this.write(target, action, author, identifier.parse(key), notesVersion)
 	}
 
-	private write(target: CanvasTarget, action: ReviewWrite, author: ReviewAuthor, key?: string) {
+	private write(target: CanvasTarget, action: ReviewWrite, author: ReviewAuthor, key?: string, notesVersion?: string | null) {
 		return this.enqueue(async () => {
 			const { path, canvas } = target
 			if (!path) throw new Error('No review target.')
 			const digest = key && action.kind !== 'choose' && action.kind !== 'delete' ? await fingerprint(action) : ''
 			target.assertLive()
 			const base = this.board(path)
+			if (key) checkNotes(base, notesVersion)
 			const receipt = key && base.receipts.find(r => r.key === key)
 			const result = (b: Board, id: string) => action.kind === 'caption' ? readCaption(b, canvas, id) : readThread(b, canvas, id)
 			if (receipt) {
@@ -75,10 +119,7 @@ export class ReviewStore {
 			const b = { ...base }
 			const id = applyWrite(b, canvas, action, author)
 			if (key) b.receipts = [...base.receipts, { key, digest, id }]
-			const data = { ...this.data, boards: [...this.data.boards.filter(old => old.path !== path), b] }
-			await this.persist(data)
-			this.data = data
-			for (const notify of this.listeners) notify(path)
+			await this.commit(b)
 			return result(b, id)
 		})
 	}

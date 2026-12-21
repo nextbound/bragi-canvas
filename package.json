@@ -1,6 +1,6 @@
 {
   "name": "bragi-canvas",
-  "version": "1.70.2",
+  "version": "1.71.0",
   "description": "Obsidian Canvas AI generation pipeline",
   "license": "MPL-2.0",
   "main": "main.js",
@@ -90,6 +90,9 @@
     "test:apimart-pixverse": "node scripts/verify-apimart-pixverse.mjs"
   },
   "devDependencies": {
+    "@codemirror/commands": "6.8.1",
+    "@codemirror/state": "6.5.0",
+    "@codemirror/view": "6.38.6",
     "@eslint/js": "^9.39.4",
     "@eslint/json": "^0.14.0",
     "@types/node": "^22.0.0",

@@ -6,6 +6,12 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.71.0 — 2026-12-21
+
+- Open **Canvas notes** from the participant list to share Markdown rules, decisions and next steps with agents. Notes stay in local plugin data and are excluded from canvas exports.
+- Keep your draft when another editor saves first. Review the latest text and bring an agent's additions into your draft before saving.
+- MCP clients can read, replace or append notes with `get_canvas_notes`, `set_canvas_notes` and `append_canvas_notes`. When notes contain guidance, canvas edits and generation require the current `notesVersion`. Notes never enter prompts automatically.
+
 ## 1.70.2 — 2026-12-20
 
 - Keep the canvas visible when an agent moves or resizes a node or frame. Changing just the height, for example, preserves the current position and width.

@@ -5,6 +5,8 @@ import { BragiImportChoiceModal, mountCanvasToolbars } from '../toolbar'
 import type { Canvas, CanvasView } from '../types/canvas-internal'
 import type { McpPresence, Participant } from '../mcp-presence'
 import { renderFeatureIcon } from './feature-intro'
+import { openCanvasNotes } from './canvas-notes'
+import type { ReviewStore } from '../reviews/store'
 import { avatar } from './participant-avatar'
 import fileIcon from '../icons/canvas-file-menu.svg'
 import invite from '../icons/canvas-invite-menu.svg'
@@ -32,6 +34,7 @@ function about(app: App, manifest: PluginManifest): void {
 interface ChromeOptions {
 	app: App
 	manifest: PluginManifest
+	reviews: ReviewStore
 	presence: McpPresence
 	active: () => Canvas | null
 	invite: () => void
@@ -274,6 +277,20 @@ class Chrome {
 		})
 		renderFeatureIcon(inviteButton, invite)
 		inviteButton.createSpan({ text: 'Invite an agent' })
+		if (!this.path) return
+		const notes = button(el, null, 'bragi-file-action bragi-notes-trigger', () => {
+			this.close()
+			void openCanvasNotes(this.options.app, this.options.reviews, {
+				path: this.path, canvas: this.canvas, scoped: true,
+				assertLive: () => {
+					if (!this.wrapper.isConnected || this.view.canvas !== this.canvas || this.view.file?.path !== this.path) {
+						throw new Error('Canvas closed or changed.')
+					}
+				},
+			})
+		})
+		setIcon(notes.createSpan(), 'file-text')
+		notes.createSpan({ text: 'Canvas notes' })
 	}
 
 	private renderFollowing(): void {
