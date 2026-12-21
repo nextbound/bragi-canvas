@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access -- Obsidian Canvas internals and provider payloads are runtime-shaped data that this plugin narrows at use sites. */
-import type { Canvas, CanvasNode } from './types/canvas-internal'
+import type { Canvas, CanvasEdge, CanvasNode } from './types/canvas-internal'
 import type { App } from 'obsidian'
 import { orderMedia, type MediaReference, type MediaSource } from './media-references'
 
@@ -11,6 +11,13 @@ export interface UpstreamInputs {
 	audios: string[]         // vault-relative file paths of upstream audio files
 	pdfs: string[]           // vault-relative file paths of upstream PDF files
 	otherFiles?: string[]    // connected files outside the recognized input formats
+}
+
+/** Keep display and disconnection on the same directed input edges. */
+export function isInputEdge(edge: CanvasEdge, node: CanvasNode): boolean {
+	if (edge.to.node.id !== node.id) return false
+	const data = edge.getData?.() ?? edge
+	return (data.toEnd ?? 'arrow') === 'arrow' && data.fromEnd !== 'arrow'
 }
 
 /**
@@ -30,17 +37,7 @@ export function getUpstreamInputs(canvas: Canvas, node: CanvasNode): UpstreamInp
 	const edges = canvas.getEdgesForNode(node) ?? []
 
 	for (const edge of edges) {
-		// Only edges pointing TO this node with a unidirectional arrow (→)
-		// Skip nondirectional (—) and bidirectional (↔) edges
-		if (edge.to.node.id !== node.id) continue
-
-		const edgeData = edge.getData?.() || edge
-		const toEnd = edgeData.toEnd ?? 'arrow'  // default is arrow
-		const fromEnd = edgeData.fromEnd ?? 'none'
-
-		// Must have arrow pointing TO this node, and NOT arrow from this node (that would be bidirectional)
-		if (toEnd !== 'arrow') continue
-		if (fromEnd === 'arrow') continue  // bidirectional = not a directed input
+		if (!isInputEdge(edge, node)) continue
 
 		const sourceNode = edge.from.node
 		const sourceData = sourceNode.getData()

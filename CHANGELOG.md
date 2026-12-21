@@ -6,6 +6,11 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.74.0 — 2026-12-21
+
+- Remove an image, video or audio connection from a prompt with the top-right ×. The source node and file stay in place. Undo restores the connection and its position.
+- Drag from the six dots at the top left to reorder references. The remove button hides while you drag.
+
 ## 1.73.0 — 2026-12-21
 
 - Add Kling 4.5 Preview as an opt-in APIMart model for text-to-video, first-frame and first/last-frame video. Choose 480p or 1080p and 3–45 seconds; output always includes audio.
