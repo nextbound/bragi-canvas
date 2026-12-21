@@ -2450,11 +2450,6 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	background: var(--bragi-placeholder-bg);
 }
 
-.bragi-ref-thumb-wrapper:is(:hover, :focus-visible):not(.is-dragging) .bragi-ref-preview {
-	outline: 2px solid var(--color-accent);
-	outline-offset: -2px;
-}
-
 .bragi-ref-thumb {
 	display: block;
 	width: 68px;
@@ -2485,10 +2480,10 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	opacity: 0.75;
 }
 
-.bragi-ref-grip,
 .bragi-ref-time {
 	position: absolute;
 	right: 4px;
+	bottom: 3px;
 	padding: 1px 4px;
 	border-radius: 4px;
 	background: var(--background-modifier-message);
@@ -2499,7 +2494,6 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	pointer-events: none;
 }
 
-.bragi-ref-time { bottom: 3px; }
 .bragi-ref-time.is-video::before {
 	content: "";
 	display: inline-block;
@@ -2508,28 +2502,68 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	margin-right: 3px;
 }
 
-.bragi-ref-grip {
+.bragi-ref-grip,
+.bragi-ref-thumb-wrapper > button.bragi-ref-remove {
+	position: absolute;
 	display: none;
 	top: 4px;
 	width: 18px;
 	height: 16px;
+	padding: 0;
+	border: 0;
+	border-radius: 4px;
+	box-shadow: none;
+	background: var(--background-modifier-message);
+	color: #fafafa;
 }
 
-.bragi-ref-thumb-wrapper:is(:hover, :focus-visible):not(.is-dragging) .bragi-ref-grip {
-	display: grid;
-	place-items: center;
+.bragi-ref-grip { left: 4px; pointer-events: none; }
+.bragi-ref-thumb-wrapper > .bragi-ref-remove {
+	right: 4px;
+	cursor: pointer;
 }
 
-.bragi-text-ref-handle,
+.bragi-ref-remove > svg.svg-icon {
+	width: 16px;
+	height: 16px;
+	stroke-width: 2.5px;
+}
+
+.bragi-ref-thumb-wrapper > button.bragi-ref-remove:is(:hover, :focus-visible) {
+	background: var(--color-accent);
+	color: var(--text-on-accent);
+}
+
+/* Hover takes precedence over the previous click selection. */
+.bragi-ref-strip:not(:has(.is-dragging)) > .bragi-ref-thumb-wrapper[tabindex]:hover,
+.bragi-ref-strip:not(:has(.is-dragging, .bragi-ref-thumb-wrapper:hover)) > .bragi-ref-thumb-wrapper[tabindex]:focus-within {
+	& > .bragi-ref-preview {
+		outline: 2px solid var(--color-accent);
+		outline-offset: -2px;
+	}
+
+	& > :is(.bragi-ref-grip, .bragi-ref-remove) {
+		display: grid;
+		place-items: center;
+	}
+}
+
 .bragi-ref-grip::before {
+	content: "";
+	width: 2px;
+	height: 2px;
+	border-radius: 50%;
+	transform: translateX(-2px);
+	background: currentColor;
+	box-shadow: 4px 0, 0 -4px, 4px -4px, 0 4px, 4px 4px;
+}
+
+.bragi-text-ref-handle {
 	content: "";
 	display: block;
 	width: 8px;
 	height: 12px;
 	background: radial-gradient(circle, currentColor 1px, transparent 1.2px) center / 4px 4px;
-}
-
-.bragi-text-ref-handle {
 	margin-inline: 3px;
 	color: var(--text-muted);
 	user-select: none;

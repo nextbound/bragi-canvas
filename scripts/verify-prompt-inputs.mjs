@@ -4,6 +4,7 @@ import ts from 'typescript'
 import { testRuntime } from './test-runtime.mjs'
 
 const runtime = await testRuntime(`
+export { disconnectReference } from './src/ref-thumbnails'
 export { getUpstreamInputs } from './src/edge-parser'
 export { getOrderedPrompts } from './src/text-refs'
 export { createMcpToolRegistry } from './src/mcp-tool-registry'
@@ -42,6 +43,51 @@ try {
 	assert.deepEqual(response.mediaRefs, read().mediaRefs)
 	assert.deepEqual(response.textRefs.map(r => r.nodeId), ['note', 'Notes.md'])
 	assert.deepEqual(orderMedia([initial[0], { kind: 'audio', path: 'new.wav' }], saved).map(r => r.path), ['a.jpg', 'new.wav'])
+
+	// Canvas restores a removed edge at the end of its runtime edge index.
+	const { disconnectReference } = runtime.module
+	const data = { type: 'text', text: 'Use @img1', bragiTextOrder: ['note'] }
+	const target = { ...source('target', data), setData: patch => Object.assign(data, patch) }
+	const incoming = (node, ends) => ({ ...edge(node, ends), to: { node: target } })
+	const image = file('first.jpg')
+	const video = file('clip.mp4')
+	const keep = [incoming(video, { toEnd: 'none' }), incoming(video, { fromEnd: 'arrow' }),
+		edge(video), incoming(text), { from: { node: target }, to: { node: video } }]
+	const picture = incoming(image)
+	const movie = incoming(video)
+	const music = incoming(file('music.mp3'))
+	const current = [picture, movie, music, ...keep]
+	let snapshot, saves = 0
+	const live = { nodes: new Map([[target.id, target]]), getEdgesForNode: () => current,
+		removeEdge: item => current.splice(current.indexOf(item), 1),
+		overrideHistory: () => { snapshot = structuredClone(data) },
+		requestSave: () => { saves++ } }
+	const remove = path => disconnectReference(live, target, path)
+	const paths = () => getUpstreamInputs(live, target).mediaRefs.map(ref => ref.path)
+	live.readonly = true
+	assert.equal(remove('clip.mp4'), undefined)
+	live.readonly = false
+	assert.equal(remove('stale.png'), undefined)
+	assert.equal(saves, 0)
+	assert.equal(remove('clip.mp4'), 0)
+	assert.deepEqual(current, [picture, music, ...keep])
+	assert.deepEqual(paths(), ['first.jpg', 'music.mp3'])
+	assert.equal(saves, 1)
+	Object.assign(data, snapshot)
+	current.push(movie)
+	assert.deepEqual(paths(), ['first.jpg', 'clip.mp4', 'music.mp3'])
+	current.push(incoming(video))
+	assert.equal(remove('clip.mp4'), 1)
+	assert.deepEqual(paths(), ['first.jpg', 'clip.mp4', 'music.mp3'])
+	assert.equal(remove('clip.mp4'), 0)
+	assert.equal(remove('clip.mp4'), undefined)
+	assert.equal(remove('first.jpg'), 0)
+	assert.equal(remove('music.mp3'), 0)
+	assert.deepEqual(current, keep)
+	assert.deepEqual(paths(), [])
+	assert.equal(data.text, 'Use @img1')
+	assert.deepEqual(data.bragiTextOrder, ['note'])
+	assert.equal(saves, 5)
 
 	const expand = (value, id, provider, type = 'video') => resolveReferencePrompt(value, read(), { id, type }, provider)
 	const aliases = '@img1, @VID2 and @aud1.'
