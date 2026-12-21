@@ -254,6 +254,36 @@ try {
 	assert.equal(dropped.meta, undefined)
 	assert.equal(dropped.labelEl.textContent, 'first.jpg')
 	assert.equal(FileNode.prototype.render, originalRender)
+	// Match the live addNode path, including a provider-only legacy node.
+	const results = board()
+	leaves = [{ view: { canvas: results } }]
+	manager.sync(app)
+	const buttons = new Set()
+	for (const [id, data, visible] of [
+		['image', { type: 'file', file: 'image.png' }, true],
+		['audio', { type: 'file', file: 'sound.mp3' }, true],
+		['video', { type: 'file', file: 'movie.mp4' }, true],
+		['text', { type: 'text' }, true],
+		['plain', { type: 'text', bragiGenerationProvider: undefined }, false],
+		['busy', { type: 'text', bragiGenerating: true }, false],
+		['failed', { type: 'text', bragiGenerationFailed: true }, false],
+	]) {
+		const nodeEl = {
+			classList: classes(), querySelector: () => null,
+			createEl(tag, { cls, attr }) {
+				assert.equal(tag, 'button')
+				assert.equal(cls, 'bragi-info-button')
+				assert.equal(attr['aria-label'], 'Generation info')
+				assert.ok(!buttons.has(id))
+				buttons.add(id)
+				return { ...events(), parentElement: nodeEl, setCssProps() {}, remove() { buttons.delete(id) } }
+			},
+		}
+		results.addNode({ id, nodeEl, getData: () => ({ bragiGenerationProvider: 'gemini', ...data }) })
+		assert.equal(buttons.has(id), visible, id)
+	}
+	manager.stop()
+	assert.equal(buttons.size, 0)
 	console.log('Canvas media hover, native readiness, zoom and view cleanup passed.')
 } finally {
 	manager.stop()

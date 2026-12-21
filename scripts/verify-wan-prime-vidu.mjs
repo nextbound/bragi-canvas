@@ -4,6 +4,7 @@ import ts from 'typescript'
 import { testRuntime } from './test-runtime.mjs'
 
 const runtime = await testRuntime(`
+export { generationRequest } from './src/generation-info';
 export { APIMartProvider } from './src/providers/apimart';
 export { DashScopeVideoProvider } from './src/providers/dashscope';
 export { buildApimartViduRequest } from './src/providers/apimart-vidu-payload';
@@ -135,7 +136,7 @@ try {
  const failures = [], queued = [], delivered = []
  let modelId = 'vidu-q4-preview'
  let audioPath = 'refs/sound.mp3'
- const deps = { buildApimartViduRequest: build, resolveWan30ApiModelId, getOrderedImages: () => modelId.startsWith('vidu') ? ['refs/frame.png'] : [], getOrderedAudios: () => modelId.startsWith('vidu') ? [audioPath] : [], getProvider: () => ({ makeVideo: () => ({ generateVideo: async (_, params) => { delivered.push(params); return { done: false, taskId: 'task' } } }) }), setGeneratingStatus: () => {}, Notice: class {}, markNodeFailed: (_, error) => failures.push(error), errorMessage: String }
+ const deps = { generationRequest: runtime.module.generationRequest, buildApimartViduRequest: build, resolveWan30ApiModelId, getOrderedImages: () => modelId.startsWith('vidu') ? ['refs/frame.png'] : [], getOrderedAudios: () => modelId.startsWith('vidu') ? [audioPath] : [], getProvider: () => ({ makeVideo: () => ({ generateVideo: async (_, params) => { delivered.push(params); return { done: false, taskId: 'task' } } }) }), setGeneratingStatus: () => {}, Notice: class {}, markNodeFailed: (_, error) => failures.push(error), errorMessage: String }
  const Subject = new Function(...Object.keys(deps), code + ';return Subject')(...Object.values(deps))
  const subject = new Subject(); subject.app = app; subject.settings = { providers: {} }; subject.getCanvasPath = () => 'test.canvas'
  subject.prepareReferenceMedia = async (_, __, kind, path) => `https://temp.bragi.now/${kind}/${path}`

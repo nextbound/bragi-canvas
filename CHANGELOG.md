@@ -6,6 +6,11 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.75.0 — 2026-12-21
+
+- Inspect generated video, audio and text just like images. Hover over the info button for the model, provider and total time. Pin it to see request and receipt times and the Bragi Canvas version used.
+- Keep the original generation details when duplicating results or resuming queued jobs. Older results show only the details saved with them.
+
 ## 1.74.0 — 2026-12-21
 
 - Remove an image, video or audio connection from a prompt with the top-right ×. The source node and file stay in place. Undo restores the connection and its position.

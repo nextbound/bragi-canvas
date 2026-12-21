@@ -20,6 +20,9 @@ export interface TaskSnapshot {
 	placeholderNodeId: string
 	outputDir: string
 	startedAt: number
+	bragiGenSentAt?: number
+	bragiGenReceivedAt?: number
+	bragiGenVersion?: string
 	outputType?: 'video' | 'audio'
 	state?: TaskState
 	retryCount?: number
@@ -74,10 +77,10 @@ export function decodeTaskSnapshots(value: unknown): TaskSnapshot[] {
 			outputType: raw.outputType === 'audio' ? 'audio' : 'video',
 			state: typeof raw.state === 'string' && STATES.has(raw.state as TaskState) ? raw.state as TaskState : 'waiting-canvas',
 		}
-		for (const field of ['filePath', 'lastError'] as const) if (typeof raw[field] === 'string') snapshot[field] = raw[field]
+		for (const field of ['filePath', 'lastError', 'bragiGenVersion'] as const) if (typeof raw[field] === 'string') snapshot[field] = raw[field]
 		const draft = decodeSeedanceDraft(raw.seedanceDraft)
 		if (draft && draft.providerId === snapshot.providerName && draft.taskId === snapshot.taskId && draft.apiModelId === snapshot.apiModelId) snapshot.seedanceDraft = draft
-		for (const field of ['retryCount', 'nextRetryAt', 'checkDeadlineAt', 'checkWindowMs'] as const) if (typeof raw[field] === 'number' && Number.isFinite(raw[field]) && raw[field] >= 0) snapshot[field] = raw[field]
+		for (const field of ['retryCount', 'nextRetryAt', 'checkDeadlineAt', 'checkWindowMs', 'bragiGenSentAt', 'bragiGenReceivedAt'] as const) if (typeof raw[field] === 'number' && Number.isFinite(raw[field]) && raw[field] >= 0) snapshot[field] = raw[field]
 		// Keep the original start of this check window, including for resumed tasks.
 		const windowStartedAt = snapshot.checkDeadlineAt === undefined
 			? snapshot.startedAt
@@ -251,6 +254,7 @@ export class TaskQueue {
 					}
 					if (!result.filePath) throw new Error('Completed task did not provide an output file.')
 					task.snapshot.filePath = result.filePath
+					task.snapshot.bragiGenReceivedAt = Date.now()
 				}
 				task.snapshot.state = 'ready-to-apply'
 				this.render(task)
@@ -319,6 +323,10 @@ export class TaskQueue {
 			id: previous.id, type: 'file', file: snapshot.filePath!,
 			x: previous.x, y: previous.y, width: previous.width, height: previous.height,
 			bragiGenerationProvider: snapshot.providerName,
+			bragiGenModelName: snapshot.modelName,
+			bragiGenVersion: snapshot.bragiGenVersion,
+			bragiGenSentAt: snapshot.bragiGenSentAt,
+			bragiGenReceivedAt: snapshot.bragiGenReceivedAt,
 			...(snapshot.seedanceDraft ? { bragiSeedanceDraft: snapshot.seedanceDraft } : {}),
 		}
 		const existing = canvas.nodes.get(snapshot.placeholderNodeId)
