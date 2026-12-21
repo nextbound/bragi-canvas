@@ -4,8 +4,11 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 ## Unreleased
 
-- Add SVRouter as an opt-in provider for Seedance 2.6 (`sv-seedance-2.6`), with the same modes, 720p/1080p/4K output, durations and references as BytePlus.
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
+
+## 1.72.0 — 2026-12-21
+
+- Add SVRouter as an opt-in provider for Seedance 2.6 (`sv-seedance-2.6`), with the same modes, 720p/1080p/4K output, durations and references as BytePlus.
 
 ## 1.71.0 — 2026-12-21
 
