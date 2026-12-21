@@ -92,15 +92,15 @@ Provider credentials are stored by Obsidian in this plugin's local settings data
 
 No provider API keys are bundled with the plugin or included in release assets.
 
-## Image generation info
+## Generation info
 
-Hover over a generated image and then its **Generation info** button to check the model, provider and total time. Click the button to pin the details, including local request and receipt times and the original Bragi Canvas version. With the button focused, press Enter or Space. Press Escape, click elsewhere or click the button again to dismiss.
+Hover over a generated image, video, audio or text node and then its **Generation info** button to check the model, provider and total time. Click the button to pin the details, including local request and receipt times and the original Bragi Canvas version. With the button focused, press Enter or Space. Press Escape, click elsewhere or click the button again to dismiss.
 
-Only recorded fields appear. Older images may show just the provider or no button at all. The file labels still work independently.
+Only recorded fields appear. Older results may show just the provider or no button at all. On audio nodes, the button sits beside the player menu. On text nodes, it hides while you edit.
 
 ## Network and data disclosure
 
-Image generation info is saved on each result node. It travels with a shared canvas or exported `.bragi` package and is visible in raw MCP `read_canvas` output. Viewing it makes no provider request.
+Generation info is saved on each result node. It travels with a shared canvas or exported `.bragi` package and is visible in raw MCP `read_canvas` output. Viewing it makes no provider request.
 
 Bragi Canvas sends prompts and selected upstream reference files to the AI providers configured by the user when a generation is run. Some providers require publicly fetchable reference URLs; for those workflows, Bragi Canvas may upload temporary copies of selected reference files to the built-in Bragi Relay service so the provider can fetch them. Gemini multimodal text generation uses inline image data, and sends upstream video, audio, and PDF refs through Bragi Relay as `fileData.fileUri` inputs. Relay-hosted files are intended as temporary transfer files and are not used for client-side telemetry.
 

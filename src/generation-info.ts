@@ -1,5 +1,15 @@
 import { getProvider } from './providers/registry'
 
+// Capture submission separately from the queue's polling and retry windows.
+export function generationRequest(bragiGenModelName: string, bragiGenerationProvider: string, bragiGenVersion: string) {
+	return { bragiGenModelName, bragiGenerationProvider, bragiGenVersion, bragiGenSentAt: Date.now() }
+}
+
+export function completedFiles(paths: string[], request: ReturnType<typeof generationRequest>) {
+	const bragiGenReceivedAt = Date.now()
+	return paths.map(file => ({ file, ...request, bragiGenReceivedAt }))
+}
+
 export interface InfoRow {
 	label: string
 	value: string
@@ -56,7 +66,8 @@ function timeRows(sent?: Date, received?: Date): InfoRow[] {
 }
 
 /** Only persisted result data is authoritative, including on pre-upgrade canvases. */
-export function imageRecord(data: Record<string, unknown>) {
+export function generationRecord(data: Record<string, unknown>) {
+	if (data.bragiGenerating || data.ovidGenerating || data.bragiGenerationFailed) return
 	const model = field(data.bragiGenModelName)
 	const provider = field(data.bragiGenerationProvider)
 	const version = field(data.bragiGenVersion)
@@ -66,7 +77,7 @@ export function imageRecord(data: Record<string, unknown>) {
 	return { model, provider, version, sent, received }
 }
 
-export function generationGroups({ model, provider, version, sent, received }: NonNullable<ReturnType<typeof imageRecord>>): InfoRow[][] {
+export function generationGroups({ model, provider, version, sent, received }: NonNullable<ReturnType<typeof generationRecord>>): InfoRow[][] {
 	const summary: InfoRow[] = []
 	if (model) summary.push({ label: 'Model', value: model })
 	if (provider) summary.push({ label: 'Provider', value: getProvider(provider)?.name ?? provider })

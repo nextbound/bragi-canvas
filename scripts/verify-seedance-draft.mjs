@@ -4,6 +4,7 @@ import ts from 'typescript'
 import { testRuntime } from './test-runtime.mjs'
 
 const runtime = await testRuntime(`
+export { generationRequest } from './src/generation-info';
 export * from './src/seedance-draft';
 export { SeedanceProvider, buildSeedanceRequestBody, buildSeedanceFinalRequestBody } from './src/providers/seedance';
 export { SvNewApiVideoProvider, buildSeedanceFinalBody as buildSvFinal } from './src/providers/svnewapi';
@@ -128,12 +129,12 @@ try {
 	const code = ts.transpileModule(`class Subject { syncGenerating = new Set(); draftSubmissions = new Set(); ${methods} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 	const placeholders = [], queued = [], notices = []
 	let submit, received, targetResolution
-	const deps = { getSeedanceDraft, seedanceFinalResolutions, canFinalizeSeedanceDraft, getModelById, getActiveProvider, getConnectedConfiguredProviderIds, getCanvasFromNode: n => n.canvas,
+	const deps = { generationRequest: runtime.module.generationRequest, getSeedanceDraft, seedanceFinalResolutions, canFinalizeSeedanceDraft, getModelById, getActiveProvider, getConnectedConfiguredProviderIds, getCanvasFromNode: n => n.canvas,
 		createPlaceholderNode: () => { const p = { id: 'result-' + placeholders.length }; placeholders.push(p); return p },
 		setGeneratingStatus: () => {}, markNodeFailed: (node, message) => { node.error = message }, errorMessage: e => e.message,
 		Notice: class { constructor(message) { notices.push(message) } }, getProvider: () => ({ makeVideo: () => ({ generateVideoFromDraft: async (savedDraft, target) => { received = savedDraft; targetResolution = target; return submit() } }) }) }
 	const Subject = new Function(...Object.keys(deps), code + ';return Subject')(...Object.values(deps))
-	const subject = new Subject(); subject.settings = settings(); subject.getCanvasPath = () => 'QA.canvas'; subject.getOutputDir = () => 'assets'
+	const subject = new Subject(); subject.manifest = { version: '1.75.0' }; subject.settings = settings(); subject.getCanvasPath = () => 'QA.canvas'; subject.getOutputDir = () => 'assets'
 	subject.taskQueue = { getSnapshots: () => queued, addTask: async task => { queued.push(task.snapshot) } }
 	const node = { id: data.id, canvas: {}, getData: () => data }
 	assert.equal(subject.canFinalizeDraftNode(node), true)
@@ -142,6 +143,7 @@ try {
 	assert.equal(subject.startSeedanceFinal(node, '4k'), 'result-0'); assert.equal(subject.startSeedanceFinal(node), null)
 	finish({ done: false, taskId: 'accepted-final' }); await new Promise(resolve => setTimeout(resolve, 0))
 	assert.equal(targetResolution, '4k'); assert.deepEqual(received, draft); assert.equal(queued[0].apiModelId, 'ep-original-model'); assert.equal(queued[0].seedanceDraft, undefined)
+	assert.ok(queued[0].bragiGenSentAt <= queued[0].startedAt); assert.equal(queued[0].bragiGenVersion, '1.75.0')
 	assert.equal(subject.startSeedanceFinal(node), null); queued.length = 0
 	assert.equal(data.bragiSeedanceDraft.taskId, 'draft-task')
 	for (const message of ['Draft task expired', 'Draft task does not belong to this account']) {

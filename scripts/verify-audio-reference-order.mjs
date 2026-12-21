@@ -4,6 +4,7 @@ import ts from 'typescript'
 import { testRuntime } from './test-runtime.mjs'
 
 const runtime = await testRuntime(`
+export { generationRequest } from './src/generation-info';
 export { createMcpToolRegistry } from './src/mcp-tool-registry';
 export { getOrderedAudios } from './src/audio-refs';
 export { getOrderedImages } from './src/ref-thumbnails';
@@ -34,6 +35,7 @@ try {
 	const submitted = [], failures = []
 	const provider = { generateVideo: async (_prompt, params) => { submitted.push(params); return { done: false, taskId: 'ordering-task' } } }
 	const dependencies = {
+		generationRequest: runtime.module.generationRequest,
 		getOrderedAudios, getOrderedImages, getSeedanceReferenceLimits,
 		getProvider: () => ({ makeVideo: () => provider }),
 		setGeneratingStatus: () => {}, Notice: class {},

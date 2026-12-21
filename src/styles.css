@@ -695,11 +695,11 @@
 }
 
 /* Canvas uses the inverse square root of the viewport scale for native labels. */
-.bragi-media-node > button.bragi-info-button {
+:is(.bragi-media-node, .bragi-text-node) > button.bragi-info-button {
 	position: absolute;
 	top: 0;
 	right: 0;
-	z-index: 2;
+	z-index: calc(var(--layer-cover, 5) + 2);
 	transform-origin: top right;
 	transform: scale(calc(var(--zoom-multiplier, 1) * var(--zoom-multiplier, 1))) translate(-6px, 6px);
 	width: 32px;
@@ -714,12 +714,18 @@
 	pointer-events: none;
 }
 
-.bragi-media-node:is(:hover, :focus-within) > .bragi-info-button,
-.bragi-media-node > .bragi-info-button[aria-describedby] {
+:is(.bragi-media-node, .bragi-text-node):is(:hover, :focus-within) > .bragi-info-button,
+:is(.bragi-media-node, .bragi-text-node) > .bragi-info-button[aria-describedby] {
 	opacity: 1;
 	pointer-events: auto;
 }
 
+/* Leave the audio player's top-right menu accessible at every zoom level. */
+.bragi-audio-node > button.bragi-info-button {
+	right: 41px;
+}
+
+.bragi-text-node.is-editing > .bragi-info-button,
 .bragi-inline-tool-mode .bragi-info-button {
 	display: none;
 }

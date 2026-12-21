@@ -542,7 +542,7 @@ export function replacePlaceholderWithFile(
 	replacePlaceholderWithFiles(canvas, placeholder, [filePath], sourceNode)
 }
 
-interface ImageResultFile {
+interface GeneratedFile {
 	file: string
 	bragiGenModelName: string
 	bragiGenerationProvider: string
@@ -555,7 +555,7 @@ interface ImageResultFile {
 export function replacePlaceholderWithFiles(
 	canvas: Canvas,
 	placeholder: CanvasNode,
-	outputs: (string | ImageResultFile)[],
+	outputs: (string | GeneratedFile)[],
 	sourceNode: CanvasNode,
 ): void {
 	if (!outputs.length) throw new Error('Generation returned no files.')
@@ -637,6 +637,14 @@ export function duplicateWithConnections(canvas: Canvas, node: CanvasNode): Dupl
 	const targetCanvas = node.canvas || canvas
 	const data = node.getData()
 	const gap = 50
+	// Copy recorded result fields only. Never turn a placeholder into a result.
+	const generation: Record<string, unknown> = {}
+	if ((data.type === 'text' || (data.type === 'file' && getMediaKind(data.file)))
+		&& !data.bragiGenerating && !data.ovidGenerating && !data.bragiGenerationFailed) {
+		for (const key of ['bragiGenModelName', 'bragiGenerationProvider', 'bragiGenVersion', 'bragiGenSentAt', 'bragiGenReceivedAt']) {
+			if (data[key] !== undefined) generation[key] = data[key]
+		}
+	}
 
 	if (data.type === 'text') {
 		const width = data.width || 300
@@ -647,6 +655,7 @@ export function duplicateWithConnections(canvas: Canvas, node: CanvasNode): Dupl
 			id: nodeId,
 			type: 'text',
 			text: data.text || node.text || '',
+			...generation,
 			x: data.x + width + gap,
 			y: data.y,
 			width,
@@ -691,13 +700,6 @@ export function duplicateWithConnections(canvas: Canvas, node: CanvasNode): Dupl
 	} else if (data.type === 'file') {
 		const nodeId = generateId()
 		const currentData = targetCanvas.getData()
-		// A duplicate of the same image retains its recorded generation fields.
-		const generation: Record<string, unknown> = {}
-		if (getMediaKind(data.file) === 'image') {
-			for (const key of ['bragiGenModelName', 'bragiGenerationProvider', 'bragiGenVersion', 'bragiGenSentAt', 'bragiGenReceivedAt']) {
-				if (data[key] !== undefined) generation[key] = data[key]
-			}
-		}
 		const newNodeData = {
 			id: nodeId,
 			type: 'file' as const,
