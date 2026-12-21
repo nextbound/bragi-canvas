@@ -115,6 +115,7 @@ export const seedance26: ModelConfig = {
 			editableApiModelId: true,
 			refDelivery: { image: 'native_asset', video: 'native_asset', audio: 'native_asset', nativeAssetProvider: 'byteplus' },
 		},
+		svnewapi: { apiModelId: 'sv-seedance-2.6' },
 	},
 	modes: seedance25.modes,
 	params: seedance25.params.map(param => ({

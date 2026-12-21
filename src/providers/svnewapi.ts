@@ -39,7 +39,7 @@ const SV_IMAGE_GPT_OFFICIAL = 'sv-gpt-image-2-official' // GPT Image 2 channel t
 const SV_IMAGE_GPT_25 = 'sv-gpt-image-2.5'
 const SV_VIDEO_REACTOR = 'sv-fast-h3-omni'
 // byteplus seedance: params go in `metadata`, not top-level.
-const SV_VIDEO_SEEDANCE_RE = /^sv-seedance-2\.(?:0|5)(?:-|$)/
+const SV_VIDEO_SEEDANCE_RE = /^sv-seedance-2\.(?:0|5|6)(?:-|$)/
 // The only gateway model that accepts metadata.draft / metadata.draft_task_id.
 const SV_VIDEO_SEEDANCE_25 = 'sv-seedance-2.5'
 // Seedream's Ark upstream enforces a per-tier minimum pixel count, so its `size` must come
@@ -213,7 +213,7 @@ function extractFailure(data: unknown, fallback: string): string {
 	const error = asRecord(body.error)
 	const code = stringParam(error?.code, '').trim()
 	const errorMessage = stringParam(error?.message, '').trim()
-	if (body.model === 'sv-seedance-2.5' && code && errorMessage) return `${code} — ${errorMessage}`
+	if ((body.model === 'sv-seedance-2.5' || body.model === 'sv-seedance-2.6') && code && errorMessage) return `${code} — ${errorMessage}`
 	for (const value of [body.fail_reason, body.error_message, error?.message]) {
 		const msg = stringParam(value, '').trim()
 		if (msg) return msg
