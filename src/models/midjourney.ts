@@ -36,7 +36,7 @@ export const midjourney: ModelConfig = {
 	type: 'image',
 	supportedProviders: {
 		legnext: { apiModelId: MIDJOURNEY_ID },
-		apimart: { apiModelId: MIDJOURNEY_ID },
+		apimart: { apiModelId: MIDJOURNEY_ID, taskCheckWindowMs: 10 * 60 * 1000 },
 	},
 	modes: ['text-to-image'],
 	params: [

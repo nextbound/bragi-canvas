@@ -1,7 +1,7 @@
 import { Notice } from 'obsidian'
-import type { AudioProvider, VideoProvider } from './providers/types'
+import type { AudioProvider, VideoProvider, GeneratedImage, ImageProvider } from './providers/types'
 import type { Canvas, CanvasNode } from './types/canvas-internal'
-import { markNodeFailed, detachGeneratingOverlay, setGeneratingStatus } from './canvas-ops'
+import { appendImageCandidate, markNodeFailed, detachGeneratingOverlay, setGeneratingStatus } from './canvas-ops'
 import { classifyTaskError, errorMessage } from './task-errors'
 import { decodeSeedanceDraft, type SeedanceDraftMetadata } from './seedance-draft'
 import { ALL_MODELS } from './models'
@@ -23,7 +23,9 @@ export interface TaskSnapshot {
 	bragiGenSentAt?: number
 	bragiGenReceivedAt?: number
 	bragiGenVersion?: string
-	outputType?: 'video' | 'audio'
+	outputType?: 'video' | 'audio' | 'image'
+	additionalImages?: GeneratedImage[]
+	warning?: string
 	state?: TaskState
 	retryCount?: number
 	nextRetryAt?: number
@@ -33,8 +35,10 @@ export interface TaskSnapshot {
 	checkWindowMs?: number
 	seedanceDraft?: SeedanceDraftMetadata
 }
+export type TaskProvider = VideoProvider | AudioProvider | { checkStatus: ImageProvider['checkImageStatus'] }
+
 interface TaskRuntime {
-	provider?: VideoProvider | AudioProvider
+	provider?: TaskProvider
 	canvas: Canvas
 }
 interface TaskRecord {
@@ -74,10 +78,17 @@ export function decodeTaskSnapshots(value: unknown): TaskSnapshot[] {
 		const snapshot: TaskSnapshot = {
 			...record,
 			startedAt: typeof raw.startedAt === 'number' && Number.isFinite(raw.startedAt) ? raw.startedAt : Date.now(),
-			outputType: raw.outputType === 'audio' ? 'audio' : 'video',
+			outputType: raw.outputType === 'image' ? 'image' : raw.outputType === 'audio' ? 'audio' : 'video',
 			state: typeof raw.state === 'string' && STATES.has(raw.state as TaskState) ? raw.state as TaskState : 'waiting-canvas',
 		}
 		for (const field of ['filePath', 'lastError', 'bragiGenVersion'] as const) if (typeof raw[field] === 'string') snapshot[field] = raw[field]
+		if (snapshot.outputType === 'image' && snapshot.filePath) {
+			if (typeof raw.warning === 'string') snapshot.warning = raw.warning
+			if (Array.isArray(raw.additionalImages)) snapshot.additionalImages = raw.additionalImages.flatMap(item => {
+				const { filePath, receivedAt } = (item ?? {}) as Partial<GeneratedImage>
+				return typeof filePath === 'string' && typeof receivedAt === 'number' && Number.isFinite(receivedAt) ? [{ filePath, receivedAt }] : []
+			})
+		}
 		const draft = decodeSeedanceDraft(raw.seedanceDraft)
 		if (draft && draft.providerId === snapshot.providerName && draft.taskId === snapshot.taskId && draft.apiModelId === snapshot.apiModelId) snapshot.seedanceDraft = draft
 		for (const field of ['retryCount', 'nextRetryAt', 'checkDeadlineAt', 'checkWindowMs', 'bragiGenSentAt', 'bragiGenReceivedAt'] as const) if (typeof raw[field] === 'number' && Number.isFinite(raw[field]) && raw[field] >= 0) snapshot[field] = raw[field]
@@ -142,7 +153,7 @@ export class TaskQueue {
 	get activeCount(): number { return this.tasks.size }
 	get isChecking(): boolean { return this.inFlight.size > 0 }
 
-	bindCanvas(canvas: Canvas, path: string, makeProvider: (snapshot: TaskSnapshot) => VideoProvider | AudioProvider | null): void {
+	bindCanvas(canvas: Canvas, path: string, makeProvider: (snapshot: TaskSnapshot) => TaskProvider | null): void {
 		if (this.stopped) return
 		for (const task of this.tasks.values()) {
 			if (task.snapshot.canvasPath !== path) continue
@@ -254,7 +265,11 @@ export class TaskQueue {
 					}
 					if (!result.filePath) throw new Error('Completed task did not provide an output file.')
 					task.snapshot.filePath = result.filePath
-					task.snapshot.bragiGenReceivedAt = Date.now()
+					if ('receivedAt' in result) {
+						task.snapshot.bragiGenReceivedAt = result.receivedAt
+						task.snapshot.additionalImages = result.additionalImages
+						task.snapshot.warning = result.warning
+					} else task.snapshot.bragiGenReceivedAt = Date.now()
 				}
 				task.snapshot.state = 'ready-to-apply'
 				this.render(task)
@@ -264,9 +279,11 @@ export class TaskQueue {
 				await this.applyResult(task.snapshot, runtime.canvas)
 				if (epoch !== this.epoch) return
 				await this.onComplete?.(task.snapshot.filePath, task.snapshot.canvasPath)
+				for (const image of task.snapshot.additionalImages ?? []) await this.onComplete?.(image.filePath, task.snapshot.canvasPath)
 				this.tasks.delete(key)
 				try { await this.persist() } catch (error) { this.tasks.set(key, task); throw error }
-				new Notice(`${task.snapshot.outputType === 'audio' ? 'Audio' : 'Video'} ready (${task.snapshot.modelName})`)
+				const kind = task.snapshot.outputType === 'image' ? 'Image' : task.snapshot.outputType === 'audio' ? 'Audio' : 'Video'
+				new Notice(task.snapshot.warning ?? `${kind} ready (${task.snapshot.modelName})`)
 			} catch (error) {
 				if (epoch !== this.epoch) return
 				const classified = classifyTaskError(error)
@@ -328,6 +345,14 @@ export class TaskQueue {
 			bragiGenSentAt: snapshot.bragiGenSentAt,
 			bragiGenReceivedAt: snapshot.bragiGenReceivedAt,
 			...(snapshot.seedanceDraft ? { bragiSeedanceDraft: snapshot.seedanceDraft } : {}),
+		}
+		if (snapshot.additionalImages?.length) {
+			const source = canvas.nodes.get(snapshot.sourceNodeId)
+			const first = data.nodes[index]
+			for (const image of snapshot.additionalImages) {
+				if (data.nodes.some(node => node.type === 'file' && node.file === image.filePath)) continue
+				appendImageCandidate(data, source, first, image)
+			}
 		}
 		const existing = canvas.nodes.get(snapshot.placeholderNodeId)
 		if (existing && previous.type !== 'file') {

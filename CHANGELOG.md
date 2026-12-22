@@ -6,6 +6,11 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.76.1 — 2026-12-22
+
+- APIMart Midjourney checks now pause after ten minutes. Use **Resume checking** to retrieve the original images without submitting another request, even after reopening the canvas.
+- Right-click an older Midjourney node that timed out after 600 seconds and choose **Resume checking** while APIMart still has the results.
+
 ## 1.76.0 — 2026-12-22
 
 - Choose Standard or Prime before choosing a resolution for HappyWan on Alibaba Cloud Model Studio. Both offer 480p, 720p and 1080p; Prime also offers 4K SDR and 4K HDR. Saved selections without a version keep their previous routing.
