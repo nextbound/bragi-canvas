@@ -60,7 +60,7 @@ When you add a model/provider, run the check; if it fails, fix the catalog rathe
 - Keep a single Happywan model. Pika stays reference-only and keeps its existing behavior. DashScope is an opt-in pairing on the existing Model Studio workspace connection.
 - The standard `happywan` API reuses DashScope async submit and polling. Text and frame modes send `reference_task_type: auto`; mixed media sends `reference`. Require exactly one image for first frame and exactly two ordered images for first/last frames, with no other media in either frame mode.
 - Send Adaptive ratio for frame inputs. For text and references, use the documented ratios, 480P/720P/1080P, 2–45 seconds or Auto (`-1`), and the existing audio control. Reference counts are limited to 50 images, 10 videos and 10 audio clips, with each timed modality totaling up to 45 seconds.
-- Prime, tail-only, editing and extension are not exposed in this pairing.
+- Tail-only, editing and extension are not exposed in this pairing.
 
 Reference: [Model Studio API](https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference).
 
@@ -146,9 +146,9 @@ Reference [APIMart Kling 4.0 long image](https://docs.apimart.ai/en/api-referenc
 
 ## HappyWan Prime 4K (Model Studio)
 
-- Keep the existing opt-in Happywan pairing and Model Studio workspace endpoint. Through 1080p, submit to `happywan` without an explicit dynamic range or output format.
-- DashScope-only resolution choices `4k` and `4k-hdr` select `happywan-prime`, send `resolution: "4K"` and `output_format: "mp4"`, and request `dynamic_range: "sdr"` and `"hdr"` respectively. Frame modes continue to use Adaptive ratio; do not send separate UHD/DCI codes for them. The existing task polling and file download are unchanged.
-- Neither choice is offered on Pika. No worker, settings migration, or provider switch is required.
+- Keep the existing opt-in Happywan pairing and Model Studio workspace endpoint. The DashScope-only `version` selector maps `standard` to `happywan` and `prime` to `happywan-prime`. Both support 480p, 720p and 1080p without an explicit dynamic range or output format. Without a version, keep the legacy route: Prime at 4K, Standard otherwise.
+- Prime-only resolution choices `4k` and `4k-hdr` send `resolution: "4K"` and `output_format: "mp4"`, and request `dynamic_range: "sdr"` and `"hdr"` respectively. Frame modes continue to use Adaptive ratio; do not send separate UHD/DCI codes for them. The existing task polling and file download are unchanged.
+- Neither the version selector nor 4K is offered on Pika. No worker, settings migration, or provider switch is required.
 
 ## HappyHorse 1.1 (DashScope)
 
