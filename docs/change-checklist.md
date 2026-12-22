@@ -5,6 +5,8 @@ Update only affected surfaces. Do not make empty edits just to touch every repo.
 
 ## Before merging
 
+For each new model or provider route, record whether it can retrieve an accepted task by ID. Confirm that every recoverable route uses the shared queue and passes the restart and single-submission test in `model-provider-rules.md`.
+
 | Change | Review and update when affected |
 | --- | --- |
 | MCP tools, fields, defaults, results or errors | Plugin schema/behavior; skill `SKILL.md` and `references/tools.md`; public MCP guide and examples |

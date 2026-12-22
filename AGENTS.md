@@ -18,6 +18,12 @@ This repository is an Obsidian community plugin. Treat Obsidian Community review
 - Follow `docs/change-checklist.md`: review skill, website/docs and Worker impact; update affected surfaces and explain when no update is needed in the PR.
 - Changes to public behavior are not complete until the companion updates are accounted for. Plugin fixes may release first with a linked website follow-up and target date.
 
+## Recoverable generation
+
+- For every new or updated model, check whether an accepted task can be queried by ID or another stable handle. If it can, use the persistent TaskQueue and the existing Resume checking action for every modality. Never poll to a local failure inside the submit call or resubmit a paid request to recover it.
+- Use a ten-minute check window for new recoverable integrations. Images inherit this default. Set `taskCheckWindowMs` on new audio and video pairings to override the legacy fifteen-minute fallback. Preserve existing model-specific windows.
+- Follow the recovery contract and regression requirements in `docs/model-provider-rules.md` before merging. Explain any synchronous-only route in the PR.
+
 ## Required Before Release
 
 - Run `npm run verify` on the release commit; use `docs/obsidian-review-checklist.md` as the full release checklist.

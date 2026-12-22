@@ -1,24 +1,13 @@
 import assert from 'node:assert/strict'
-import { build } from 'esbuild'
+import { testRuntime } from './test-runtime.mjs'
 
-globalThis.window = { setTimeout: (fn, ms) => setTimeout(fn, ms === 10000 || ms === 3000 ? 0 : ms), clearTimeout }
-
-const bundle = await build({
-	stdin: { contents: `export { APIMartProvider } from './src/providers/apimart.ts';
-		export { buildApimartMidjourneyRequest } from './src/providers/apimart-midjourney.ts';`, resolveDir: process.cwd(), loader: 'ts' },
-	bundle: true, platform: 'node', format: 'esm', write: false,
-	plugins: [{
-		name: 'mock-obsidian',
-		setup(plugin) {
-			plugin.onResolve({ filter: /^obsidian$/ }, () => ({ path: 'obsidian', namespace: 'mock' }))
-			plugin.onLoad({ filter: /.*/, namespace: 'mock' }, () => ({
-				contents: 'export function requestUrl(options) { return globalThis.bragiMidjourneyRequest(options) }',
-			}))
-		},
-	}],
-})
-const { APIMartProvider, buildApimartMidjourneyRequest } = await import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`)
-
+const { module: { APIMartProvider, buildApimartMidjourneyRequest, TaskQueue, BragiCanvas, timedOutApimartImage }, cleanup } = await testRuntime(`
+	export { APIMartProvider } from './src/providers/apimart';
+	export { buildApimartMidjourneyRequest } from './src/providers/apimart-midjourney';
+	export { TaskQueue } from './src/task-queue';
+	export { default as BragiCanvas, timedOutApimartImage } from './src/main';
+`)
+globalThis.window = { setTimeout, clearTimeout, setInterval: () => 1, clearInterval: () => {} }
 const styleImage = 'https://temp.bragi.now/style.png'
 const niji7 = buildApimartMidjourneyRequest('Test', { version: 'niji-7', speed: 'turbo' }, [])
 assert.deepEqual(niji7, { model: 'midjourney', prompt: 'Test', version: '7', niji: true, size: '1:1', speed: 'turbo' })
@@ -44,7 +33,10 @@ let submissions = 0
 let statusReads = 0
 let detailAvailable = true
 let secondDownloadWorks = true
-globalThis.bragiMidjourneyRequest = async options => {
+let pending = false
+let failed = false
+let fourImages = false
+globalThis.__request = async options => {
 	if (options.method === 'POST') {
 		assert.equal(options.url, 'https://api.apimart.ai/v1/midjourney/generations')
 		assert.equal(options.headers.Authorization, 'Bearer test-key')
@@ -56,10 +48,12 @@ globalThis.bragiMidjourneyRequest = async options => {
 	if (options.url.endsWith('/tasks/task_test')) {
 		clock += 1000
 		if (++statusReads === 1) return response(503)
+		if (pending) return response(200, { data: { status: 'queued' } })
+		if (failed) return response(200, { data: { status: 'failed', message: 'Rejected' } })
 		return response(200, { data: { status: 'completed', result: { images: [{ url: [url('grid')] }] } } })
 	}
 	if (options.url.endsWith('/midjourney/task_test')) return detailAvailable
-		? response(200, { image_urls: [url('first'), url('second')], grid_image_url: url('grid') })
+		? response(200, { image_urls: fourImages ? ['first', 'second', 'third', 'fourth'].map(url) : [url('first'), url('second')], grid_image_url: url('grid') })
 		: response(502)
 	assert.equal(options.headers, undefined)
 	if (options.url === url('second') && !secondDownloadWorks) return response(403)
@@ -74,7 +68,10 @@ const now = Date.now
 let result
 try {
 	Date.now = () => clock
-	result = await provider.generateImage('Clay fox', options)
+	const submitted = await provider.generateImage('Clay fox', options)
+	assert.deepEqual(submitted, { done: false, taskId: 'task_test' })
+	await assert.rejects(provider.checkImageStatus('midjourney', submitted.taskId), error => error.kind === 'retryable')
+	result = await provider.checkImageStatus('midjourney', submitted.taskId)
 } finally {
 	Date.now = now
 }
@@ -86,12 +83,82 @@ assert.equal(submissions, 1)
 assert.equal(statusReads, 2)
 
 secondDownloadWorks = false
-const partial = await provider.generateImage('Clay fox', options)
+const partial = await provider.checkImageStatus('midjourney', 'task_test')
 assert.deepEqual(partial.additionalImages, [])
 assert.match(partial.warning, /Saved 1 of 2 Midjourney images \(task task_test\)/)
 
 detailAvailable = false
-const fallback = await provider.generateImage('Clay fox', options)
+const fallback = await provider.checkImageStatus('midjourney', 'task_test')
 assert.match(fallback.filePath, /mj_task_test_1\.png$/)
 assert.deepEqual(fallback.additionalImages, [])
-console.log('APIMart Midjourney request, polling, and image result checks passed.')
+
+const legacy = { type: 'text', bragiGenerationFailed: true, bragiGenError: 'APIMart Midjourney task task_test: APIMart: timed out after 600s' }
+assert.deepEqual(timedOutApimartImage(legacy), { taskId: 'task_test', apiModelId: 'midjourney', modelName: 'Midjourney' })
+assert.equal(timedOutApimartImage({ ...legacy, bragiGenError: legacy.bragiGenError.replace('timed out after 600s', 'task failed') }), undefined)
+assert.equal(timedOutApimartImage({ ...legacy, bragiGenerationFailed: false }), undefined)
+
+const plugin = new BragiCanvas()
+Object.assign(plugin, { app, settings: { providers: { apimart: 'test-key' } } })
+const source = { id: 'prompt', type: 'text', x: 0, y: 0, width: 250, height: 200 }
+const placeholder = { ...source, id: 'result', x: 300 }
+let data = { nodes: [source, placeholder], edges: [{ id: 'one', fromNode: 'prompt', toNode: 'result' }] }
+const canvas = {
+	nodes: new Map([['prompt', source], ['result', placeholder]]), getData: () => structuredClone(data),
+	removeNode: node => canvas.nodes.delete(node.id), importData: next => { data = next }, requestSave: async () => {},
+}
+let queue = new TaskQueue()
+try {
+	Date.now = () => clock
+	const sent = clock
+	const snapshot = {
+		taskId: 'task_test', providerName: 'apimart', apiModelId: 'midjourney', modelName: 'Midjourney',
+		canvasPath: 'Test.canvas', outputDir: 'assets', sourceNodeId: source.id, placeholderNodeId: placeholder.id,
+		startedAt: sent, bragiGenSentAt: sent, bragiGenVersion: '1.76.1', outputType: 'image',
+	}
+	pending = true
+	await queue.addTask({ snapshot, canvas, placeholder, sourceNode: source, provider: plugin.buildTaskProvider(snapshot) })
+	await queue.pollAll()
+	assert.equal(queue.getSnapshots()[0].state, 'polling')
+	clock = sent + 600000
+	await queue.pollAll()
+	assert.equal(queue.getSnapshots()[0].state, 'needs-attention')
+	assert.match(placeholder.presentation.detail, /10 minutes/)
+	const saved = JSON.parse(JSON.stringify(queue.getSnapshots()))
+	queue.stop()
+	queue = new TaskQueue()
+	queue.restore(saved)
+	queue.bindCanvas(canvas, 'Test.canvas', task => plugin.buildTaskProvider(task))
+	clock = sent + 741000
+	pending = false
+	detailAvailable = secondDownloadWorks = fourImages = true
+	const reads = statusReads
+	await queue.pollAll()
+	assert.equal(statusReads, reads)
+	placeholder.presentation.onResume()
+	let downloaded
+	queue.onChange = () => {
+		if (queue.getSnapshots()[0]?.filePath) downloaded = JSON.parse(JSON.stringify(queue.getSnapshots()))
+	}
+	await queue.pollAll()
+	assert.equal(statusReads, reads + 1)
+	assert.equal(queue.activeCount, 0)
+	assert.equal(downloaded[0].additionalImages.length, 3)
+	assert.equal(data.edges.length, 4)
+	assert.deepEqual(data.nodes.slice(1).map(n => n.file), [1, 2, 3, 4].map(i => `assets/mj_task_test_${i}.${i === 2 ? 'jpg' : 'png'}`))
+	assert.ok(data.nodes.slice(1).every(n => n.bragiGenSentAt === sent && n.bragiGenReceivedAt > sent + 741000))
+	assert.equal(new Set(data.nodes.map(n => [n.x, n.y].join(','))).size, 5)
+	queue.restore(downloaded)
+	queue.bindCanvas(canvas, 'Test.canvas', () => null)
+	await queue.pollAll()
+	assert.equal(data.edges.length, 4)
+	assert.equal(data.nodes.length, 5)
+	assert.equal(statusReads, reads + 1)
+	failed = true
+	await assert.rejects(provider.checkImageStatus('midjourney', 'task_test'), error => error.kind === 'terminal' && /task_test.*Rejected/.test(error.message))
+	assert.equal(submissions, 1)
+} finally {
+	Date.now = now
+	queue.stop()
+	await cleanup()
+}
+console.log('APIMart Midjourney submission, pause, restart, resume and candidate checks passed.')

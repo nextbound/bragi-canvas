@@ -7,6 +7,16 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 - Add BeatAPI (`https://api.beatapi.io`) as an opt-in image and video provider covering Muse Video 2, Seedance 2.6 / 2.6 Flash (and 2.5 / 2.5 Flash), Kling 4.5 Preview, Happywan / Happywan Beta, Muse Image 2, Midjourney V9 / V8.2, GPT Image 2 / 2.6 (Flare Beta, Sunburst Beta, Flare, Sunburst), Seedream 5.5, and Nano Banana 3.
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.76.2 — 2026-12-22
+
+- Resume any APIMart image task that returns a task ID. After ten minutes of checking, Bragi pauses and keeps the original task available across restarts. Choose **Resume checking** to continue without paying for another generation.
+- Right-click a Muse Image node that timed out after 300 seconds in an older version to resume it if the task ID is still present. Direct image responses still save immediately.
+
+## 1.76.1 — 2026-12-22
+
+- APIMart Midjourney checks now pause after ten minutes. Use **Resume checking** to retrieve the original images without submitting another request, even after reopening the canvas.
+- Right-click an older Midjourney node that timed out after 600 seconds and choose **Resume checking** while APIMart still has the results.
+
 ## 1.76.0 — 2026-12-22
 
 - Choose Standard or Prime before choosing a resolution for HappyWan on Alibaba Cloud Model Studio. Both offer 480p, 720p and 1080p; Prime also offers 4K SDR and 4K HDR. Saved selections without a version keep their previous routing.

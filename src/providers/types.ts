@@ -18,9 +18,18 @@ export interface GenerateVideoResult {
 	filePath?: string
 }
 
+export interface PendingImage {
+	filePath?: never
+	done: false
+	taskId: string
+}
+
+export type ImageCheckResult = PendingImage | (GenerateImageResult & { done: true })
+
 export interface ImageProvider {
 	name: string
-	generateImage(prompt: string, options?: Record<string, unknown>, catalogModelId?: string): Promise<GenerateImageResult>
+	generateImage(prompt: string, options?: Record<string, unknown>, catalogModelId?: string): Promise<GenerateImageResult | PendingImage>
+	checkImageStatus?(apiModelId: string, taskId: string, onProgress?: (phase: 'downloading') => void): Promise<ImageCheckResult>
 }
 
 export interface VideoGenerationContext {

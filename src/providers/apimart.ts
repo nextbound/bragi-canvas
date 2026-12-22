@@ -1,7 +1,7 @@
 import { buildApimartViduRequest, VIDU_Q4_API_MODEL } from './apimart-vidu-payload'
-import { writeTaskResult, pollRequest, TaskPollingError, assertPendingStatus, errorMessage } from '../task-errors'
+import { classifyTaskError, writeTaskResult, pollRequest, TaskPollingError, assertPendingStatus } from '../task-errors'
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return -- Obsidian Canvas internals and provider payloads are runtime-shaped data that this plugin narrows at use sites. */
-import type { ImageProvider, GenerateImageResult, GenerateVideoResult, VideoGenerationContext, VideoProvider } from './types'
+import type { ImageProvider, GenerateImageResult, PendingImage, ImageCheckResult, GenerateVideoResult, VideoGenerationContext, VideoProvider } from './types'
 import type { App } from 'obsidian'
 import { requestUrl } from 'obsidian'
 import { stringParam } from './params'
@@ -28,7 +28,7 @@ import { buildApimartKlingLongImageRequest } from './apimart-kling-long-image-pa
 /**
  * APIMart provider.
  *
- * APIMart image models share the same async flow:
+ * APIMart image tasks use the shared queue. Midjourney has its own submit and detail routes.
  *   1. POST /v1/images/generations → { data: [{ task_id, status }] }
  *   2. GET  /v1/tasks/{task_id}    → polls; on "completed" returns result.images[0].url[0]
  *   3. Download that URL and write to the vault.
@@ -44,17 +44,10 @@ const GPT_IMAGE_26_MODELS = new Set(['gpt-image-2.6-flare', 'gpt-image-2.6-sunbu
 const DEFAULT_VIDEO_MODEL = 'Omni-Flash-Ext'
 
 const API_BASE = 'https://api.apimart.ai/v1'
-const POLL_INTERVAL_MS = 3000
-const FIRST_POLL_DELAY_MS = 10000
-const MAX_WAIT_MS = 300000
 const VIDEO_DURATIONS = new Set([4, 6, 8, 10])
 const BRAGI_RELAY_BASE = BUILTIN_BRAGI_RELAY.endpoint.replace(/\/+$/, '')
 const BRAGI_RELAY_PUBLIC_ORIGIN = 'https://cdn.bragi.now'
 type RelayAssetKind = 'image' | 'video' | 'audio'
-
-async function sleep(ms: number): Promise<void> {
-	return new Promise(r => window.setTimeout(r, ms))
-}
 
 function stringifyDetail(value: unknown): string {
 	if (typeof value === 'string') return value
@@ -177,7 +170,7 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 		this.outputDir = outputDir
 	}
 
-	async generateImage(prompt: string, params?: Record<string, unknown>): Promise<GenerateImageResult> {
+	async generateImage(prompt: string, params?: Record<string, unknown>): Promise<GenerateImageResult | PendingImage> {
 		const modelId = resolveApimartImageModelId(stringParam(params?.modelId, DEFAULT_MODEL), params?.variant)
 		if (modelId === KLING_LONG_IMAGE_ID) {
 			const body = buildApimartKlingLongImageRequest(prompt, params)
@@ -217,7 +210,7 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 		return this.submitImage(body)
 	}
 
-	private async submitImage(body: Record<string, unknown>): Promise<GenerateImageResult> {
+	private async submitImage(body: Record<string, unknown>): Promise<GenerateImageResult | PendingImage> {
 		const isMuseImage = body.model === MUSE_IMAGE_ID
 		const submitResp = await requestUrl({
 			url: `${API_BASE}/images/generations`,
@@ -235,7 +228,7 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 			const { data } = recordValue(submitData)
 			const taskId = Array.isArray(data) ? recordValue(data[0]).task_id : undefined
 			if (typeof taskId !== 'string' || !taskId.trim()) throw new Error('APIMart Muse Image: no task_id in submit response.')
-			return this.finishMuseImageTask(taskId)
+			return { done: false, taskId }
 		}
 		const first = submitData?.data?.[0]
 		if (!first) {
@@ -249,34 +242,30 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 		if (first.url) {
 			return this.downloadAndWrite(first.url)
 		}
-		if (!first.task_id) {
+		if (typeof first.task_id !== 'string' || !first.task_id.trim()) {
 			throw new Error(`APIMart: no task_id/url/b64_json in submit response`)
 		}
 
-		return this.downloadAndWrite(await this.readImageTaskUrl(first.task_id))
+		return { done: false, taskId: first.task_id }
 	}
 
-	private async readImageTaskUrl(taskId: string, retryTransientErrors = false): Promise<string> {
-		const result = await this.pollImageTask(taskId, MAX_WAIT_MS, retryTransientErrors)
-		const imageUrl = firstUrl(result?.images?.[0]?.url)
-		if (!imageUrl) throw new Error('APIMart: completed task has no image URL')
-		return imageUrl
+	private async downloadImageTask(apiModelId: string, taskId: string, result: unknown): Promise<ImageCheckResult> {
+		const images = recordValue(result).images
+		const url = firstUrl(recordValue(Array.isArray(images) ? images[0] : undefined).url)
+		if (!url.startsWith('https://')) throw new Error('Completed task has no valid image URL.')
+		const { arrayBuffer } = await pollRequest({ url })
+		const receivedAt = Date.now()
+		const mime = sniffImageMime(arrayBuffer)
+		if (!mime) throw new Error('The result could not be recognized as an image.')
+		const prefix = apiModelId === MUSE_IMAGE_ID ? 'apimart_muse' : 'apimart_img'
+		const filePath = `${this.outputDir}/${prefix}_${encodeURIComponent(taskId)}.${extensionFromMime(mime, 'image')}`
+		const adapter = this.app.vault.adapter
+		if (!await adapter.exists(this.outputDir)) await adapter.mkdir(this.outputDir)
+		await writeTaskResult(adapter, filePath, arrayBuffer)
+		return { done: true, filePath, receivedAt }
 	}
 
-	private async finishMuseImageTask(taskId: string): Promise<GenerateImageResult> {
-		try {
-			const url = await this.readImageTaskUrl(taskId, true)
-			const { arrayBuffer } = await pollRequest({ url })
-			const mime = sniffImageMime(arrayBuffer)
-			if (!mime) throw new Error('The result could not be recognized as an image.')
-			const fileName = `apimart_muse_${encodeURIComponent(taskId)}.${extensionFromMime(mime, 'image')}`
-			return await this.writeBytes(new Uint8Array(arrayBuffer), Date.now(), fileName)
-		} catch (error) {
-			throw new Error(`APIMart Muse Image task ${taskId}: ${errorMessage(error)}`)
-		}
-	}
-
-	private async generateMidjourney(prompt: string, params: Record<string, unknown>, refImages: string[]): Promise<GenerateImageResult> {
+	private async generateMidjourney(prompt: string, params: Record<string, unknown>, refImages: string[]): Promise<PendingImage> {
 		const body = buildApimartMidjourneyRequest(prompt, params, refImages)
 		if (refImages.length) {
 			const key = params.reference_kind === 'style' ? 'sref' : 'image_urls'
@@ -295,9 +284,17 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 		const { task_id: taskId } = recordValue(Array.isArray(data) ? data[0] : data)
 		if (typeof taskId !== 'string' || !taskId) throw new Error('APIMart Midjourney returned no task ID.')
 
+		return { done: false, taskId }
+	}
+
+	async checkImageStatus(apiModelId: string, taskId: string, onProgress?: (phase: 'downloading') => void): Promise<ImageCheckResult> {
+		const headers = { Authorization: `Bearer ${this.apiKey}` }
 		try {
-			const result = await this.pollImageTask(taskId, 600000, true)
-			const unifiedUrls = readApimartMidjourneyTaskImages(result)
+			const data = await this.readTask(taskId)
+			if (data.status !== 'completed') return { done: false, taskId }
+			onProgress?.('downloading')
+			if (apiModelId !== 'midjourney') return await this.downloadImageTask(apiModelId, taskId, data.result)
+			const unifiedUrls = readApimartMidjourneyTaskImages(data.result)
 			let urls = unifiedUrls
 			try {
 				const detail = await pollRequest({ url: `${API_BASE}/midjourney/${encodeURIComponent(taskId)}`, headers })
@@ -323,9 +320,11 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 			if (!files.length) throw new Error('Could not download any result images.')
 			const [first, ...additionalImages] = files
 			const warning = files.length === urls.length ? undefined : `Saved ${files.length} of ${urls.length} Midjourney images (task ${taskId}).`
-			return { ...first, additionalImages, warning }
+			return { done: true, ...first, additionalImages, warning }
 		} catch (error) {
-			throw new Error(`APIMart Midjourney task ${taskId}: ${error instanceof Error ? error.message : 'Could not retrieve the images.'}`)
+			const cause = classifyTaskError(error)
+			const label = apiModelId === 'midjourney' ? 'Midjourney' : apiModelId === MUSE_IMAGE_ID ? 'Muse Image' : 'image'
+			throw new TaskPollingError(`APIMart ${label} task ${taskId}: ${cause.message}`, cause.kind, cause.retryAfterMs)
 		}
 	}
 
@@ -643,7 +642,7 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 		return { done: false, taskId }
 	}
 
-	async checkStatus(taskId: string): Promise<GenerateVideoResult> {
+	private async readTask(taskId: string): Promise<Record<string, unknown>> {
 		const resp = await pollRequest({
 			url: `${API_BASE}/tasks/${encodeURIComponent(taskId)}`,
 			method: 'GET',
@@ -659,56 +658,22 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 			throw new Error(`APIMart: malformed task response — ${JSON.stringify(resp.json).substring(0, 200)}`)
 		}
 		const status = data.status as string
-		if (status === 'completed') {
-			const videoUrl = firstUrl(data.result?.videos?.[0]?.url)
-			if (!videoUrl) {
-				throw new Error('APIMart: completed task has no video URL')
-			}
-			const filePath = await this.downloadVideo(videoUrl)
-			return { done: true, filePath }
-		}
 		if (status === 'failed') {
 			const detail = stringifyDetail(data.error) || stringifyDetail(data.message) || 'no reason provided'
 			throw new TaskPollingError(`APIMart: task failed — ${detail}`, 'terminal')
 		}
-		assertPendingStatus(status)
-		return { done: false, taskId }
+		if (status !== 'completed') assertPendingStatus(status)
+		return data
 	}
 
-	private async pollImageTask(taskId: string, timeout = MAX_WAIT_MS, retryTransientErrors = false): Promise<{ images?: Array<{ url?: unknown }> } | undefined> {
-		await sleep(FIRST_POLL_DELAY_MS)
-		const deadline = Date.now() + timeout - FIRST_POLL_DELAY_MS
-
-		while (Date.now() < deadline) {
-			const request = {
-				url: `${API_BASE}/tasks/${encodeURIComponent(taskId)}`,
-				method: 'GET',
-				headers: { 'Authorization': `Bearer ${this.apiKey}` },
-			}
-			const resp = retryTransientErrors ? await pollRequest(request).catch(async (error: unknown) => {
-				if (!(error instanceof TaskPollingError) || error.kind !== 'retryable') throw error
-				const delay = Math.max(POLL_INTERVAL_MS, error.retryAfterMs ?? 0)
-				await sleep(Math.min(delay, Math.max(0, deadline - Date.now())))
-				return null
-			}) : await requestUrl(request)
-			if (!resp) continue
-			const data = resp.json?.data
-			if (!data) {
-				throw new Error(`APIMart: malformed task response — ${JSON.stringify(resp.json).substring(0, 200)}`)
-			}
-			const status = data.status as string
-			if (status === 'completed') {
-				return data.result
-			}
-			if (status === 'failed') {
-				const detail = stringifyDetail(data.error) || stringifyDetail(data.message) || 'no reason provided'
-				throw new Error(`APIMart: task failed — ${detail}`)
-			}
-			if (retryTransientErrors) assertPendingStatus(status)
-			// pending / in_progress / submitted — keep polling
-			await sleep(POLL_INTERVAL_MS)
-		}
-		throw new Error(`APIMart: timed out after ${timeout / 1000}s`)
+	async checkStatus(taskId: string): Promise<GenerateVideoResult> {
+		const data = await this.readTask(taskId)
+		if (data.status !== 'completed') return { done: false, taskId }
+		const videos = recordValue(data.result).videos
+		const videoUrl = firstUrl(recordValue(Array.isArray(videos) ? videos[0] : undefined).url)
+		if (!videoUrl) throw new Error('APIMart: completed task has no video URL')
+		const filePath = await this.downloadVideo(videoUrl)
+		return { done: true, filePath }
 	}
 
 	private async downloadAndWrite(url: string): Promise<GenerateImageResult> {

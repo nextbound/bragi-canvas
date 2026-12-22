@@ -10,6 +10,14 @@ Use these checks when adding a built-in model/provider pairing:
 - For async video, return `{ done: false, taskId }` from `generateVideo` and implement `checkStatus`. Async audio/video tasks keep their original provider, task ID, canvas and output directory across retries and restarts. Retry temporary failures by checking the existing task, never by submitting another generation. Unclear responses, credential failures and local write failures must remain recoverable through `needs-attention` / **Resume checking**. Only explicit remote failure or cancellation is terminal; deleting a node or closing a canvas must not cause a new paid submission. Persist a downloaded result before applying it to the canvas. See `obsidian-review-checklist.md`.
 - Upload local upstream media with the built-in Bragi temporary relay before sending it to providers that require public URLs.
 
+## Recoverable generation across providers
+
+- Check each provider operation for a reusable status or result handle. As soon as the provider accepts a recoverable request, return its task ID to the shared queue. Keep direct responses on the immediate path.
+- Save the provider, API model ID, original canvas, node IDs, output directory and request metadata before the first check. Rebind the status reader after a restart. For images, implement `checkImageStatus(apiModelId, taskId, onProgress)`. A check may retrieve results but must never repeat the paid submission or uploads.
+- Pause after ten minutes for new recoverable routes. Images inherit this window. Set `taskCheckWindowMs: 10 * 60 * 1000` on new audio and video pairings. Preserve older windows unless a migration is requested. A local timeout means `needs-attention`. Keep the same ID for **Resume checking**, including across restarts. Distinguish temporary failures, recoverable local errors and confirmed provider failures.
+- Report the task through MCP. Persist downloaded paths before updating the original canvas. Preserve candidate order and metadata. Do not fabricate missing IDs for old failures.
+- Add an offline test covering acceptance, a pending check past five minutes, pause, serialization, restart, manual resume, completion, and a single submission. Test synchronous fallback where supported. The APIMart image recovery suite discovers catalog entries automatically. Include equivalent coverage for other providers.
+
 ## BeatAPI (opt-in)
 
 - Base URL: `https://api.beatapi.io` (docs: [docs.beatapi.io](https://docs.beatapi.io)). Settings schema 21 adds a blank `beatapi` API key field without auto-enabling any model or provider connection.
@@ -106,7 +114,7 @@ Reference: [Sand AI native generation](https://platform.sand.ai/docs/create-gene
 - Use `versions` on version-specific params and `optionsByVersion` for controls with different options. The panel puts `version` next to the model picker and MCP lists the same provider-scoped versions. Settings migration preserves old provider connections and versions from saved selections. Previously saved canvas selections and MCP `generate` calls using the old IDs still resolve their version.
 - Use structured fields for aspect ratio, speed, Raw, HD and available creative controls. APIMart structured values take precedence over matching prompt flags. Turbo is available for niji 7. APIMart runs V8.2 and niji 8 in Fast when Turbo is requested. Hide Early Stop on APIMart.
 - Connected vault images use the existing Relay. The Reference type selector sends them as `image_urls` or `sref`. Preserve input order.
-- Poll `/v1/tasks/{task_id}` and read candidates from `/v1/midjourney/{task_id}`, falling back to the unified result URLs if needed. Save each returned candidate using the actual format and keep the task ID in filenames and retrieval errors. A temporary status failure is retried by querying the same task. The provider results are available for 72 hours.
+- Save the accepted APIMart image task in the task queue. Pause after ten minutes and resume by ID, including on manual recovery of older timeout nodes. Poll `/v1/tasks/{task_id}` and read candidates from `/v1/midjourney/{task_id}`, falling back to the unified result URLs if needed. Save each returned candidate using the actual format and keep the task ID in filenames and retrieval errors. A temporary status failure is retried by querying the same task. The provider results are available for 72 hours.
 
 ## Legnext Midjourney V8.2
 

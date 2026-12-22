@@ -26,7 +26,7 @@ export async function requestUrl(options){return globalThis.__request(options)};
 			api.onResolve({filter:/^pannellum\/build\/pannellum\.js$/},()=>({path:'pannellum',namespace:'browser-only'}))
 			api.onLoad({filter:/.*/,namespace:'browser-only'},()=>({contents:''}))
 			api.onResolve({filter:/^\.\/canvas-ops$/},args=>args.importer.endsWith('task-queue.ts')?{path:'canvas-failure',namespace:'test'}:undefined)
-			api.onLoad({filter:/.*/,namespace:'test'},()=>({contents:'export function markNodeFailed(node,message){node.failure=message};export function detachGeneratingOverlay(){}; export function setGeneratingStatus(node,status){node.presentation=status}',loader:'js'}))
+			api.onLoad({filter:/.*/,namespace:'test'},()=>({contents:'export { appendImageCandidate } from \'./src/canvas-ops\';export function markNodeFailed(node,message){node.failure=message};export function detachGeneratingOverlay(){}; export function setGeneratingStatus(node,status){node.presentation=status}',loader:'js',resolveDir:process.cwd()}))
 		}
 	}]})
 	return { module:await import(pathToFileURL(outfile).href), cleanup:()=>rm(dir,{recursive:true,force:true}) }
