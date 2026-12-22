@@ -6,6 +6,10 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.76.0 — 2026-12-22
+
+- Choose Standard or Prime before choosing a resolution for HappyWan on Alibaba Cloud Model Studio. Both offer 480p, 720p and 1080p; Prime also offers 4K SDR and 4K HDR. Saved selections without a version keep their previous routing.
+
 ## 1.75.0 — 2026-12-21
 
 - Inspect generated video, audio and text just like images. Hover over the info button for the model, provider and total time. Pin it to see request and receipt times and the Bragi Canvas version used.

@@ -11,7 +11,7 @@ import { canvasPath, McpCanvasRouter, type CanvasSession, type CanvasTarget } fr
 import type { AgentFocus, McpPresence } from './mcp-presence'
 import type { PanelResult } from './panel'
 import { getModelById, getActiveProvider, getEnabledModels, getProviderModes } from './models/index'
-import { applyProviderOverride, applyVersionOptions, getModelVersionParam, paramSupportsVersion } from './models/params'
+import { applyProviderOverride, applyVersionOptions, getDefaultModelVersion, getModelVersionParam, paramSupportsVersion } from './models/params'
 import { legacyMidjourneyVersion, MIDJOURNEY_ID } from './models/midjourney'
 import { PIXVERSE_V7_ID } from './models/pixverse'
 import { MUSE_VIDEO_ID, MUSE_VIDEO_2_ID } from './models/muse-video'
@@ -779,7 +779,7 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 				// and not hidden for the active provider.
 				const resolvedParams: Record<string, string | number> = { ...(params || {}) }
 				const versionParam = getModelVersionParam(model, provider)
-				const version = versionParam ? legacyVersion ?? resolvedParams.version ?? versionParam.default : undefined
+				const version = versionParam ? legacyVersion ?? resolvedParams.version ?? getDefaultModelVersion(model, provider, versionParam, resolvedParams.resolution) : undefined
 				if (versionParam) {
 					if (!versionParam.options?.some(option => option.value === version) || version === undefined) {
 						throw new Error(`Version "${version ?? ''}" is not supported by ${provider} for ${model.id}. Supported versions: ${versionParam.options?.map(option => option.value).join(', ') ?? ''}`)

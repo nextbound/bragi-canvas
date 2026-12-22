@@ -1,4 +1,4 @@
-import { HAPPYWAN_4K, HAPPYWAN_4K_HDR, HAPPYWAN_ID, HAPPYWAN_PRIME_ID, HAPPYWAN_RATIOS } from '../models/happywan'
+import { HAPPYWAN_4K_HDR, HAPPYWAN_ID, HAPPYWAN_PRIME_ID, HAPPYWAN_RATIOS, isHappywan4K } from '../models/happywan'
 import { validateDashScopeHappywanInputs } from './dashscope-happywan'
 import { WAN30_PRIME, resolveWan30ApiModelId } from './wan30-variant'
 import { writeTaskResult, pollRequest, assertPendingStatus, TaskPollingError } from '../task-errors'
@@ -652,6 +652,12 @@ export class DashScopeVideoProvider implements VideoProvider {
 		const audios = stringList(params.refAudios)
 		const pdfs = stringList(params.refPdfs)
 		validateDashScopeHappywanInputs(prompt, mode, { images, videos, audios, pdfs })
+		const resolution = stringParam(params.resolution, '1080p').trim().toLowerCase()
+		const hdr = resolution === HAPPYWAN_4K_HDR
+		const is4K = isHappywan4K(resolution)
+		const version = params.version ?? (is4K ? 'prime' : 'standard')
+		if (version !== 'standard' && version !== 'prime') throw new Error('Happywan version must be Standard or Prime.')
+		if (version === 'standard' && is4K) throw new Error('Happywan 4K requires Prime.')
 
 		const frames = mode === 'first-frame' || mode === 'first-last-frame'
 		const media: UnknownRecord[] = []
@@ -671,11 +677,8 @@ export class DashScopeVideoProvider implements VideoProvider {
 		const input: UnknownRecord = {}
 		if (prompt.trim()) input.prompt = prompt
 		if (media.length) input.media = media
-		const resolution = stringParam(params.resolution, '1080p').trim().toLowerCase()
-		const hdr = resolution === HAPPYWAN_4K_HDR
-		const is4K = hdr || resolution === HAPPYWAN_4K
 		return {
-			model: is4K ? HAPPYWAN_PRIME_ID : HAPPYWAN_ID,
+			model: version === 'prime' ? HAPPYWAN_PRIME_ID : HAPPYWAN_ID,
 			input,
 			parameters: {
 				reference_task_type: mode === 'reference-to-video' ? 'reference' : 'auto',

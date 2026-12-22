@@ -10,7 +10,7 @@ import type { LastSelection } from './settings'
 import { Notice, App, setIcon } from 'obsidian'
 import type { ModelConfig, GenerationType, Mode, ModelParam, VoiceSourceMode } from './models/types'
 import { getEnabledModels, getActiveProvider, getProviderModes } from './models/index'
-import { applyProviderOverride, applyVersionOptions, getModelVersionParam, paramSupportsVersion } from './models/params'
+import { applyProviderOverride, applyVersionOptions, getDefaultModelVersion, getModelVersionParam, paramSupportsVersion } from './models/params'
 import { normalizeMidjourneySelection } from './models/midjourney'
 import { getTextInputCapability, textInputKindSupported } from './models/text-input-capabilities'
 import { getConnectedConfiguredProviderIds, resolveApiModelId } from './provider-model-prefs'
@@ -315,7 +315,7 @@ function mountVersionSelect(parent: HTMLElement, onChange: (version: string) => 
 		const param = getModelVersionParam(model, provider)
 		picker.setHidden(!param?.options?.length)
 		if (!param?.options?.length) return
-		const version = param.options.find(option => option.value === values.version)?.value ?? String(param.default)
+		const version = param.options.find(option => option.value === values.version)?.value ?? String(getDefaultModelVersion(model, provider, param, values.resolution))
 		picker.setChoices(param.options, version)
 		values.version = version
 	}
@@ -579,6 +579,7 @@ export function showGenerateBar(
 			if (paramHiddenInGenerator(baseParam, provider)) continue
 			const p = applyProviderOverride(baseParam, provider)
 			// Keep current value if same param exists and value is valid in new model
+			if (p.id === 'version' && prev.version === undefined) continue
 			const canKeepDynamicVoice = preserveDynamicVoice && p.id === 'voice' && (p.options?.length || 0) === 0
 			if (prev[p.id] !== undefined && (canKeepDynamicVoice || p.options?.some(o => o.value === String(prev[p.id])))) {
 				paramValues[p.id] = prev[p.id]
@@ -1191,6 +1192,7 @@ export function showBatchGenerateBar(
 		for (const baseParam of selectedModel.params) {
 			if (paramHiddenInGenerator(baseParam, provider)) continue
 			const p = applyProviderOverride(baseParam, provider)
+			if (p.id === 'version' && prev.version === undefined) continue
 			const canKeepDynamicVoice = preserveDynamicVoice && p.id === 'voice' && (p.options?.length || 0) === 0
 			if (prev[p.id] !== undefined && (canKeepDynamicVoice || p.options?.some(o => o.value === String(prev[p.id])))) {
 				paramValues[p.id] = prev[p.id]
