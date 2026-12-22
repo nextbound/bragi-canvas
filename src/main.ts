@@ -27,7 +27,7 @@ import { prepareReferenceUpload, sniffImageMime } from './providers/image-upload
 import { getProvider } from './providers/registry'
 import { generationRequest, completedFiles } from './generation-info'
 import { getConnectedConfiguredProviderIds, getRefDelivery, resolveApiModelId } from './provider-model-prefs'
-import { TaskQueue, type TaskSnapshot } from './task-queue'
+import { TaskQueue, type TaskProvider, type TaskSnapshot } from './task-queue'
 import { placeGeneratedResult, setGeneratingStatus, getCanvasFromNode, createPlaceholderNode, replacePlaceholderWithFiles, markNodeFailed, duplicateWithConnections, computeOutputSize, readAspectRatio, sweepInterruptedPlaceholders, rehydrateFailedPlaceholders, stopGeneratingTicker } from './canvas-ops'
 import { patchCanvasMenu, unpatchCanvasMenu, removeToolbarButtons } from './toolbar'
 import { CanvasChrome } from './ui/canvas-chrome'
@@ -51,7 +51,7 @@ import { startEdgeHighlight, stopEdgeHighlight } from './edge-highlight'
 import { CanvasMedia } from './media-node-hover'
 import { exportCanvas, importCanvas } from './import-export'
 import type { PanelResult } from './panel'
-import type { AudioProvider, VideoProvider, VoiceCloneResult } from './providers/types'
+import type { AudioProvider, VoiceCloneResult } from './providers/types'
 import { BragiMcpServer } from './mcp-server'
 import { ReviewStore } from './reviews/store'
 import { ReviewUI } from './reviews/view'
@@ -167,6 +167,12 @@ export default class BragiCanvas extends Plugin {
 				if (this.taskQueue.getSnapshots().some(task => task.placeholderNodeId === node.id && task.canvasPath === this.getCanvasPath(node.canvas))) {
 					menu.addItem(item => item.setTitle('Resume checking').setIcon('refresh-cw').onClick(() => {
 						this.tryPatchCanvas(); this.taskQueue.resume(node.id, this.getCanvasPath(node.canvas) || undefined)
+					}))
+				}
+				const legacyId = timedOutMidjourneyId(nodeData)
+				if (legacyId) {
+					menu.addItem(item => item.setTitle('Resume checking').setIcon('refresh-cw').onClick(() => {
+						void this.resumeMidjourney(node, legacyId).catch((error: unknown) => new Notice(errorMessage(error)))
 					}))
 				}
 				if (nodeData.type !== 'file') return
@@ -1094,6 +1100,19 @@ export default class BragiCanvas extends Plugin {
 				showStage('Generating image')
 				const request = generationRequest(model.name, activeProvider, this.manifest?.version)
 				const genResult = await provider.generateImage(finalPrompt, imgParams, model.id)
+				if ('taskId' in genResult) {
+					await this.taskQueue.addTask({
+						snapshot: {
+							taskId: genResult.taskId, providerName: activeProvider, apiModelId, modelName: model.name,
+							bragiGenSentAt: request.bragiGenSentAt, bragiGenVersion: request.bragiGenVersion,
+							canvasPath: canvasPath || '', sourceNodeId: node.id, placeholderNodeId: placeholder.id,
+							outputDir, startedAt: Date.now(), outputType: 'image',
+						},
+						provider: { checkStatus: provider.checkImageStatus?.bind(provider) },
+						canvas, placeholder, sourceNode: node,
+					})
+					return
+				}
 				const files = [genResult, ...(genResult.additionalImages ?? [])].map(({ filePath, receivedAt }) => ({
 					file: filePath, ...request, bragiGenReceivedAt: receivedAt,
 				}))
@@ -1739,10 +1758,32 @@ export default class BragiCanvas extends Plugin {
 			})
 	}
 
+	private async resumeMidjourney(node: CanvasNode, taskId: string): Promise<void> {
+		const canvas = node.canvas
+		const canvasPath = this.getCanvasPath(canvas)
+		if (!canvasPath || timedOutMidjourneyId(node.getData()) !== taskId) return
+		if (this.taskQueue.hasTask(taskId, 'apimart')) {
+			new Notice('This task is already in the queue.')
+			return
+		}
+		const edge = canvas.getData().edges.find(item => item.toNode === node.id)
+		const sourceNode = edge && canvas.nodes.get(edge.fromNode)
+		const snapshot: TaskSnapshot = {
+			taskId, providerName: 'apimart', apiModelId: 'midjourney', modelName: 'Midjourney',
+			canvasPath, sourceNodeId: sourceNode?.id ?? '', placeholderNodeId: node.id,
+			outputDir: this.getOutputDir(), startedAt: Date.now(), outputType: 'image',
+		}
+		await this.taskQueue.addTask({ snapshot, provider: this.buildTaskProvider(snapshot) ?? undefined, canvas, placeholder: node, sourceNode: sourceNode ?? node })
+	}
+
 	// Rebuild the correct async provider from a persisted snapshot.
-	private buildTaskProvider(snapshot: TaskSnapshot): VideoProvider | AudioProvider | null {
+	private buildTaskProvider(snapshot: TaskSnapshot): TaskProvider | null {
 		const spec = getProvider(snapshot.providerName)
 		const ctx = { settings: this.settings, app: this.app, outputDir: snapshot.outputDir }
+		if (snapshot.outputType === 'image') {
+			const provider = spec?.makeImage?.(ctx)
+			return provider?.checkImageStatus ? { checkStatus: provider.checkImageStatus.bind(provider) } : null
+		}
 		return snapshot.outputType === 'audio'
 			? spec?.makeAudio?.(ctx) ?? null
 			: spec?.makeVideo?.(ctx) ?? null
@@ -1753,6 +1794,11 @@ export default class BragiCanvas extends Plugin {
 		this.taskQueue.bindCanvas(canvas, canvasPath, snapshot => this.buildTaskProvider(snapshot))
 	}
 
+}
+
+export function timedOutMidjourneyId(data: ReturnType<CanvasNode['getData']>): string | undefined {
+	if (data.type !== 'text' || !data.bragiGenerationFailed || typeof data.bragiGenError !== 'string') return
+	return /^APIMart Midjourney task (task_[a-zA-Z0-9_-]+): APIMart: timed out after 600s$/.exec(data.bragiGenError)?.[1]
 }
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {

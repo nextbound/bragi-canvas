@@ -704,7 +704,7 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 		canvasTool({
 			category: 'Generation',
 			name: 'generate',
-			description: 'Trigger AI generation on a node. Use a text or .md prompt node. Supported Kling 4.0, Vidu Q4 Preview, MAGI-2, Wand Vega, and PixVerse V7 media modes permit empty text with valid references. Connect upstream nodes for media or additional prompt text. Returns immediately for sync results (image/text) or with a task status for async results (video).',
+			description: 'Trigger AI generation on a node. Use a text or .md prompt node. Supported Kling 4.0, Vidu Q4 Preview, MAGI-2, Wand Vega, and PixVerse V7 media modes permit empty text with valid references. Connect upstream nodes for media or additional prompt text. Returns placeholder IDs immediately. Track queued tasks with list_pending_tasks.',
 			inputSchema: {
 				nodeId: z.string().describe('ID of a text or Markdown prompt node; supported Kling 4.0, Vidu, MAGI-2, and Wand Vega modes allow empty text'),
 				modelId: z.string().describe('Model ID (from list_models)'),
@@ -826,7 +826,9 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 					mode: selectedMode,
 					placeholderIds,
 					expectedOutputType,
-					hint: expectedOutputType === 'video' || expectedOutputType === 'audio'
+					hint: model.id === MIDJOURNEY_ID && provider === 'apimart'
+						? 'Check list_pending_tasks for the image task. Resume paused checks in Obsidian and inspect outgoing files for all candidates.'
+						: expectedOutputType === 'video' || expectedOutputType === 'audio'
 						? 'Video and some audio providers are async. Use list_pending_tasks / get_task_status when a task appears; otherwise inspect the placeholder.'
 						: 'Generation runs in the background. Re-read the placeholder node to see when it is replaced with the result.',
 				}, { nodeId })
@@ -836,7 +838,7 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 		defineTool({
 			category: 'Task tracking',
 			name: 'list_pending_tasks',
-			description: 'List pending async audio and video tasks on the target canvas, or across the vault if unbound.',
+			description: 'List pending async image, audio and video tasks on the target canvas, or across the vault if unbound.',
 			inputSchema: { canvasPath: targetSchema },
 			handler: ({ canvasPath: path }) => {
 				const target = targetPath(path)

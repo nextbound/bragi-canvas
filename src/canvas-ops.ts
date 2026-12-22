@@ -551,6 +551,20 @@ interface GeneratedFile {
 	bragiGenReceivedAt: number
 }
 
+export function appendImageCandidate(
+	data: ReturnType<Canvas['getData']>, source: CanvasNode | undefined,
+	first: Extract<AllCanvasNodeData, { type: 'file' }>, image: { filePath: string; receivedAt: number },
+): void {
+	const id = generateId()
+	const position = source
+		? placeGeneratedResult(data, source, first.x, first.y + first.height + PLACEMENT_GAP, first.width, first.height)
+		: { x: first.x, y: data.nodes.reduce((bottom, node) => Math.max(bottom, node.y + node.height), first.y + first.height) + PLACEMENT_GAP, nodes: data.nodes }
+	data.nodes = [...position.nodes, {
+		...first, id, x: position.x, y: position.y, file: image.filePath, bragiGenReceivedAt: image.receivedAt,
+	}]
+	if (source) data.edges.push({ id: generateId(), fromNode: source.id, fromSide: 'right', toNode: id, toSide: 'left', toEnd: 'none' })
+}
+
 /** Replace one request placeholder with its completed file outputs. */
 export function replacePlaceholderWithFiles(
 	canvas: Canvas,
