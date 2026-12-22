@@ -68,6 +68,14 @@ Only connect clients you trust to open and modify vault canvases without a confi
 
 Use `list_open_canvases` to find an open board and `bind_canvas({ path: "Projects/A.canvas" })` to target it for the session. Use `open_canvas` to open a saved board in the background and bind it. Multiple agents can share a board or work on different ones. Send `canvasPath` on every canvas call when clients share a connection or omit session headers. An explicit path overrides the binding for one call. A closed target returns an error. Legacy unbound calls without a path follow the active tab; reviews never do.
 
+### Canvas notes (1.71.0 and later)
+
+Open the participant list in the upper left and choose **Canvas notes**. Save Markdown conventions, decisions and next steps for this canvas. Only saved changes are shared. If someone else saves first, review their version and reconcile your draft before saving.
+
+On builds advertising `get_canvas_notes`, agents read the bound canvas or supply `canvasPath`. Both `open_canvas` and `bind_canvas` include existing notes. Before changing the canvas, writing reviews or generating, apply the guidance and pass its top-level `notesVersion` on each write. Blank notes keep legacy calls working. Use `set_canvas_notes` or `append_canvas_notes` with the last read version, including `null` for a new document. Re-read after a conflict.
+
+Notes share the local storage and file lifecycle described under inline reviews. A connected client can read, change or send them to its own service. Keep secrets out of notes. They never grant permissions or automatically enter generation prompts.
+
 ### Inline reviews (1.70.0 and later)
 
 Press **C** or use the bottom comment tool. Click a node, frame or empty canvas space to start a thread. A pin placed on empty space keeps its canvas coordinates; other pins move with their node. After posting, click the next location without switching tools. Click an existing marker to reply, pick a candidate by text or by node, or change a decision with the pencil. Only the local owner can decide or delete a thread. Select an image, video or audio node to edit its top-left caption. Enter or blur saves; Escape cancels.
@@ -84,15 +92,15 @@ Provider credentials are stored by Obsidian in this plugin's local settings data
 
 No provider API keys are bundled with the plugin or included in release assets.
 
-## Image generation info
+## Generation info
 
-Hover over a generated image and then its **Generation info** button to check the model, provider and total time. Click the button to pin the details, including local request and receipt times and the original Bragi Canvas version. With the button focused, press Enter or Space. Press Escape, click elsewhere or click the button again to dismiss.
+Hover over a generated image, video, audio or text node and then its **Generation info** button to check the model, provider and total time. Click the button to pin the details, including local request and receipt times and the original Bragi Canvas version. With the button focused, press Enter or Space. Press Escape, click elsewhere or click the button again to dismiss.
 
-Only recorded fields appear. Older images may show just the provider or no button at all. The file labels still work independently.
+Only recorded fields appear. Older results may show just the provider or no button at all. On audio nodes, the button sits beside the player menu. On text nodes, it hides while you edit.
 
 ## Network and data disclosure
 
-Image generation info is saved on each result node. It travels with a shared canvas or exported `.bragi` package and is visible in raw MCP `read_canvas` output. Viewing it makes no provider request.
+Generation info is saved on each result node. It travels with a shared canvas or exported `.bragi` package and is visible in raw MCP `read_canvas` output. Viewing it makes no provider request.
 
 Bragi Canvas sends prompts and selected upstream reference files to the AI providers configured by the user when a generation is run. Some providers require publicly fetchable reference URLs; for those workflows, Bragi Canvas may upload temporary copies of selected reference files to the built-in Bragi Relay service so the provider can fetch them. Gemini multimodal text generation uses inline image data, and sends upstream video, audio, and PDF refs through Bragi Relay as `fileData.fileUri` inputs. Relay-hosted files are intended as temporary transfer files and are not used for client-side telemetry.
 

@@ -18,7 +18,7 @@ Use these checks when adding a built-in model/provider pairing:
 - **Video models**:
   - `muse-video-2-ext` (`muse-video-2`): `text-to-video`, `image-ref`, `video-ref`, `video-edit`, `video-extend`; 720p, 4–30s, ratios `16:9`/`9:16`/`1:1`/`4:3`/`3:4`/`21:9`, up to 20 images / 5 videos / 5 audios (20 combined; audio requires an image or video).
   - `seedance-2.6` (`seedance-2.6`) and `seedance-2.6-flash` (`seedance-2.6-flash`), plus `seedance-2.5` (`seedance-2.5`) and `seedance-2.5-flash` (`seedance-2.5-flash`): frame modes send `images` (1–2); reference, edit, and extend modes send `reference_images`/`reference_videos`/`reference_audios` and `task_type` (`reference`, `edit`, `extend`; omitted on 2.5 Flash). Duration is 4–30s (omitted on `video-edit`). Seedance 2.6 supports 720p/1080p/4K without `output_format`; 2.6 Flash supports 720p/1080p and up to 10 images / 5 videos / 5 audios (20 total).
-  - `kling-4.5-preview` (`kling-v4.5-preview`): `text-to-video`, `first-frame`, `first-last-frame`; 1080p, 4–45s, six fixed ratios, synchronized audio toggle; no reference video/audio inputs.
+  - `kling-4.5-preview` (`kling-v4.5-preview`): `text-to-video`, `first-frame`, `first-last-frame`; 1080p, 4–45s, six fixed ratios in all three modes, synchronized audio toggle; no reference video/audio inputs. APIMart shares this catalog entry and keeps 3–45s, 480p or 1080p, text-only ratio selection and always-on audio.
   - `happywan` (`happywan`) and `happywan-beta` (`happywan-beta`): 480p/720p/1080p, 4–45s, up to 50 images / 10 videos / 10 audios (audio requires an image or video). Standard `happywan` also supports first-frame and first-last-frame (`images`) and omits `aspect_ratio` when `adaptive` is chosen without `reference_videos`; `happywan-beta` supports `text-to-video` and `reference-to-video` with fixed ratios and always-on audio.
 - **Image models**:
   - `muse-image-2` (`muse-image-2`): `text-to-image` with 0–10 reference images and ratios `auto`, `1:1`, `16:9`, `9:16`, `4:3`, `3:4`.
@@ -54,7 +54,7 @@ Everything that makes a provider differ from the base model lives in its `suppor
 - Overrides are stored per provider×model in `apiModelIdOverrides`, and `resolveApiModelId` prefers them over the catalog id unconditionally. That makes an unreachable override dangerous: it keeps rewriting requests while the UI offers no way to see or clear it. `pruneApiModelIdOverrides()` therefore runs on every load and drops overrides whose model left the catalog, whose provider dropped the model, or whose pairing is not editable.
 - `aggregated?: boolean` — the provider routes the model to multiple upstream ids internally. The key can be the mode (DashScope Wan 2.7 -> t2v/i2v/r2v/videoedit; HappyHorse 1.1 -> the same four; DashScope voice -> tts/enrollment models) or a param (APIMart GPT Image 2.5 -> `variant` picks flare/sunburst). Reach for this whenever the catalog `apiModelId` is a display-only umbrella that upstream will not accept on its own; forking one catalog entry per upstream build is the wrong answer, because speed/quality builds of one model are a switch inside it, not separate models. Routing stays hard-coded in the provider; the catalog only marks it. Aggregated locks the id editor and shows a static label. Must not also set `editableApiModelId`.
 - `modes?: Mode[]` — restrict this provider to a subset of the model's `modes`. The mode dropdown and MCP schema only show the active provider's effective modes; unsupported modes are hidden (never shown as disabled / "not supported"). Provider resolution is strict-to-active — there is no mode-based provider fallback.
-- Param `providerOverrides[providerId]` — narrow a param's `options`/`optionsByMode`/`default`/`min`/`max`/`step`/`unit` for one provider, or set `hidden: true` to drop it entirely for that provider (e.g. MuleRouter Wan 2.7 omits `ratio`; xAI Grok Video 1.5 extends reference-to-video duration to 15 seconds while the legacy fal route remains capped at 10).
+- Param `providerOverrides[providerId]` — narrow a param's `modes`/`options`/`optionsByMode`/`optionsByVersion`/`default`/`min`/`max`/`step`/`unit` for one provider, or set `hidden: true` to drop it entirely for that provider (e.g. MuleRouter Wan 2.7 omits `ratio`; xAI Grok Video 1.5 extends reference-to-video duration to 15 seconds while the legacy fal route remains capped at 10).
 
 Example: Wan 2.7 (`src/models/wan.ts`) is one model with DashScope (aggregated, all modes) and MuleRouter (`modes: ['first-frame']`, lowercase resolution override, hidden `ratio`).
 
@@ -77,7 +77,7 @@ When you add a model/provider, run the check; if it fails, fix the catalog rathe
 - Keep a single Happywan model. Pika stays reference-only and keeps its existing behavior. DashScope is an opt-in pairing on the existing Model Studio workspace connection.
 - The standard `happywan` API reuses DashScope async submit and polling. Text and frame modes send `reference_task_type: auto`; mixed media sends `reference`. Require exactly one image for first frame and exactly two ordered images for first/last frames, with no other media in either frame mode.
 - Send Adaptive ratio for frame inputs. For text and references, use the documented ratios, 480P/720P/1080P, 2–45 seconds or Auto (`-1`), and the existing audio control. Reference counts are limited to 50 images, 10 videos and 10 audio clips, with each timed modality totaling up to 45 seconds.
-- Prime, tail-only, editing and extension are not exposed in this pairing.
+- Tail-only, editing and extension are not exposed in this pairing.
 
 Reference: [Model Studio API](https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference).
 
@@ -163,9 +163,9 @@ Reference [APIMart Kling 4.0 long image](https://docs.apimart.ai/en/api-referenc
 
 ## HappyWan Prime 4K (Model Studio)
 
-- Keep the existing opt-in Happywan pairing and Model Studio workspace endpoint. Through 1080p, submit to `happywan` without an explicit dynamic range or output format.
-- DashScope-only resolution choices `4k` and `4k-hdr` select `happywan-prime`, send `resolution: "4K"` and `output_format: "mp4"`, and request `dynamic_range: "sdr"` and `"hdr"` respectively. Frame modes continue to use Adaptive ratio; do not send separate UHD/DCI codes for them. The existing task polling and file download are unchanged.
-- Neither choice is offered on Pika. No worker, settings migration, or provider switch is required.
+- Keep the existing opt-in Happywan pairing and Model Studio workspace endpoint. The DashScope-only `version` selector maps `standard` to `happywan` and `prime` to `happywan-prime`. Both support 480p, 720p and 1080p without an explicit dynamic range or output format. Without a version, keep the legacy route: Prime at 4K, Standard otherwise.
+- Prime-only resolution choices `4k` and `4k-hdr` send `resolution: "4K"` and `output_format: "mp4"`, and request `dynamic_range: "sdr"` and `"hdr"` respectively. Frame modes continue to use Adaptive ratio; do not send separate UHD/DCI codes for them. The existing task polling and file download are unchanged.
+- Neither the version selector nor 4K is offered on Pika. No worker, settings migration, or provider switch is required.
 
 ## HappyHorse 1.1 (DashScope)
 
@@ -224,10 +224,11 @@ Reference [APIMart Kling 4.0 long image](https://docs.apimart.ai/en/api-referenc
 
 ## BytePlus Seedance 2.6
 
-- Bragi model ID: `seedance-2.6`; ModelArk model ID: `dreamina-seedance-2-6-261215`. BytePlus only; existing opt-in and custom endpoint controls apply. See the [official ModelArk guide](https://docs.byteplus.com/en/docs/modelark/seedance-2-6).
+- Bragi model ID: `seedance-2.6`; ModelArk model ID: `dreamina-seedance-2-6-261215`. Providers: BytePlus and SVRouter (`svnewapi`, gateway model `sv-seedance-2.6`). Existing opt-in and BytePlus custom endpoint controls apply. See the [official ModelArk guide](https://docs.byteplus.com/en/docs/modelark/seedance-2-6).
 - Shares the Seedance 2.5 input roles, mode constraints, native asset or relay delivery, and 30-image / 10-video / 10-audio limits. Reference clips have a combined 30-second limit for video and a separate 30-second limit for audio, enforced by ModelArk.
 - Output is 720p, 1080p, or 4K; neither 480p nor Draft is supported. MP4 and MOV are available; MP4 at 1080p and 4K uses 10-bit HEVC. Duration is Auto or 4–30 seconds.
 - Only Seedance 2.6 explicitly sets `omni_reference_task_type`: `reference` for reference modes, `edit` for video edit, and `extend` for video extend. Use distinct edit or extension wording in the prompt. Frame and edit/extend modes use Adaptive ratio, and edit uses Auto duration.
+- SVRouter sends the same gateway body as `sv-seedance-2.5`: `mode`, `images`/`audios`/`videos` and `metadata` (`genMode`, `ratio`, `duration`, `resolution`, `generate_audio`, `output_format`, `watermark: false`). The gateway sets `omni_reference_task_type` from the mode exactly like the direct BytePlus path, rejects 480p and Draft with a 400 before charging, and bills BytePlus list price on the returned tokens. Face-bearing references use the gateway asset flow, as on 2.5.
 
 ## Volcengine and BytePlus Seedance 2.5
 

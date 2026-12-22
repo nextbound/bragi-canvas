@@ -10,7 +10,7 @@ import type { LastSelection } from './settings'
 import { Notice, App, setIcon } from 'obsidian'
 import type { ModelConfig, GenerationType, Mode, ModelParam, VoiceSourceMode } from './models/types'
 import { getEnabledModels, getActiveProvider, getProviderModes } from './models/index'
-import { applyProviderOverride, applyVersionOptions, getModelVersionParam, paramSupportsVersion } from './models/params'
+import { applyProviderOverride, applyVersionOptions, getDefaultModelVersion, getModelVersionParam, paramSupportsVersion } from './models/params'
 import { normalizeMidjourneySelection } from './models/midjourney'
 import { getTextInputCapability, textInputKindSupported } from './models/text-input-capabilities'
 import { getConnectedConfiguredProviderIds, resolveApiModelId } from './provider-model-prefs'
@@ -155,7 +155,9 @@ function paramHiddenInGenerator(param: ModelParam, provider: string | null | und
 
 function paramsVisibleForMode(model: ModelConfig, mode: Mode | null, provider: string | null, version: unknown, hasVideo = false): ModelParam[] {
 	const syncedVideo = hasVideo && model.id === 'seed-audio-1.5'
-	return model.params.filter(param => !(syncedVideo && param.id === 'speech_rate') && paramVisibleForMode(param, mode) && paramSupportsVersion(param, version) && !paramHiddenInGenerator(param, provider))
+	return model.params
+		.map(param => applyProviderOverride(param, provider))
+		.filter(param => !(syncedVideo && param.id === 'speech_rate') && paramVisibleForMode(param, mode) && paramSupportsVersion(param, version) && !paramHiddenInGenerator(param, provider))
 }
 
 function renderRangeParamDropdown(
@@ -315,7 +317,7 @@ function mountVersionSelect(parent: HTMLElement, onChange: (version: string) => 
 		const param = getModelVersionParam(model, provider)
 		picker.setHidden(!param?.options?.length)
 		if (!param?.options?.length) return
-		const version = param.options.find(option => option.value === values.version)?.value ?? String(param.default)
+		const version = param.options.find(option => option.value === values.version)?.value ?? String(getDefaultModelVersion(model, provider, param, values.resolution))
 		picker.setChoices(param.options, version)
 		values.version = version
 	}
@@ -579,6 +581,7 @@ export function showGenerateBar(
 			if (paramHiddenInGenerator(baseParam, provider)) continue
 			const p = applyProviderOverride(baseParam, provider)
 			// Keep current value if same param exists and value is valid in new model
+			if (p.id === 'version' && prev.version === undefined) continue
 			const canKeepDynamicVoice = preserveDynamicVoice && p.id === 'voice' && (p.options?.length || 0) === 0
 			if (prev[p.id] !== undefined && (canKeepDynamicVoice || p.options?.some(o => o.value === String(prev[p.id])))) {
 				paramValues[p.id] = prev[p.id]
@@ -645,7 +648,7 @@ export function showGenerateBar(
 		if (!selectedModel) return
 		for (const baseParam of paramsVisibleForMode(selectedModel, selectedMode, provider, paramValues.version, upstreamVideoCount > 0)) {
 			if (baseParam.id === 'version') continue
-			const param = applyVersionOptions(applyProviderOverride(baseParam, provider), paramValues.version)
+			const param = applyVersionOptions(baseParam, paramValues.version)
 			if (param.type === 'select' && param.options) {
 				// Pick mode-specific options if declared; otherwise the base list.
 				const effectiveOptions = (selectedMode && param.optionsByMode?.[selectedMode]) || param.options
@@ -1191,6 +1194,7 @@ export function showBatchGenerateBar(
 		for (const baseParam of selectedModel.params) {
 			if (paramHiddenInGenerator(baseParam, provider)) continue
 			const p = applyProviderOverride(baseParam, provider)
+			if (p.id === 'version' && prev.version === undefined) continue
 			const canKeepDynamicVoice = preserveDynamicVoice && p.id === 'voice' && (p.options?.length || 0) === 0
 			if (prev[p.id] !== undefined && (canKeepDynamicVoice || p.options?.some(o => o.value === String(prev[p.id])))) {
 				paramValues[p.id] = prev[p.id]
@@ -1210,7 +1214,7 @@ export function showBatchGenerateBar(
 		if (!selectedModel) return
 		for (const baseParam of paramsVisibleForMode(selectedModel, selectedMode, provider, paramValues.version, hasVideo)) {
 			if (baseParam.id === 'version') continue
-			const param = applyVersionOptions(applyProviderOverride(baseParam, provider), paramValues.version)
+			const param = applyVersionOptions(baseParam, paramValues.version)
 			if (param.type === 'select' && param.options) {
 				const effectiveOptions = (selectedMode && param.optionsByMode?.[selectedMode]) || param.options
 				const currentValue = String(paramValues[param.id] ?? param.default)

@@ -4,6 +4,7 @@ import ts from 'typescript'
 import { testRuntime } from './test-runtime.mjs'
 
 const runtime = await testRuntime(`
+export { generationRequest } from './src/generation-info';
 export { buildApimartMuseVideoRequest, buildApimartMuseVideo2Request } from './src/providers/apimart-muse-video-payload';
 export { MUSE_VIDEO_ID, MUSE_VIDEO_2_ID } from './src/models/muse-video';
 export { getModelById, getProviderModes } from './src/models';
@@ -108,6 +109,7 @@ try {
 	const dispatch = pluginClass.members.find(member => member.name?.getText(main) === 'runSingleGeneration').getText(main)
 	const { outputText } = ts.transpileModule(`class Subject { ${dispatch} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } })
 	const deps = {
+		generationRequest: runtime.module.generationRequest,
 		buildApimartMuseVideoRequest: buildRequest, buildApimartMuseVideo2Request: buildV2, prepareMuseReferenceImages, getProvider, getOrderedImages, getOrderedAudios, errorMessage,
 		setGeneratingStatus: () => {}, markNodeFailed: (node, message) => { node.error = message }, Notice: class {}, console: { error() {} },
 	}

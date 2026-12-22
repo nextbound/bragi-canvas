@@ -130,7 +130,14 @@ const client = session => async (name, args = {}) =>
 try {
 	await server.start(port)
 	const { tools } = await rpc('tools/list')
-	assert.equal(tools.length, 35)
+	assert.equal(tools.length, 38)
+	for (const name of ['create_text_node', 'select_node', 'generate', 'update_nodes_batch', 'upload_image_as_node',
+		'create_thread', 'reply_thread', 'set_caption', 'set_asset_id', 'delete_edge']) {
+		assert.ok(tools.find(t => t.name === name).inputSchema.properties.notesVersion, name)
+	}
+	for (const name of ['set_canvas_notes', 'append_canvas_notes']) {
+		assert.ok(tools.find(t => t.name === name).inputSchema.required.includes('notesVersion'))
+	}
 	for (const tool of tools) {
 		if (!['bind_canvas', 'open_canvas', 'list_models', 'list_canvases', 'list_open_canvases'].includes(tool.name)) {
 			assert.ok(tool.inputSchema.properties.canvasPath, tool.name)
@@ -293,6 +300,64 @@ try {
 	await x('update_node', { id, ...initial })
 	assert.deepEqual((await x('get_node', { id })).node, { ...frame, ...initial })
 	assert.equal(b.canvas.nodes.has(id), false)
+	foreground = a
+	// Notes follow the target, never the connection, foreground or basename.
+	await assert.rejects(stateless('get_canvas_notes'), /No foreground fallback/)
+	await assert.rejects(stateless('set_canvas_notes', { markdown: 'unsafe', notesVersion: null }), /No foreground fallback/)
+	assert.deepEqual(await x('get_canvas_notes'), { markdown: '', notesVersion: null })
+	const before = await x('list_review_changes')
+	const markdown = '## Layout\n- Use 80 px spacing.\n'
+	const initialNotes = await x('set_canvas_notes', { markdown, notesVersion: null })
+	assert.equal(initialNotes.markdown, markdown)
+	assert.ok(initialNotes.notesVersion)
+	assert.deepEqual((await y('bind_canvas', { path: A })).notes, initialNotes)
+	assert.deepEqual((await stateless('open_canvas', { path: A })).notes, initialNotes)
+	assert.deepEqual(await x('list_review_changes'), before)
+	assert.ok(!JSON.stringify(await x('read_canvas')).includes('80 px'))
+	assert.equal((await y('get_canvas_notes', { canvasPath: B })).notesVersion, null)
+	await assert.rejects(put(y, 'wrong board', { canvasPath: B, notesVersion: initialNotes.notesVersion }), /get_canvas_notes/)
+	const nodeCount = a.canvas.nodes.size
+	for (const operation of [
+		() => put(stateless, 'unguarded'),
+		() => put(x, 'unguarded'),
+		() => generate(y),
+		() => upload(x),
+		() => y('create_thread', question),
+		() => x('update_nodes_batch', { updates: [{ id, x: 7 }] }),
+	]) await assert.rejects(operation(), /get_canvas_notes/)
+	assert.equal(jobs.length, 0)
+	assert.equal(writes.size, 2)
+	assert.equal(a.canvas.nodes.size, nodeCount)
+	const add = { notesVersion: initialNotes.notesVersion, markdown: '\nNext shot' }
+	const appended = await stateless('append_canvas_notes', { ...add, canvasPath: A })
+	assert.equal(appended.markdown, markdown + add.markdown)
+	await assert.rejects(x('append_canvas_notes', add), /get_canvas_notes/)
+	await assert.rejects(y('set_canvas_notes', add), /get_canvas_notes/)
+	assert.deepEqual(await x('get_canvas_notes'), appended)
+	await assert.rejects(put(x, 'stale', { notesVersion: add.notesVersion }), /get_canvas_notes/)
+	const guarded = { notesVersion: appended.notesVersion }
+	await put(stateless, 'accepted', { canvasPath: A, ...guarded })
+	assert.equal((await y('create_thread', { ...question, ...guarded })).threadId, threadId)
+	const request = { nodeId: 'shared', modelId: 'gpt-image-2', ...guarded }
+	await x('generate', request)
+	assert.deepEqual(jobs.map(job => job.prompt), [a.canvas.nodes.get('shared').getData().text], 'Notes never enter prompts')
+	await finishJobs()
+
+	// A human changes the notes during the generation input barrier.
+	const waiting = new Promise(resolve => {
+		a.canvas.requestFrame = () => new Promise(done => { release = done; resolve() })
+	})
+	const starting = y('generate', request)
+	await waiting
+	const edited = await plugin.reviews.saveNotes({ path: A, canvas: a.canvas, assertLive() {} }, guarded.notesVersion, 'Human draft')
+	release()
+	await assert.rejects(starting, /get_canvas_notes/)
+	a.canvas.requestFrame = async () => {}
+	assert.equal(jobs.length, 0)
+	const cleared = await x('set_canvas_notes', { notesVersion: edited.notesVersion, markdown: '' })
+	assert.notEqual(cleared.notesVersion, null)
+	await assert.rejects(y('set_canvas_notes', { notesVersion: null, markdown: 'stale' }), /get_canvas_notes/)
+	await put(x, 'legacy')
 	foreground = b
 	leaves.shift()
 	await assert.rejects(x('create_thread', question), /not open/)

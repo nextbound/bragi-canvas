@@ -31,6 +31,7 @@ const REF_AUD_1 = 'https://cdn.bragi.now/ref-1.mp3'
 
 try {
 	const {
+		ALL_MODELS,
 		BEATAPI_BASE_URL,
 		BeatApiProvider,
 		buildBeatApiImageRequest,
@@ -89,7 +90,7 @@ try {
 	assert.equal((await spec.testConnection({ beatapi: 'sk-bad' })).ok, false)
 	assert.equal(testCalls[0].url, `${BEATAPI_BASE_URL}/v1/models`)
 
-	// 3. Catalog coverage across all 9 target families (13 model entries).
+	// 3. Catalog coverage across all 9 target families (14 model entries).
 	const expectedModels = [
 		['muse-video-2-ext', 'muse-video-2', false],
 		['seedance-2.6', 'seedance-2.6', false],
@@ -106,6 +107,10 @@ try {
 		['seedream-5.5', 'seedream-5.5', false],
 		['nano-banana-3', 'nano-banana-3', false],
 	]
+	assert.deepEqual(
+		ALL_MODELS.filter(model => model.supportedProviders.beatapi).map(model => model.id).sort(),
+		expectedModels.map(([id]) => id).sort(),
+	)
 	for (const [catalogId, apiModelId, aggregated] of expectedModels) {
 		const model = getModelById(catalogId)
 		assert.ok(model, `Expected catalog model ${catalogId}`)
@@ -196,6 +201,8 @@ try {
 		buildBeatApiVideoRequest('Portrait motion', { genMode: 'first-last-frame', duration: 8, aspect_ratio: '9:16', resolution: '1080p', generate_audio: 'false', refImages: [REF_IMG_1, REF_IMG_2] }, { catalogModelId: 'kling-4.5-preview' }),
 		{ model: 'kling-v4.5-preview', prompt: 'Portrait motion', duration: 8, aspect_ratio: '9:16', resolution: '1080p', generate_audio: false, images: [REF_IMG_1, REF_IMG_2] },
 	)
+	assert.throws(() => buildBeatApiVideoRequest('Short clip', { duration: 3 }, { catalogModelId: 'kling-4.5-preview' }), /4 to 45/)
+	assert.throws(() => buildBeatApiVideoRequest('Low resolution', { resolution: '480p' }, { catalogModelId: 'kling-4.5-preview' }), /1080p/)
 	assert.throws(() => buildBeatApiVideoRequest('Bad ref', { genMode: 'first-frame', refImages: [REF_IMG_1], refVideos: [REF_VID_1] }, { catalogModelId: 'kling-4.5-preview' }), /only frame images/)
 
 	assert.deepEqual(
@@ -321,6 +328,38 @@ try {
 	assert.deepEqual(mjListed.params.find(p => p.id === 'resolution').optionsByVersion.v9.map(o => o.value), ['standard', 'hd', '4k'])
 	const gpt26Listed = listed.find(m => m.id === 'gpt-image-2.6')
 	assert.deepEqual(gpt26Listed.params.find(p => p.id === 'variant').options.map(o => o.value), ['flare-beta', 'sunburst-beta', 'flare', 'sunburst'])
+
+	// Switch providers on shared models and check the effective MCP controls in both directions.
+	function videoParams(id, providerId) {
+		migrated.providers[providerId] = 'fixture'
+		enableModelWithProvider(migrated, id, providerId, { preserveActiveProvider: false })
+		const videos = JSON.parse(tools.find(t => t.name === 'list_models').handler({ type: 'video' }).content[0].text)
+		const matching = videos.filter(model => model.id === id)
+		assert.equal(matching.length, 1)
+		assert.equal(matching[0].provider, providerId)
+		return Object.fromEntries(matching[0].params.map(param => [param.id, param]))
+	}
+	const values = param => param.options.map(option => option.value)
+	const apimart = videoParams('kling-4.5-preview', 'apimart')
+	assert.equal(apimart.duration.min, 3)
+	assert.deepEqual(values(apimart.resolution), ['480p', '1080p'])
+	assert.deepEqual(apimart.aspect_ratio.modes, ['text-to-video'])
+	assert.equal(apimart.generate_audio, undefined)
+	const kling = videoParams('kling-4.5-preview', 'beatapi')
+	assert.equal(kling.duration.min, 4)
+	assert.deepEqual(values(kling.resolution), ['1080p'])
+	assert.equal(kling.aspect_ratio.modes, undefined)
+	assert.deepEqual(values(kling.generate_audio), ['true', 'false'])
+	const dashscope = videoParams('happywan', 'dashscope')
+	assert.deepEqual(values(dashscope.version), ['standard', 'prime'])
+	assert.deepEqual(dashscope.resolution.optionsByVersion.prime.map(o => o.value), ['480p', '720p', '1080p', '4k', '4k-hdr'])
+	const happywan = videoParams('happywan', 'beatapi')
+	assert.equal(happywan.version, undefined)
+	assert.deepEqual(values(happywan.resolution), ['480p', '720p', '1080p'])
+	assert.equal(happywan.resolution.optionsByVersion, undefined)
+	assert.equal(happywan.watermark, undefined)
+	assert.equal(videoParams('seedance-2.6', 'beatapi').output_format, undefined)
+	assert.deepEqual(values(videoParams('seedance-2.6', 'svnewapi').output_format), ['mp4', 'mov'])
 
 	console.log('BeatAPI opt-in provider, catalog coverage, request validation, async image/video polling, and MCP checks passed.')
 } finally {

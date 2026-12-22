@@ -6,7 +6,7 @@ import { stringParam } from './params'
 import type { GenerateImageResult, GenerateVideoResult, ImageProvider, VideoGenerationContext, VideoProvider } from './types'
 import { MUSE_VIDEO_2_ID } from '../models/muse-video'
 import { HAPPYWAN_BETA_ID, HAPPYWAN_ID } from '../models/happywan'
-import { KLING_45_PREVIEW_ID } from '../models/kling'
+import { KLING_45_PREVIEW_ID, KLING_45_RATIOS } from '../models/kling'
 import { MUSE_IMAGE_2_ID } from '../models/muse-image'
 import { MIDJOURNEY_ID } from '../models/midjourney'
 
@@ -48,7 +48,6 @@ const MJ_FORBIDDEN_FLAGS = /(?:^|\s)--(?:v|version|niji|fast|relax|turbo|hd|draf
 
 const MUSE_VIDEO_2_RATIOS = new Set(['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'])
 const SEEDANCE_RATIOS = new Set(['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'])
-const KLING_45_RATIOS = new Set(['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'])
 const HAPPYWAN_RATIOS = new Set(['adaptive', '16:9', '9:16', '1:1', '4:3', '3:4', '21:9'])
 const HAPPYWAN_BETA_RATIOS = new Set(['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'])
 const HAPPYWAN_RESOLUTIONS = new Set(['480p', '720p', '1080p'])
@@ -732,7 +731,7 @@ function buildBeatApiKling45Request(
 		throw new Error(`${label} duration must be a whole number from 4 to 45 seconds.`)
 	}
 	const aspectRatio = stringParam(params.aspect_ratio, '16:9').trim()
-	if (!KLING_45_RATIOS.has(aspectRatio)) {
+	if (!KLING_45_RATIOS.includes(aspectRatio)) {
 		throw new Error(`${label} ratio must be 16:9, 9:16, 1:1, 4:3, 3:4, or 21:9.`)
 	}
 	const resolution = stringParam(params.resolution, '1080p').trim().toLowerCase()

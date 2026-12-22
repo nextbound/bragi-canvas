@@ -146,6 +146,34 @@ const KLING_OMNI_PARAMS: ModelParam[] = [
 	},
 ]
 
+export const KLING_45_PREVIEW_ID = 'kling-4.5-preview'
+export const KLING_45_APIMART_ID = 'kling-v4.5-preview'
+export const KLING_45_RATIOS = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16']
+
+export const kling45Preview: ModelConfig = {
+	id: KLING_45_PREVIEW_ID,
+	name: 'Kling 4.5 Preview',
+	type: 'video',
+	supportedProviders: {
+		apimart: { apiModelId: KLING_45_APIMART_ID },
+		beatapi: { apiModelId: 'kling-v4.5-preview' },
+	},
+	modes: [...KLING_FRAMED_MODES],
+	params: [
+		{ id: 'duration', label: 'Duration', type: 'range', default: 5, min: 3, max: 45, step: 1, unit: 's',
+			providerOverrides: { beatapi: { min: 4 } } },
+		{ id: 'resolution', label: 'Resolution', type: 'select', default: '1080p',
+			options: ['480p', '1080p'].map(value => ({ label: value, value })),
+			providerOverrides: { beatapi: { options: [{ label: '1080p', value: '1080p' }] } } },
+		{ id: 'aspect_ratio', label: 'Ratio', type: 'select', default: '16:9',
+			options: KLING_45_RATIOS.map(value => ({ label: value, value })),
+			providerOverrides: { apimart: { modes: ['text-to-video'] } } },
+		{ id: 'generate_audio', label: 'Audio', type: 'select', default: 'true',
+			options: [{ label: 'On', value: 'true' }, { label: 'Off', value: 'false' }],
+			providerOverrides: { apimart: { hidden: true } } },
+	],
+}
+
 export const kling3: ModelConfig = {
 	id: 'kling-3.0',
 	name: 'Kling 3.0',
@@ -207,27 +235,5 @@ export const kling4: ModelConfig = {
 		{ id: 'resolution', label: 'Resolution', type: 'select', default: '720p', options: [{ label: '720p', value: '720p' }, { label: '1080p', value: '1080p' }] },
 		{ id: 'aspect_ratio', label: 'Ratio', type: 'select', modes: ['text-to-video', 'first-frame', 'first-last-frame', 'keyframes', 'image-ref', 'video-ref', 'video-edit'], default: 'auto', options: ['auto', '16:9', '9:16', '1:1', '21:9'].map(value => ({ label: value === 'auto' ? 'Auto' : value, value })) },
 		{ id: 'audio_setting', label: 'Source audio', type: 'select', modes: ['video-edit', 'video-ref'], default: 'default', options: [{ label: 'Default', value: 'default' }, { label: 'Keep source', value: 'origin' }, { label: 'Generate', value: 'auto' }] },
-	],
-}
-
-export const KLING_45_PREVIEW_ID = 'kling-4.5-preview'
-
-export const kling45Preview: ModelConfig = {
-	id: KLING_45_PREVIEW_ID,
-	name: 'Kling 4.5 Preview',
-	type: 'video',
-	supportedProviders: { beatapi: { apiModelId: 'kling-v4.5-preview' } },
-	modes: ['text-to-video', 'first-frame', 'first-last-frame'],
-	params: [
-		{ id: 'duration', label: 'Duration', type: 'range', default: 5, min: 4, max: 45, step: 1, unit: 's' },
-		{ id: 'resolution', label: 'Resolution', type: 'select', default: '1080p', options: [{ label: '1080p', value: '1080p' }] },
-		{
-			id: 'aspect_ratio', label: 'Ratio', type: 'select', default: '16:9',
-			options: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'].map(value => ({ label: value, value })),
-		},
-		{
-			id: 'generate_audio', label: 'Audio', type: 'select', default: 'true',
-			options: [{ label: 'On', value: 'true' }, { label: 'Off', value: 'false' }],
-		},
 	],
 }

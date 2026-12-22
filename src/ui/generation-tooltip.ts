@@ -1,5 +1,5 @@
 import type { CanvasNode } from '../types/canvas-internal'
-import { generationGroups, imageRecord, type InfoRow } from '../image-generation-info'
+import { generationGroups, generationRecord, type InfoRow } from '../generation-info'
 import infoIcon from '../icons/generation-info.svg'
 import arrow from '../icons/generation-info-arrow.svg'
 
@@ -50,7 +50,7 @@ function stop(event: Event) {
 }
 
 /** One open tooltip per Canvas. Only the visible tooltip observes geometry. */
-export class ImageGenerationTooltip {
+export class GenerationTooltip {
 	private buttons = new WeakMap<HTMLElement, HTMLButtonElement>()
 	private active?: { button: HTMLButtonElement; pinned: boolean; close: () => void; leave: () => void }
 
@@ -58,7 +58,7 @@ export class ImageGenerationTooltip {
 
 	sync(node: CanvasNode, data: Record<string, unknown>) {
 		const el = node.nodeEl
-		if (!imageRecord(data)) return this.clear(el)
+		if (!generationRecord(data)) return this.clear(el)
 		const existing = this.buttons.get(el)
 		if (existing?.parentElement === el) return
 		const button = el.createEl('button', {
@@ -111,7 +111,7 @@ export class ImageGenerationTooltip {
 		const doc = wrapper.ownerDocument
 		const win = doc.defaultView
 		if (!win || (!pinned && this.active?.pinned) || wrapper.classList.contains('bragi-inline-tool-mode')) return
-		const record = imageRecord(node.getData())
+		const record = generationRecord(node.getData())
 		if (!record) return this.clear(node.nodeEl)
 		this.close()
 		const groups = generationGroups(record)

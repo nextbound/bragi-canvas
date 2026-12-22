@@ -1,6 +1,6 @@
 {
   "name": "bragi-canvas",
-  "version": "1.70.2",
+  "version": "1.76.0",
   "description": "Obsidian Canvas AI generation pipeline",
   "license": "MPL-2.0",
   "main": "main.js",
@@ -74,7 +74,7 @@
     "test:canvas-collaboration": "node scripts/verify-canvas-collaboration.mjs",
     "test:canvas-media": "node scripts/verify-canvas-media.mjs",
     "test:frame-media": "node scripts/verify-frame-media.mjs",
-    "test:image-generation-info": "node scripts/verify-image-generation-info.mjs",
+    "test:generation-info": "node scripts/verify-generation-info.mjs",
     "test:mcp-boundary": "node scripts/verify-mcp-boundary.mjs",
     "test:migration": "node scripts/verify-migration.mjs",
     "test:general-settings": "node scripts/verify-general-settings.mjs",
@@ -88,9 +88,13 @@
     "test:kling4": "node scripts/verify-kling4.mjs",
     "test:sandai-magi-2": "node scripts/verify-sandai-magi-2.mjs",
     "test:apimart-pixverse": "node scripts/verify-apimart-pixverse.mjs",
+    "test:apimart-kling45": "node scripts/verify-apimart-kling45.mjs",
     "test:beatapi": "node scripts/verify-beatapi.mjs"
   },
   "devDependencies": {
+    "@codemirror/commands": "6.8.1",
+    "@codemirror/state": "6.5.0",
+    "@codemirror/view": "6.38.6",
     "@eslint/js": "^9.39.4",
     "@eslint/json": "^0.14.0",
     "@types/node": "^22.0.0",

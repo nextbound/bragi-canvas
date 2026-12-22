@@ -13,6 +13,17 @@ const STANDARD_RESOLUTION_OPTIONS = HAPPYWAN_RESOLUTIONS.map(value => ({ label: 
 const BEATAPI_HAPPYWAN_DURATIONS = Array.from({ length: 42 }, (_, i) => ({ label: `${i + 4}s`, value: String(i + 4) }))
 const BEATAPI_HAPPYWAN_BETA_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9']
 
+const PRIME_RESOLUTION_OPTIONS = [
+	...STANDARD_RESOLUTION_OPTIONS,
+	{ label: '4K SDR', value: HAPPYWAN_4K },
+	{ label: '4K HDR', value: HAPPYWAN_4K_HDR },
+]
+
+export function isHappywan4K(resolution: unknown): boolean {
+	const value = typeof resolution === 'string' ? resolution.trim().toLowerCase() : ''
+	return value === HAPPYWAN_4K || value === HAPPYWAN_4K_HDR
+}
+
 export const happywan: ModelConfig = {
 	id: HAPPYWAN_ID,
 	name: 'Happywan',
@@ -24,16 +35,18 @@ export const happywan: ModelConfig = {
 	},
 	modes: HAPPYWAN_DASHSCOPE_MODES,
 	params: [
+		{ id: 'version', label: 'Version', type: 'select', default: 'standard',
+			options: [{ label: 'Standard', value: 'standard' }, { label: 'Prime', value: 'prime' }],
+			providerOverrides: { pika: { hidden: true }, beatapi: { hidden: true } } },
 		{ id: 'duration', label: 'Duration', type: 'select', default: '5',
 			options: [{ label: 'Auto', value: 'auto' }, ...Array.from({ length: 44 }, (_, i) => ({ label: `${i + 2}s`, value: String(i + 2) }))],
 			providerOverrides: { beatapi: { options: BEATAPI_HAPPYWAN_DURATIONS, default: '5' } } },
 		{ id: 'resolution', label: 'Resolution', type: 'select', default: '1080p',
 			options: STANDARD_RESOLUTION_OPTIONS,
-			providerOverrides: { dashscope: { options: [
-				...STANDARD_RESOLUTION_OPTIONS,
-				{ label: '4K SDR', value: HAPPYWAN_4K },
-				{ label: '4K HDR', value: HAPPYWAN_4K_HDR },
-			] } } },
+			providerOverrides: { dashscope: {
+				options: PRIME_RESOLUTION_OPTIONS,
+				optionsByVersion: { standard: STANDARD_RESOLUTION_OPTIONS, prime: PRIME_RESOLUTION_OPTIONS },
+			} } },
 		{ id: 'aspect_ratio', label: 'Ratio', type: 'select', default: 'adaptive',
 			options: HAPPYWAN_RATIOS.map(value => ({ label: value === 'adaptive' ? 'Adaptive' : value, value })),
 			providerOverrides: {

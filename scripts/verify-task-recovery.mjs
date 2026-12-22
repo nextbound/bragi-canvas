@@ -20,6 +20,32 @@ try {
 	for(let i=0;i<3;i++){q.stop();q=new TaskQueue();q.restore(disk);q.onChange=()=>{disk=q.getSnapshots()};q.bindCanvas(makeCanvas(),'A.canvas',()=>pending);await q.pollAll();await q.onChange();assert.equal(disk.length,2)}
 	assert.equal(checks,4);assert.equal(disk[1].canvasPath,'B.canvas');assert.equal(disk[1].outputType,'video');q.stop()
 
+	// A restored file must retain the original request and receipt, even after an upgrade.
+	for (const outputType of ['audio', 'video']) {
+		const canvas = makeCanvas()
+		const request = { bragiGenVersion: '1.75.0', bragiGenSentAt: Date.now() - 10000 }
+		q = new TaskQueue()
+		q.restore([{ ...snapshot(), ...request, outputType }])
+		let downloaded
+		q.onChange = () => { if (q.getSnapshots()[0]?.filePath) downloaded = JSON.parse(JSON.stringify(q.getSnapshots())) }
+		q.bindCanvas(canvas, 'A.canvas', () => ({ checkStatus: async () => ({ done: true, filePath: outputType === 'audio' ? 'a.mp3' : 'v.mp4' }) }))
+		await q.pollAll()
+		q.stop()
+		assert.ok(downloaded[0].bragiGenReceivedAt >= request.bragiGenSentAt)
+		q = new TaskQueue()
+		q.restore(downloaded)
+		const reopened = makeCanvas()
+		q.bindCanvas(reopened, 'A.canvas', () => null)
+		await q.pollAll()
+		const result = reopened.getData().nodes[1]
+		assert.equal(result.bragiGenModelName, 'Test')
+		assert.equal(result.bragiGenerationProvider, 'test')
+		assert.equal(result.bragiGenSentAt, request.bragiGenSentAt)
+		assert.equal(result.bragiGenVersion, request.bragiGenVersion)
+		assert.equal(result.bragiGenReceivedAt, downloaded[0].bragiGenReceivedAt)
+		q.stop()
+	}
+
 	// All attempts query the same accepted task; backoff is persisted and capped.
 	q=new TaskQueue();q.restore([snapshot()]);const c=makeCanvas();const ids=[]
 	q.bindCanvas(c,'A.canvas',()=>({checkStatus:async id=>{ids.push(id);throw new TaskPollingError('HTTP 503','retryable')}}))

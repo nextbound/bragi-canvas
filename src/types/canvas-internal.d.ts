@@ -102,6 +102,9 @@ export interface Canvas {
 	importData(data: { nodes: object[]; edges: object[] }): void
 	markViewportChanged?(): void
 	panTo?(x: number, y: number): void
+	removeEdge?(edge: CanvasEdge): void
+	overrideHistory?(): void
+	requestPushHistory?: { run?(): void }
 	removeNode(node: CanvasNode): void
 	requestFrame(): Promise<void>
 	requestSave(): Promise<void>

@@ -6,7 +6,7 @@ import { watchMediaZoom } from './canvas-media-zoom'
 import { watchFrameCanvas, watchFrameColors } from './canvas-frame'
 import { watchMediaResize } from './media-resize'
 import { watchMediaPlayers } from './media-player'
-import { ImageGenerationTooltip } from './ui/image-generation-tooltip'
+import { GenerationTooltip } from './ui/generation-tooltip'
 
 const MEDIA_NODE_CLASS = 'bragi-media-node'
 const MEDIA_CONTAINER_CLASS = 'bragi-media-container'
@@ -115,7 +115,7 @@ function watchHover(app: App, canvas: Canvas, wrapper: HTMLElement, nodes: WeakM
 interface MediaBinding {
 	wrapper: HTMLElement
 	layer?: HTMLElement
-	info: ImageGenerationTooltip
+	info: GenerationTooltip
 	dispose: () => void
 }
 
@@ -156,7 +156,7 @@ export class CanvasMedia {
 		const layer = canvas.canvasEl
 		// A hot reload from a separate settings window can leave legacy labels behind.
 		wrapper.querySelectorAll(`.${META_LABEL_CLASS}[data-meta-key]`).forEach(el => el.remove())
-		const info = new ImageGenerationTooltip(wrapper)
+		const info = new GenerationTooltip(wrapper)
 		const stopHover = watchHover(app, canvas, wrapper, this.nodes)
 		const stopZoom = layer && watchMediaZoom(canvas, layer)
 		const frameColors = watchFrameColors(wrapper)
@@ -166,6 +166,7 @@ export class CanvasMedia {
 			if (data.type === 'text') {
 				if (node.nodeEl) {
 					node.nodeEl.classList.add('bragi-text-node')
+					info.sync(node, data)
 					this.nodes.set(node.nodeEl, node)
 				}
 				return
@@ -200,6 +201,7 @@ export class CanvasMedia {
 				info.close()
 				for (const node of canvas.nodes.values()) {
 					if (node.nodeEl?.classList.contains('bragi-text-node')) {
+						info.clear(node.nodeEl)
 						node.nodeEl.classList.remove('bragi-text-node')
 						this.nodes.delete(node.nodeEl)
 					} else this.clear(node, info)
@@ -208,15 +210,14 @@ export class CanvasMedia {
 		}
 	}
 
-	private decorate(node: FileNode, info: ImageGenerationTooltip, data = node.getData()): void {
+	private decorate(node: FileNode, info: GenerationTooltip, data = node.getData()): void {
 		if (data.type !== 'file') return this.clear(node, info)
 		const kind = getMediaKind(data.file)
 		if (!kind) return this.clear(node, info)
 		const el = node.nodeEl
 		if (!el) return
 		this.nodes.set(el, node)
-		if (kind === 'image') info.sync(node, data)
-		else info.clear(el)
+		info.sync(node, data)
 		if (!el.classList.contains(MEDIA_NODE_CLASS)) el.classList.add(MEDIA_NODE_CLASS)
 		el.classList.toggle('bragi-audio-node', kind === 'audio')
 		el.classList.toggle('bragi-video-node', kind === 'video')
@@ -229,7 +230,7 @@ export class CanvasMedia {
 		}
 	}
 
-	private clear(node: FileNode, info: ImageGenerationTooltip): void {
+	private clear(node: FileNode, info: GenerationTooltip): void {
 		const el = node.nodeEl
 		if (!el || !this.nodes.delete(el)) return
 		info.clear(el)

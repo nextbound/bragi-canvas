@@ -26,9 +26,10 @@ import { migrateSettings } from './settings-migrations'
 import { uploadPreparedRef, uploadRef } from './providers/upload'
 import { prepareReferenceUpload, sniffImageMime } from './providers/image-upload-prep'
 import { getProvider } from './providers/registry'
+import { generationRequest, completedFiles } from './generation-info'
 import { getConnectedConfiguredProviderIds, getRefDelivery, resolveApiModelId } from './provider-model-prefs'
 import { TaskQueue, type TaskSnapshot } from './task-queue'
-import { placeGeneratedResult, setGeneratingStatus, getCanvasFromNode, createPlaceholderNode, replacePlaceholderWithFile, replacePlaceholderWithFiles, markNodeFailed, duplicateWithConnections, computeOutputSize, readAspectRatio, sweepInterruptedPlaceholders, rehydrateFailedPlaceholders, stopGeneratingTicker } from './canvas-ops'
+import { placeGeneratedResult, setGeneratingStatus, getCanvasFromNode, createPlaceholderNode, replacePlaceholderWithFiles, markNodeFailed, duplicateWithConnections, computeOutputSize, readAspectRatio, sweepInterruptedPlaceholders, rehydrateFailedPlaceholders, stopGeneratingTicker } from './canvas-ops'
 import { patchCanvasMenu, unpatchCanvasMenu, removeToolbarButtons } from './toolbar'
 import { CanvasChrome } from './ui/canvas-chrome'
 import { McpPresence } from './mcp-presence'
@@ -129,7 +130,7 @@ export default class BragiCanvas extends Plugin {
 		const moveReviews = (from: string, to?: string) => {
 			void this.reviews.move(from, to).then(() => {
 				if (!this.unloaded) this.reviewUI.sync(this.activeCanvasView())
-			}).catch(() => new Notice('Could not move review data. Check plugin data before continuing.'))
+			}).catch(() => new Notice('Could not move reviews and canvas notes. Check plugin data before continuing.'))
 		}
 		this.registerEvent(this.app.vault.on('rename', (file, from) => moveReviews(from, file.path)))
 		this.registerEvent(this.app.vault.on('delete', file => moveReviews(file.path)))
@@ -424,7 +425,7 @@ export default class BragiCanvas extends Plugin {
 	private syncChrome(): void {
 		if (this.unloaded) return
 		this.canvasChrome.sync({
-			app: this.app, manifest: this.manifest, presence: this.presence,
+			app: this.app, manifest: this.manifest, presence: this.presence, reviews: this.reviews,
 			active: () => this.getActiveCanvas(),
 			invite: () => this.settingsTab?.showMcp(),
 		})
@@ -1096,13 +1097,7 @@ export default class BragiCanvas extends Plugin {
 				}
 				const imgParams = { ...params, modelId: apiModelId, refImages }
 				showStage('Generating image')
-				// Capture once, before the provider queues, polls or retries this request.
-				const request = {
-					bragiGenModelName: model.name,
-					bragiGenerationProvider: activeProvider,
-					bragiGenVersion: this.manifest?.version,
-					bragiGenSentAt: Date.now(),
-				}
+				const request = generationRequest(model.name, activeProvider, this.manifest?.version)
 				const genResult = await provider.generateImage(finalPrompt, imgParams, model.id)
 				const files = [genResult, ...(genResult.additionalImages ?? [])].map(({ filePath, receivedAt }) => ({
 					file: filePath, ...request, bragiGenReceivedAt: receivedAt,
@@ -1119,6 +1114,7 @@ export default class BragiCanvas extends Plugin {
 					return
 				}
 				showStage('Submitting video')
+				const request = generationRequest(model.name, activeProvider, this.manifest?.version)
 				const videoResult = await provider.generateVideo(
 					finalPrompt,
 					{ ...params, modelId: apiModelId, genMode: mode, refImages, refAudios, refVideos, refPdfs },
@@ -1128,7 +1124,7 @@ export default class BragiCanvas extends Plugin {
 				if (videoResult.done && videoResult.filePath) {
 					// Rare: synchronous completion
 					this.rememberGeneratedAsset(videoResult.filePath, canvasPath)
-					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFile(canvas, placeholder, videoResult.filePath, node)
+					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, completedFiles([videoResult.filePath], request), node)
 					new Notice('Video ready')
 				} else if (videoResult.taskId) {
 					const seedanceDraft: SeedanceDraftMetadata | undefined = model.id === 'seedance-2.5' && isSeedanceDraftProvider(activeProvider) && params.resolution === 'draft'
@@ -1141,6 +1137,8 @@ export default class BragiCanvas extends Plugin {
 							providerName: activeProvider,
 							apiModelId: activeProvider === 'dashscope' && model.id === 'wan-3.0' ? resolveWan30ApiModelId(params.variant) : apiModelId,
 							modelName: model.name,
+							bragiGenSentAt: request.bragiGenSentAt,
+							bragiGenVersion: request.bragiGenVersion,
 							canvasPath: canvasPath || '',
 							sourceNodeId: node.id,
 							placeholderNodeId: placeholder.id,
@@ -1165,7 +1163,9 @@ export default class BragiCanvas extends Plugin {
 					return
 				}
 				showStage('Generating text')
+				const request = generationRequest(model.name, activeProvider, this.manifest?.version)
 				const { text: textResult } = await provider.generateText(finalPrompt, { modelId: apiModelId, refImages, refVideos, refAudios, refPdfs })
+				const record = { ...request, bragiGenReceivedAt: Date.now() }
 
 				if (this.getCanvasPath(canvas) !== canvasPath) {
 					const path = `${outputDir}/text_${Date.now()}.md`
@@ -1196,7 +1196,7 @@ export default class BragiCanvas extends Plugin {
 						id: nodeId,
 						type: 'text',
 						text: segments[i],
-						bragiGenerationProvider: activeProvider,
+						...record,
 						x: placement.x,
 						y: placement.y,
 						width: nodeWidth,
@@ -1238,6 +1238,7 @@ export default class BragiCanvas extends Plugin {
 					const voicePrompt = upstreamPrompts[promptIndex]?.trim()
 					if (!voicePrompt) throw new Error('Connect an upstream text node with a voice description.')
 					showStage('Generating voice previews')
+					const request = generationRequest(model.name, activeProvider, this.manifest?.version)
 					const { filePaths } = await provider.generateVoicePreviews({
 						modelId: audioModelId,
 						voicePrompt,
@@ -1246,7 +1247,7 @@ export default class BragiCanvas extends Plugin {
 					})
 					if (!filePaths.length) throw new Error('Voice design returned no audio candidates.')
 					for (const filePath of filePaths) this.rememberGeneratedAsset(filePath, canvasPath)
-					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, filePaths, node)
+					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, completedFiles(filePaths, request), node)
 					new Notice(`Audio ready (${filePaths.length} ${filePaths.length === 1 ? 'candidate' : 'candidates'})`)
 					return
 				}
@@ -1263,6 +1264,7 @@ export default class BragiCanvas extends Plugin {
 				delete audioParams.voiceDesignTextIndex
 				delete audioParams.voiceLabel
 				showStage('Generating audio')
+				const request = generationRequest(model.name, activeProvider, this.manifest?.version)
 				const audioResult = await provider.generateAudio(finalPrompt, {
 					...audioParams,
 					mode: mode as AudioMode,
@@ -1275,11 +1277,11 @@ export default class BragiCanvas extends Plugin {
 				})
 				if (audioResult.filePaths) {
 					for (const filePath of audioResult.filePaths) this.rememberGeneratedAsset(filePath, canvasPath)
-					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, audioResult.filePaths, node)
+					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, completedFiles(audioResult.filePaths, request), node)
 					new Notice(audioResult.warning ?? 'Audio ready')
 				} else if (audioResult.filePath) {
 					this.rememberGeneratedAsset(audioResult.filePath, canvasPath)
-					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFile(canvas, placeholder, audioResult.filePath, node)
+					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, completedFiles([audioResult.filePath], request), node)
 					if (customVoiceRecord) {
 						const outputNode = findFileNodeByPath(canvas, audioResult.filePath)
 						if (outputNode) {
@@ -1295,6 +1297,8 @@ export default class BragiCanvas extends Plugin {
 							providerName: activeProvider,
 							apiModelId: audioModelId,
 							modelName: model.name,
+							bragiGenSentAt: request.bragiGenSentAt,
+							bragiGenVersion: request.bragiGenVersion,
 							canvasPath: canvasPath || '',
 							sourceNodeId: node.id,
 							placeholderNodeId: placeholder.id,
@@ -1388,12 +1392,14 @@ export default class BragiCanvas extends Plugin {
 			const provider = getProvider(draft.providerId)?.makeVideo?.({ settings: this.settings, app: this.app, outputDir })
 			if (!provider?.generateVideoFromDraft) throw new Error(`${providerName} draft generation is unavailable.`)
 			setGeneratingStatus(placeholder, { label: `Submitting ${resolution === '4k' ? '4K' : resolution} video` })
+			const request = generationRequest('Seedance 2.5', draft.providerId, this.manifest?.version)
 			const result = await provider.generateVideoFromDraft(draft, resolution)
 			if (!result.taskId) throw new Error('Seedance: no task ID returned for the final video.')
 			await this.taskQueue.addTask({
 				snapshot: {
 					taskId: result.taskId, providerName: draft.providerId, apiModelId: draft.apiModelId,
 					modelName: 'Seedance 2.5', canvasPath, sourceNodeId: node.id,
+					bragiGenSentAt: request.bragiGenSentAt, bragiGenVersion: request.bragiGenVersion,
 					placeholderNodeId: placeholder.id, outputDir, startedAt: Date.now(), outputType: 'video',
 				},
 				provider, canvas, placeholder, sourceNode: node,
@@ -1457,6 +1463,7 @@ export default class BragiCanvas extends Plugin {
 			const voiceId = typeof voiceParams.voice === 'string' ? voiceParams.voice : voiceRecord.voiceId
 			const sourceBytes = await this.app.vault.adapter.readBinary(sourcePath)
 			const extension = getFileExtension(sourcePath, 'mp3')
+			const request = generationRequest('ElevenLabs Voice Changer', 'elevenlabs', this.manifest?.version)
 			const result = await provider.changeVoice({
 				voiceId,
 				modelId: ELEVENLABS_VOICE_CHANGER_MODEL_ID,
@@ -1467,7 +1474,7 @@ export default class BragiCanvas extends Plugin {
 
 			if (!result.filePath) throw new Error('Voice change did not return an audio file.')
 			this.rememberGeneratedAsset(result.filePath)
-			replacePlaceholderWithFile(canvas, placeholder, result.filePath, node)
+			replacePlaceholderWithFiles(canvas, placeholder, completedFiles([result.filePath], request), node)
 			const outputNode = findFileNodeByPath(canvas, result.filePath)
 			if (outputNode) {
 				upsertCustomVoiceRecord(outputNode, await customVoiceRecordForOutput(this.app, result.filePath, voiceRecord))
@@ -1509,7 +1516,7 @@ export default class BragiCanvas extends Plugin {
 			const mime = ext === 'wav' ? 'audio/wav' : ext === 'flac' ? 'audio/flac' : 'audio/mpeg'
 			const audioUrl = await uploadRef(undefined, binary, `audio.${ext}`, mime)
 
-			// Call STT
+			const request = generationRequest('Scribe v2', 'fal', this.manifest?.version)
 			const response = await requestUrl({
 				url: 'https://fal.run/fal-ai/elevenlabs/speech-to-text/scribe-v2',
 				method: 'POST',
@@ -1534,6 +1541,7 @@ export default class BragiCanvas extends Plugin {
 					id: nodeId,
 					type: 'text',
 					text,
+					...request, bragiGenReceivedAt: Date.now(),
 					x: nodeData.x + nodeData.width + 50,
 					y: nodeData.y,
 					width: Math.max(300, nodeData.width),
@@ -1582,7 +1590,7 @@ export default class BragiCanvas extends Plugin {
 			const mime = ext === 'wav' ? 'audio/wav' : ext === 'flac' ? 'audio/flac' : 'audio/mpeg'
 			const audioUrl = await uploadRef(undefined, binary, `audio.${ext}`, mime)
 
-			// Call audio isolation
+			const request = generationRequest('ElevenLabs Audio Isolation', 'fal', this.manifest?.version)
 			const response = await requestUrl({
 				url: 'https://fal.run/fal-ai/elevenlabs/audio-isolation',
 				method: 'POST',
@@ -1607,7 +1615,7 @@ export default class BragiCanvas extends Plugin {
 			await adapter.writeBinary(outPath, audioResponse.arrayBuffer)
 
 			this.rememberGeneratedAsset(outPath)
-			replacePlaceholderWithFile(canvas, placeholder, outPath, node)
+			replacePlaceholderWithFiles(canvas, placeholder, completedFiles([outPath], request), node)
 			new Notice('Voice isolated')
 		} catch (err: unknown) {
 			console.error('Bragi Canvas isolation error:', err)
