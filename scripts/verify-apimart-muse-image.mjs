@@ -60,12 +60,7 @@ function makeCanvas() {
 
 const restore = { window: globalThis.window, Image: globalThis.Image, createEl: globalThis.createEl }
 const originalConsoleError = console.error
-globalThis.window = {
-	...restore.window,
-	setTimeout: (callback, delay) => delay === 10000 || delay === 3000
-		? (queueMicrotask(callback), 0)
-		: setTimeout(callback, delay),
-}
+globalThis.window = { setTimeout, clearTimeout, setInterval: () => 1, clearInterval: () => {} }
 
 try {
 	const { BragiCanvas, APIMartProvider, createMcpToolRegistry, getEnabledModels, getModelById,
@@ -179,10 +174,14 @@ try {
 	}
 	for (const aspectRatio of ratios) {
 		requests.length = 0
-		const { filePath } = await provider.generateImage(`  ${prompt}\n`, { ...ignoredParams, modelId, aspectRatio })
+		const pending = await provider.generateImage(`  ${prompt}\n`, { ...ignoredParams, modelId, aspectRatio })
 		assert.deepEqual(JSON.parse(requests[0].body), {
 			...defaultBody, ...(aspectRatio === 'auto' ? {} : { aspect_ratio: aspectRatio }),
 		})
+		assert.equal(requests.length, 1)
+		await assert.rejects(provider.checkImageStatus(modelId, pending.taskId), error => error.kind === 'retryable')
+		assert.deepEqual(await provider.checkImageStatus(modelId, pending.taskId), pending)
+		const { filePath } = await provider.checkImageStatus(modelId, pending.taskId)
 		const taskUrl = `https://api.apimart.ai/v1/tasks/${activeTask}`
 		assert.deepEqual(requests.map(call => call.url), [submitUrl, taskUrl, taskUrl, taskUrl, resultUrl])
 		assert.match(filePath, /^assets\/apimart_muse_task-\d+\.webp$/)
@@ -212,7 +211,14 @@ try {
 		assert.equal(started.expectedOutputType, 'image')
 		assert.deepEqual(started.placeholderIds, ['placeholder'])
 		await completion
-		assert.equal(canvas.nodes.has('placeholder'), false)
+		assert.equal(plugin.taskQueue.activeCount, 1)
+		await plugin.taskQueue.pollAll()
+		const [retry] = plugin.taskQueue.getSnapshots()
+		assert.equal(retry.state, 'retrying')
+		plugin.taskQueue.resume('placeholder', 'fixture.canvas')
+		await plugin.taskQueue.pollAll()
+		await plugin.taskQueue.pollAll()
+		assert.equal(plugin.taskQueue.activeCount, 0)
 		assert.deepEqual(reads, ordered)
 		assert.deepEqual(requests.slice(0, count).map(call => call.body), ordered.map(path => files.get(path).bytes))
 		assert.deepEqual(requests.slice(0, count).map(call => call.contentType), ordered.map(path => path.endsWith('.jpg') ? 'image/jpeg' : 'image/png'))
@@ -226,6 +232,8 @@ try {
 		assert.equal(output.file, writes.at(-1).path)
 		assert.match(output.file, /\.webp$/)
 		assert.ok(canvas.getData().edges.some(edge => edge.fromNode === source.id && edge.toNode === output.id))
+		assert.equal(output.id, 'placeholder')
+		canvas.removeNode(canvas.nodes.get(output.id))
 	}
 	await runCanvas(0)
 	await runCanvas(1, { aspectRatio: '3:2', resolution: 'ignored' })
@@ -310,16 +318,18 @@ try {
 
 	requests.length = 0
 	failTask = true
-	await assert.rejects(() => provider.generateImage(prompt, { modelId }), /Muse Image task task-\d+: .*Fixture failure/)
+	const failed = await provider.generateImage(prompt, { modelId })
+	await assert.rejects(() => provider.checkImageStatus(modelId, failed.taskId), /Muse Image task task-\d+: .*Fixture failure/)
 	assert.deepEqual(requests.map(call => call.method), ['POST', 'GET'])
 	failTask = false
 
 	requests.length = 0
-	await provider.generateImage(prompt, { modelId: 'gpt-image-2-official', aspectRatio: '4:3', imageSize: '2K', quality: 'high' })
+	const gpt = await provider.generateImage(prompt, { modelId: 'gpt-image-2-official', aspectRatio: '4:3', imageSize: '2K', quality: 'high' })
 	assert.deepEqual(JSON.parse(requests[0].body), {
 		model: 'gpt-image-2-official', prompt, size: '4:3', resolution: '2k', n: 1, quality: 'high',
 	})
-	assert.match(writes.at(-1).path, /^assets\/img_\d+\.png$/)
+	await provider.checkImageStatus('gpt-image-2-official', gpt.taskId)
+	assert.equal(writes.at(-1).path, `assets/apimart_img_${gpt.taskId}.webp`)
 	console.log('Muse Image passed offline opt-in, Canvas ordering, original-byte limits, media guards, payload, task polling, and WebP persistence checks.')
 } finally {
 	delete globalThis.__request

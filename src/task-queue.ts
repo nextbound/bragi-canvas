@@ -1,5 +1,5 @@
 import { Notice } from 'obsidian'
-import type { AudioProvider, VideoProvider, GeneratedImage, ImageProvider } from './providers/types'
+import type { AudioProvider, VideoProvider, GeneratedImage, ImageCheckResult } from './providers/types'
 import type { Canvas, CanvasNode } from './types/canvas-internal'
 import { appendImageCandidate, markNodeFailed, detachGeneratingOverlay, setGeneratingStatus } from './canvas-ops'
 import { classifyTaskError, errorMessage } from './task-errors'
@@ -8,6 +8,7 @@ import { ALL_MODELS } from './models'
 import { MAGI_2_API_MODEL_ID, MAGI_2_TEXT_API_MODEL_ID } from './models/magi-2'
 
 export const TASK_CHECK_WINDOW_MS = 15 * 60 * 1000
+const IMAGE_CHECK_WINDOW_MS = 10 * 60 * 1000
 export const TASK_MAX_AUTO_RETRIES = 5
 export type TaskState = 'waiting-canvas' | 'polling' | 'downloading' | 'retrying' | 'needs-attention' | 'ready-to-apply'
 export interface TaskSnapshot {
@@ -35,7 +36,7 @@ export interface TaskSnapshot {
 	checkWindowMs?: number
 	seedanceDraft?: SeedanceDraftMetadata
 }
-export type TaskProvider = VideoProvider | AudioProvider | { checkStatus: ImageProvider['checkImageStatus'] }
+export type TaskProvider = VideoProvider | AudioProvider | { checkStatus?(taskId: string, onProgress?: (phase: 'downloading') => void): Promise<ImageCheckResult> }
 
 interface TaskRuntime {
 	provider?: TaskProvider
@@ -61,7 +62,7 @@ function setCheckWindow(snapshot: TaskSnapshot, startedAt: number): void {
 		const config = model.supportedProviders[snapshot.providerName]
 		return config?.apiModelId === apiModelId && config.taskCheckWindowMs !== undefined
 	})?.supportedProviders[snapshot.providerName]
-	snapshot.checkWindowMs = provider?.taskCheckWindowMs ?? TASK_CHECK_WINDOW_MS
+	snapshot.checkWindowMs = provider?.taskCheckWindowMs ?? (snapshot.outputType === 'image' ? IMAGE_CHECK_WINDOW_MS : TASK_CHECK_WINDOW_MS)
 	snapshot.checkDeadlineAt = startedAt + snapshot.checkWindowMs
 }
 

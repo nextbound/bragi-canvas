@@ -826,8 +826,8 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 					mode: selectedMode,
 					placeholderIds,
 					expectedOutputType,
-					hint: model.id === MIDJOURNEY_ID && provider === 'apimart'
-						? 'Check list_pending_tasks for the image task. Resume paused checks in Obsidian and inspect outgoing files for all candidates.'
+					hint: expectedOutputType === 'image' && provider === 'apimart'
+						? 'Check list_pending_tasks for async image tasks. Resume paused checks in Obsidian. Inspect outgoing files for direct results and all candidates.'
 						: expectedOutputType === 'video' || expectedOutputType === 'audio'
 						? 'Video and some audio providers are async. Use list_pending_tasks / get_task_status when a task appears; otherwise inspect the placeholder.'
 						: 'Generation runs in the background. Re-read the placeholder node to see when it is replaced with the result.',

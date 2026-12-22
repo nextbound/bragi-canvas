@@ -7,12 +7,7 @@ const runtime = await testRuntime(
 	"export { enableModelWithProvider, getConnectedConfiguredProviderIds } from './src/provider-model-prefs';"
 )
 const originalWindow = globalThis.window
-globalThis.window = {
-	setTimeout: (callback, delay) => delay === 10000 || delay === 3000
-		? (queueMicrotask(callback), 0)
-		: setTimeout(callback, delay),
-	clearTimeout,
-}
+globalThis.window = { setTimeout, clearTimeout }
 try {
 	const { APIMartProvider, ALL_MODELS, getEnabledModels, isAggregated, isApiModelIdEditable,
 		enableModelWithProvider, getConnectedConfiguredProviderIds } = runtime.module
@@ -51,9 +46,12 @@ try {
 			assert.equal(options.url, 'https://example.test/image.png')
 			return { status: 200, headers: { 'content-type': 'image/png' }, arrayBuffer: bytes }
 		}
-		const result = await provider.generateImage('An oak leaf', {
+		const pending = await provider.generateImage('An oak leaf', {
 			modelId: id, variant, quality, imageSize: '4K', aspectRatio: '16:9', refImages: images,
 		})
+		assert.equal(calls.length, 1)
+		assert.deepEqual(pending, { done: false, taskId: 'test_task' })
+		const result = await provider.checkImageStatus(id, pending.taskId)
 		assert.equal(calls.length, 3)
 		assert.equal(calls[0].url, 'https://api.apimart.ai/v1/images/generations')
 		assert.deepEqual(JSON.parse(calls[0].body), {

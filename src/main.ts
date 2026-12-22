@@ -169,10 +169,10 @@ export default class BragiCanvas extends Plugin {
 						this.tryPatchCanvas(); this.taskQueue.resume(node.id, this.getCanvasPath(node.canvas) || undefined)
 					}))
 				}
-				const legacyId = timedOutMidjourneyId(nodeData)
-				if (legacyId) {
+				const legacy = timedOutApimartImage(nodeData)
+				if (legacy) {
 					menu.addItem(item => item.setTitle('Resume checking').setIcon('refresh-cw').onClick(() => {
-						void this.resumeMidjourney(node, legacyId).catch((error: unknown) => new Notice(errorMessage(error)))
+						void this.resumeApimartImage(node, legacy.taskId).catch((error: unknown) => new Notice(errorMessage(error)))
 					}))
 				}
 				if (nodeData.type !== 'file') return
@@ -1108,7 +1108,7 @@ export default class BragiCanvas extends Plugin {
 							canvasPath: canvasPath || '', sourceNodeId: node.id, placeholderNodeId: placeholder.id,
 							outputDir, startedAt: Date.now(), outputType: 'image',
 						},
-						provider: { checkStatus: provider.checkImageStatus?.bind(provider) },
+						provider: { checkStatus: provider.checkImageStatus?.bind(provider, apiModelId) },
 						canvas, placeholder, sourceNode: node,
 					})
 					return
@@ -1758,10 +1758,11 @@ export default class BragiCanvas extends Plugin {
 			})
 	}
 
-	private async resumeMidjourney(node: CanvasNode, taskId: string): Promise<void> {
+	private async resumeApimartImage(node: CanvasNode, taskId: string): Promise<void> {
 		const canvas = node.canvas
 		const canvasPath = this.getCanvasPath(canvas)
-		if (!canvasPath || timedOutMidjourneyId(node.getData()) !== taskId) return
+		const legacy = timedOutApimartImage(node.getData())
+		if (!canvasPath || !legacy || legacy.taskId !== taskId) return
 		if (this.taskQueue.hasTask(taskId, 'apimart')) {
 			new Notice('This task is already in the queue.')
 			return
@@ -1769,7 +1770,7 @@ export default class BragiCanvas extends Plugin {
 		const edge = canvas.getData().edges.find(item => item.toNode === node.id)
 		const sourceNode = edge && canvas.nodes.get(edge.fromNode)
 		const snapshot: TaskSnapshot = {
-			taskId, providerName: 'apimart', apiModelId: 'midjourney', modelName: 'Midjourney',
+			...legacy, providerName: 'apimart',
 			canvasPath, sourceNodeId: sourceNode?.id ?? '', placeholderNodeId: node.id,
 			outputDir: this.getOutputDir(), startedAt: Date.now(), outputType: 'image',
 		}
@@ -1782,7 +1783,7 @@ export default class BragiCanvas extends Plugin {
 		const ctx = { settings: this.settings, app: this.app, outputDir: snapshot.outputDir }
 		if (snapshot.outputType === 'image') {
 			const provider = spec?.makeImage?.(ctx)
-			return provider?.checkImageStatus ? { checkStatus: provider.checkImageStatus.bind(provider) } : null
+			return provider?.checkImageStatus ? { checkStatus: provider.checkImageStatus.bind(provider, snapshot.apiModelId) } : null
 		}
 		return snapshot.outputType === 'audio'
 			? spec?.makeAudio?.(ctx) ?? null
@@ -1796,9 +1797,12 @@ export default class BragiCanvas extends Plugin {
 
 }
 
-export function timedOutMidjourneyId(data: ReturnType<CanvasNode['getData']>): string | undefined {
+export function timedOutApimartImage(data: ReturnType<CanvasNode['getData']>): Pick<TaskSnapshot, 'taskId' | 'apiModelId' | 'modelName'> | undefined {
 	if (data.type !== 'text' || !data.bragiGenerationFailed || typeof data.bragiGenError !== 'string') return
-	return /^APIMart Midjourney task (task_[a-zA-Z0-9_-]+): APIMart: timed out after 600s$/.exec(data.bragiGenError)?.[1]
+	const midjourney = /^APIMart Midjourney task (task_[a-zA-Z0-9_-]+): APIMart: timed out after 600s$/.exec(data.bragiGenError)
+	if (midjourney) return { taskId: midjourney[1], apiModelId: 'midjourney', modelName: 'Midjourney' }
+	const muse = /^APIMart Muse Image task ([a-zA-Z0-9_-]+): APIMart: timed out after 300s$/.exec(data.bragiGenError)
+	if (muse) return { taskId: muse[1], apiModelId: MUSE_IMAGE_ID, modelName: 'Muse Image' }
 }
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {

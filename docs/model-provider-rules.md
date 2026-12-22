@@ -10,6 +10,14 @@ Use these checks when adding a built-in model/provider pairing:
 - For async video, return `{ done: false, taskId }` from `generateVideo` and implement `checkStatus`. Async audio/video tasks keep their original provider, task ID, canvas and output directory across retries and restarts. Retry temporary failures by checking the existing task, never by submitting another generation. Unclear responses, credential failures and local write failures must remain recoverable through `needs-attention` / **Resume checking**. Only explicit remote failure or cancellation is terminal; deleting a node or closing a canvas must not cause a new paid submission. Persist a downloaded result before applying it to the canvas. See `obsidian-review-checklist.md`.
 - Upload local upstream media with the built-in Bragi temporary relay before sending it to providers that require public URLs.
 
+## Recoverable generation across providers
+
+- Check each provider operation for a reusable status or result handle. As soon as the provider accepts a recoverable request, return its task ID to the shared queue. Keep direct responses on the immediate path.
+- Save the provider, API model ID, original canvas, node IDs, output directory and request metadata before the first check. Rebind the status reader after a restart. For images, implement `checkImageStatus(apiModelId, taskId, onProgress)`. A check may retrieve results but must never repeat the paid submission or uploads.
+- Pause after ten minutes for new recoverable routes. Images inherit this window. Set `taskCheckWindowMs: 10 * 60 * 1000` on new audio and video pairings. Preserve older windows unless a migration is requested. A local timeout means `needs-attention`. Keep the same ID for **Resume checking**, including across restarts. Distinguish temporary failures, recoverable local errors and confirmed provider failures.
+- Report the task through MCP. Persist downloaded paths before updating the original canvas. Preserve candidate order and metadata. Do not fabricate missing IDs for old failures.
+- Add an offline test covering acceptance, a pending check past five minutes, pause, serialization, restart, manual resume, completion, and a single submission. Test synchronous fallback where supported. The APIMart image recovery suite discovers catalog entries automatically. Include equivalent coverage for other providers.
+
 ## BreezeBlue voice previews
 
 - `breeze-tts-2-multilingual` supports Design only through BreezeBlue's synchronous `/v1/voice-previews/design` endpoint. The upstream text supplies `voice_description`; the current node supplies preview `text`. Both must contain 3–500 Unicode characters.

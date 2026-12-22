@@ -29,7 +29,7 @@ export type ImageCheckResult = PendingImage | (GenerateImageResult & { done: tru
 export interface ImageProvider {
 	name: string
 	generateImage(prompt: string, options?: Record<string, unknown>, catalogModelId?: string): Promise<GenerateImageResult | PendingImage>
-	checkImageStatus?(taskId: string, onProgress?: (phase: 'downloading') => void): Promise<ImageCheckResult>
+	checkImageStatus?(apiModelId: string, taskId: string, onProgress?: (phase: 'downloading') => void): Promise<ImageCheckResult>
 }
 
 export interface VideoGenerationContext {
