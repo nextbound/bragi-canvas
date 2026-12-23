@@ -48,6 +48,8 @@ const SV_VIDEO_SEEDANCE_25 = 'sv-seedance-2.5'
 const SV_IMAGE_SEEDREAM_RE = /seedream/i
 // Seedream 5.5 adds UHD sizes, `background` and `output_format`, which the gateway forwards.
 const SV_IMAGE_SEEDREAM_55 = 'sv-seedream-5.5'
+// Only Seedream 5.0 Pro accepts the `fast` prompt-optimization mode; Flash rejects it.
+const SV_IMAGE_SEEDREAM_5_PRO = 'sv-seedream-5.0-pro'
 // BytePlus Seed Audio 1.5 only has a blocking upstream call (dubbing takes minutes), so the
 // gateway runs it as a task: submit the BytePlus body, poll until completed or failed.
 const SV_AUDIO_SEED_AUDIO = 'sv-seed-audio-1.5'
@@ -379,6 +381,10 @@ export class SvNewApiImageProvider implements ImageProvider {
 				stringParam(params?.resolution ?? params?.imageSize, '2K'),
 				stringParam(params?.aspectRatio, '1:1'),
 			)
+			// `standard` is the upstream default, so only `fast` is sent, as on the direct route.
+			if (modelId === SV_IMAGE_SEEDREAM_5_PRO && params?.optimizeMode === 'fast') {
+				body.optimize_prompt_options = { mode: 'fast' }
+			}
 		} else {
 			body.size = resolveOpenAIImageSize({
 				...params,

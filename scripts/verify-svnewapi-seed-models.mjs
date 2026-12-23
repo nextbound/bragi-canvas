@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { testRuntime } from './test-runtime.mjs'
 
-// Seedream 5.5 and Seed Audio 1.5 through SVRouter: catalog opt-in, exact gateway bodies,
+// Seedream 5.0 Pro / Flash / 5.5 and Seed Audio 1.5 through SVRouter: catalog opt-in, exact gateway bodies,
 // the Seed Audio task flow (submit, poll, download), and error reporting. No network calls.
 const runtime = await testRuntime(`
 export { SvNewApiImageProvider, SvNewApiAudioProvider } from './src/providers/svnewapi';
@@ -32,10 +32,10 @@ const gateway = 'https://gateway.example.test'
 try {
 	const { SvNewApiImageProvider, SvNewApiAudioProvider, ALL_MODELS, getEnabledModels, getConnectedConfiguredProviderIds, enableModelWithProvider, isAggregated, isApiModelIdEditable } = runtime.module
 
-	// Catalog: both models offer SVRouter with fixed sv-* IDs, and nothing is enabled by default.
+	// Catalog: these models offer SVRouter with fixed sv-* IDs, and nothing is enabled by default.
 	const settings = { providers: { svnewapi: 'gateway-token', byteplus: 'ark-token' }, modelPrefs: {}, providerModelPrefs: {} }
 	const connected = model => getConnectedConfiguredProviderIds(settings, model)
-	for (const [id, apiModelId, type] of [['seedream-5.5', 'sv-seedream-5.5', 'image'], ['seed-audio-1.5', 'sv-seed-audio-1.5', 'audio']]) {
+	for (const [id, apiModelId, type] of [['seedream-5.0-pro', 'sv-seedream-5.0-pro', 'image'], ['seedream-5.0-flash', 'sv-seedream-5.0-flash', 'image'], ['seedream-5.5', 'sv-seedream-5.5', 'image'], ['seed-audio-1.5', 'sv-seed-audio-1.5', 'audio']]) {
 		const model = ALL_MODELS.find(model => model.id === id)
 		assert.equal(model.supportedProviders.svnewapi?.apiModelId, apiModelId)
 		assert.equal(isAggregated(model, 'svnewapi'), false, 'One gateway model, no variant routing')
@@ -69,6 +69,21 @@ try {
 	reset(json(404, {}), json(200, { data: [{ url: 'https://media.example.test/out.png' }] }), bytes)
 	await image.generateImage('A lighthouse', { modelId: 'sv-seedream-5.0-lite', aspectRatio: '1:1', resolution: '2K' }, 'seedream-5.0-lite')
 	assert.deepEqual(JSON.parse(requests[1].body), { model: 'sv-seedream-5.0-lite', prompt: 'A lighthouse', n: 1, size: '2048x2048' })
+
+	// Seedream 5.0 Pro / Flash: explicit sizes; only Pro sends the fast prompt-optimization mode.
+	for (const [catalogId, params, expected] of [
+		['seedream-5.0-pro', { aspectRatio: '16:9', resolution: '1.5K', optimizeMode: 'fast', refImages: [ref] }, { size: '2048x1152', optimize_prompt_options: { mode: 'fast' }, image: [ref], image_urls: [ref] }],
+		['seedream-5.0-pro', { aspectRatio: '1:1', resolution: '2K', optimizeMode: 'standard' }, { size: '2048x2048' }],
+		['seedream-5.0-flash', { aspectRatio: '21:9', resolution: '1K' }, { size: '1568x672' }],
+		['seedream-5.0-flash', { optimizeMode: 'fast' }, { size: '2048x2048' }],
+	]) {
+		const modelId = `sv-${catalogId}`
+		reset(json(404, {}), json(200, { data: [{ url: 'https://media.example.test/out.jpeg' }] }), { ...bytes, headers: { 'content-type': 'image/jpeg' } })
+		await image.generateImage('A lighthouse', { modelId, ...params }, catalogId)
+		assert.equal(requests[1].url, `${gateway}/v1/images/generations`)
+		assert.deepEqual(JSON.parse(requests[1].body), { model: modelId, prompt: 'A lighthouse', n: 1, ...expected })
+		assert.match(writes[0].path, /\.jpe?g$/, 'Seedream 5.0 returns JPEG')
+	}
 
 	// Seed Audio: the BytePlus body with the sv-* model goes to /v1/audio/tasks, then the task is polled.
 	const audio = new SvNewApiAudioProvider('gateway-token', app, 'assets', gateway)
@@ -149,7 +164,7 @@ try {
 	assert.match(action, /activeProvider: provider, apiModelId: resolveApiModelId\(this\.settings, provider, model\)/)
 	assert.doesNotMatch(action, /'byteplus'/)
 	assert.match(main, /return provider === 'byteplus' \|\| provider === 'svnewapi' \? provider : null/)
-	console.log('SVRouter Seedream 5.5 and Seed Audio 1.5 checks passed')
+	console.log('SVRouter Seedream 5.0 Pro / Flash / 5.5 and Seed Audio 1.5 checks passed')
 } finally {
 	globalThis.window = originalWindow
 	delete globalThis.__request
