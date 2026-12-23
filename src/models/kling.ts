@@ -154,23 +154,14 @@ export const kling45Preview: ModelConfig = {
 	id: KLING_45_PREVIEW_ID,
 	name: 'Kling 4.5 Preview',
 	type: 'video',
-	supportedProviders: {
-		apimart: { apiModelId: KLING_45_APIMART_ID },
-		beatapi: { apiModelId: 'kling-v4.5-preview' },
-	},
+	supportedProviders: { apimart: { apiModelId: KLING_45_APIMART_ID } },
 	modes: [...KLING_FRAMED_MODES],
 	params: [
-		{ id: 'duration', label: 'Duration', type: 'range', default: 5, min: 3, max: 45, step: 1, unit: 's',
-			providerOverrides: { beatapi: { min: 4 } } },
+		{ id: 'duration', label: 'Duration', type: 'range', default: 5, min: 3, max: 45, step: 1, unit: 's' },
 		{ id: 'resolution', label: 'Resolution', type: 'select', default: '1080p',
-			options: ['480p', '1080p'].map(value => ({ label: value, value })),
-			providerOverrides: { beatapi: { options: [{ label: '1080p', value: '1080p' }] } } },
-		{ id: 'aspect_ratio', label: 'Ratio', type: 'select', default: '16:9',
-			options: KLING_45_RATIOS.map(value => ({ label: value, value })),
-			providerOverrides: { apimart: { modes: ['text-to-video'] } } },
-		{ id: 'generate_audio', label: 'Audio', type: 'select', default: 'true',
-			options: [{ label: 'On', value: 'true' }, { label: 'Off', value: 'false' }],
-			providerOverrides: { apimart: { hidden: true } } },
+			options: ['480p', '1080p'].map(value => ({ label: value, value })) },
+		{ id: 'aspect_ratio', label: 'Ratio', type: 'select', default: '16:9', modes: ['text-to-video'],
+			options: KLING_45_RATIOS.map(value => ({ label: value, value })) },
 	],
 }
 

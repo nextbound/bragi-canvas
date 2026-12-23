@@ -1,6 +1,5 @@
 import { validateDashScopeHappywanDurations, validateDashScopeHappywanInputs } from './providers/dashscope-happywan'
 import { HAPPYWAN_ID } from './models/happywan'
-import { validateBeatApiHappywanInputs } from './providers/beatapi'
 import { validateHappywanInputs, validateHappywanMedia, validatePikaReferenceDurations } from './providers/pika-additional-video'
 import { validateMagi2Inputs, validateMagi2Media, type Magi2References } from './providers/higgsfield'
 import { validateWandVegaRequest } from './providers/tokenhub'
@@ -638,9 +637,8 @@ export default class BragiCanvas extends Plugin {
 			? resolveReferencePrompt(writtenPrompt, upstream, model, result.activeProvider)
 			: writtenPrompt
 
-		const isHappywan = model.id === HAPPYWAN_ID || model.id === 'happywan-beta'
-		const happywanDashScope = model.id === HAPPYWAN_ID && result.activeProvider === 'dashscope'
-		const happywanBeatApi = isHappywan && result.activeProvider === 'beatapi'
+		const isHappywan = model.id === HAPPYWAN_ID
+		const happywanDashScope = isHappywan && result.activeProvider === 'dashscope'
 		const isTokenHub = result.activeProvider === 'tokenhub'
 		const specialVideoRefs = model.id === 'magi-2' || isHappywan || isTokenHub ? {
 			images: upstream.images,
@@ -659,7 +657,6 @@ export default class BragiCanvas extends Plugin {
 			} else if (isHappywan) {
 				if (upstream.otherFiles?.length) throw new Error('Happywan accepts only image, video, and audio references.')
 				if (happywanDashScope) validateDashScopeHappywanInputs(finalPrompt, result.mode ?? 'text-to-video', specialVideoRefs)
-				else if (happywanBeatApi) validateBeatApiHappywanInputs(finalPrompt, result.mode ?? 'text-to-video', specialVideoRefs, model.id === 'happywan-beta')
 				else validateHappywanInputs(finalPrompt, result.mode ?? 'reference-to-video', specialVideoRefs)
 			} else if (result.activeProvider === 'sandai') {
 				if (upstream.otherFiles?.length) throw new Error('Sand AI MAGI-2 accepts only image references.')
@@ -841,7 +838,7 @@ export default class BragiCanvas extends Plugin {
 				refAudios = prepared.refAudios
 				refPdfs = prepared.refPdfs
 			} else if (specialVideoRefs) {
-				if (model.id === HAPPYWAN_ID || model.id === 'happywan-beta') await validateHappywanMedia(this.app, specialVideoRefs, activeProvider === 'dashscope' || activeProvider === 'beatapi' ? 200 : 100)
+				if (model.id === HAPPYWAN_ID) await validateHappywanMedia(this.app, specialVideoRefs, activeProvider === 'dashscope' ? 200 : 100)
 				else if (model.id === 'magi-2') await validateMagi2Media(this.app, specialVideoRefs)
 				if ((activeProvider === 'pika' || (activeProvider === 'dashscope' && model.id === HAPPYWAN_ID)) && (specialVideoRefs.videos.length || specialVideoRefs.audios.length)) {
 					const videos = await Promise.all(specialVideoRefs.videos.map(path => readKling4MediaDuration(this.app, path, 'video')))
@@ -945,7 +942,6 @@ export default class BragiCanvas extends Plugin {
 			const isDashScopeWan = activeProvider === 'dashscope' && (model.id === 'wan-2.7' || isDashScopeWan3)
 			const supportsKling4Refs = activeProvider === 'apimart' && model.id === 'kling-4.0'
 			const supportsApimartVideoRef = activeProvider === 'apimart' && model.id === 'omni-flash-ext'
-			const supportsBeatApiVideoRefs = activeProvider === 'beatapi' && model.id === 'muse-video-2-ext'
 			if (isReactorModel) {
 				if (uniqueImages.length > 9) throw new Error('Reactor supports up to 9 reference images.')
 				if (uniqueAudios.length > 3) throw new Error('Reactor supports up to 3 reference audio files.')
@@ -1035,7 +1031,7 @@ export default class BragiCanvas extends Plugin {
 			}
 
 			// Upload reference audios for providers/models that need public media URLs.
-			if ((supportsSeedanceUrlRefs || isMuleRouterWan || isDashScopeWan || supportsMinimaxH3Refs || supportsKling4Refs || supportsBeatApiVideoRefs || isReactorModel || isViduQ4) && uniqueAudios.length > 0) {
+			if ((supportsSeedanceUrlRefs || isMuleRouterWan || isDashScopeWan || supportsMinimaxH3Refs || supportsKling4Refs || isReactorModel || isViduQ4) && uniqueAudios.length > 0) {
 				const audioRefs = isMuleRouterWan ? uniqueAudios.slice(0, 1) : uniqueAudios
 				for (const audioPath of audioRefs) {
 					if (bytePlusCreds) {
@@ -1055,7 +1051,7 @@ export default class BragiCanvas extends Plugin {
 			// BytePlus uses asset:// when native asset credentials are configured; otherwise
 			// the declarative delivery path falls back to a temporary HTTPS relay URL.
 			if ((model.type === 'video' || (model.id === 'sonilo-music' && mode === 'video-to-music')) && uniqueVideos.length > 0) {
-				if (mode === 'video-ref' && !supportsSeedanceUrlRefs && !supportsApimartVideoRef && !supportsMinimaxH3Refs && !supportsKlingOmniVideoRef && !supportsKling4Refs && !supportsBeatApiVideoRefs && !isDashScopeWan) {
+				if (mode === 'video-ref' && !supportsSeedanceUrlRefs && !supportsApimartVideoRef && !supportsMinimaxH3Refs && !supportsKlingOmniVideoRef && !supportsKling4Refs && !isDashScopeWan) {
 					throw new Error('Reference video is not available for the active model and provider.')
 				}
 				if (supportsApimartVideoRef && uniqueVideos.length > 1) {
@@ -1064,7 +1060,7 @@ export default class BragiCanvas extends Plugin {
 				if (supportsKlingOmniVideoRef && uniqueVideos.length > 1) {
 					throw new Error('Kling 3.0 Omni supports at most 1 reference video.')
 				}
-				const shouldUseVideos = model.id === 'sonilo-music' || supportsSeedanceUrlRefs || supportsBeatApiVideoRefs || isDashScopeWan || mode === 'video-extend' || mode === 'video-edit' || mode === 'video-ref' || mode === 'motion-control'
+				const shouldUseVideos = model.id === 'sonilo-music' || supportsSeedanceUrlRefs || isDashScopeWan || mode === 'video-extend' || mode === 'video-edit' || mode === 'video-ref' || mode === 'motion-control'
 				if (shouldUseVideos) {
 					for (const videoPath of uniqueVideos) {
 						if (isNativeSeedance && bytePlusCreds) {

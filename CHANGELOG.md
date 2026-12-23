@@ -4,7 +4,7 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 ## Unreleased
 
-- Add BeatAPI (`https://api.beatapi.io`) as an opt-in image and video provider covering Muse Video 2, Seedance 2.6 / 2.6 Flash (and 2.5 / 2.5 Flash), Kling 4.5 Preview, Happywan / Happywan Beta, Muse Image 2, Midjourney V9 / V8.2, GPT Image 2 / 2.6 (Flare Beta, Sunburst Beta, Flare, Sunburst), Seedream 5.5, and Nano Banana 3.
+- Add BeatAPI as an opt-in provider for Seedance 2.6 and Seedream 5.5 with resumable video and image tasks.
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
 ## 1.76.2 — 2026-12-22

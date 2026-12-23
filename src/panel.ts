@@ -1,4 +1,4 @@
-import { HAPPYWAN_BETA_ID, HAPPYWAN_ID } from './models/happywan'
+import { HAPPYWAN_ID } from './models/happywan'
 import { WAND_VEGA_10_MAX, wandVegaMediaIssue } from './models/wand-vega'
 import { allowsEmptyPrompt } from './generation-prompt'
 import { keyframeTemplate, kling4PromptOptional } from './kling-keyframes'
@@ -155,9 +155,7 @@ function paramHiddenInGenerator(param: ModelParam, provider: string | null | und
 
 function paramsVisibleForMode(model: ModelConfig, mode: Mode | null, provider: string | null, version: unknown, hasVideo = false): ModelParam[] {
 	const syncedVideo = hasVideo && model.id === 'seed-audio-1.5'
-	return model.params
-		.map(param => applyProviderOverride(param, provider))
-		.filter(param => !(syncedVideo && param.id === 'speech_rate') && paramVisibleForMode(param, mode) && paramSupportsVersion(param, version) && !paramHiddenInGenerator(param, provider))
+	return model.params.filter(param => !(syncedVideo && param.id === 'speech_rate') && paramVisibleForMode(param, mode) && paramSupportsVersion(param, version) && !paramHiddenInGenerator(param, provider))
 }
 
 function renderRangeParamDropdown(
@@ -648,7 +646,7 @@ export function showGenerateBar(
 		if (!selectedModel) return
 		for (const baseParam of paramsVisibleForMode(selectedModel, selectedMode, provider, paramValues.version, upstreamVideoCount > 0)) {
 			if (baseParam.id === 'version') continue
-			const param = applyVersionOptions(baseParam, paramValues.version)
+			const param = applyVersionOptions(applyProviderOverride(baseParam, provider), paramValues.version)
 			if (param.type === 'select' && param.options) {
 				// Pick mode-specific options if declared; otherwise the base list.
 				const effectiveOptions = (selectedMode && param.optionsByMode?.[selectedMode]) || param.options
@@ -787,7 +785,7 @@ export function showGenerateBar(
 		if (m.type === 'text') return getConnectedConfiguredProviderIds(settings, m).some(id => textUpstreamIssue(m, id) === null)
 		// Image and audio models — always compatible for now
 		if (m.type !== 'video') return true
-		if (m.id === HAPPYWAN_ID || m.id === HAPPYWAN_BETA_ID) {
+		if (m.id === HAPPYWAN_ID) {
 			const hasMedia = upstreamImageCount + upstreamVideoCount + upstreamAudioCount > 0
 			const mode = hasMedia ? 'reference-to-video' : 'text-to-video'
 			return getConnectedConfiguredProviderIds(settings, m).some(id => getProviderModes(m, id).includes(mode))
@@ -1214,7 +1212,7 @@ export function showBatchGenerateBar(
 		if (!selectedModel) return
 		for (const baseParam of paramsVisibleForMode(selectedModel, selectedMode, provider, paramValues.version, hasVideo)) {
 			if (baseParam.id === 'version') continue
-			const param = applyVersionOptions(baseParam, paramValues.version)
+			const param = applyVersionOptions(applyProviderOverride(baseParam, provider), paramValues.version)
 			if (param.type === 'select' && param.options) {
 				const effectiveOptions = (selectedMode && param.optionsByMode?.[selectedMode]) || param.options
 				const currentValue = String(paramValues[param.id] ?? param.default)

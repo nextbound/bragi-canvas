@@ -488,7 +488,7 @@ function migrateProviderPrefs19(settings: BragiSettings): void {
 		const existing = settings.modelPrefs[model.id]
 		if (existing && existing.enabled === false) continue
 
-		const supported = Object.keys(model.supportedProviders).filter(id => id !== 'beatapi')
+		const supported = Object.keys(model.supportedProviders)
 		const match = supported.find(providerId => configured.has(providerId))
 		if (!match) continue
 
@@ -529,6 +529,7 @@ function migrateProviderModelPrefs(settings: BragiSettings, previousVersion: num
 
 	settings.providerModelPrefs = {}
 	const configured = new Set(getConfiguredProviderIds(settings))
+	configured.delete('beatapi') // A legacy import must not attach a new provider to an enabled model.
 
 	for (const model of ALL_MODELS) {
 		const pref = settings.modelPrefs[model.id]

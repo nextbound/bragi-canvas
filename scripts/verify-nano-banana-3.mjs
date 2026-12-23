@@ -86,7 +86,7 @@ try {
 	}
 
 	const model = getModelById(modelId)
-	assert.deepEqual(model.supportedProviders.gemini, { apiModelId: apiId })
+	assert.deepEqual(model.supportedProviders, { gemini: { apiModelId: apiId } })
 	assert.equal(isApiModelIdEditable(model, 'gemini'), false)
 	const settings = {
 		providers: { gemini: 'fixture', fal: 'fixture' },

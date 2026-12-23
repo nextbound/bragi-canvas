@@ -66,9 +66,8 @@ for (const model of ALL_MODELS) {
 			modeCombos++
 			const scope = version ? mode + ' / ' + version : mode
 			const visible = model.params
-				.map(p => applyProviderOverride(p, providerId))
 				.filter(p => paramVisibleForMode(p, mode) && !paramHiddenForProvider(p, providerId) && paramSupportsVersion(p, version))
-				.map(p => applyVersionOptions(p, version))
+				.map(p => applyVersionOptions(applyProviderOverride(p, providerId), version))
 			for (const p of visible) {
 				if (p.type === 'select') {
 					const opts = (mode && p.optionsByMode?.[mode]) || p.options

@@ -90,12 +90,10 @@ export const NANO_BANANA_3_MAX_REFERENCES = 14
 
 export const nanoBanana3AspectRatio = {
 	id: 'aspectRatio', label: 'Aspect ratio', type: 'select', options: PRO_ASPECT_RATIOS, default: '1:1',
-	providerOverrides: { beatapi: { options: [{ label: 'Auto', value: 'auto' }, ...FULL_ASPECT_RATIOS] } },
 } satisfies ModelParam
 
 export const nanoBanana3ImageSize = {
 	id: 'imageSize', label: 'Size', type: 'select', options: STANDARD_IMAGE_SIZES, default: '1K',
-	providerOverrides: { beatapi: { options: [...STANDARD_IMAGE_SIZES, { label: '8K', value: '8K' }] } },
 } satisfies ModelParam
 
 export const nanoBanana3Background = {
@@ -110,10 +108,7 @@ export const nanoBanana3: ModelConfig = {
 	id: 'nano-banana-3',
 	name: 'Nano Banana 3',
 	type: 'image',
-	supportedProviders: {
-		gemini: { apiModelId: NANO_BANANA_3_API_MODEL_ID },
-		beatapi: { apiModelId: 'nano-banana-3' },
-	},
+	supportedProviders: { gemini: { apiModelId: NANO_BANANA_3_API_MODEL_ID } },
 	modes: ['text-to-image'],
 	params: [nanoBanana3AspectRatio, nanoBanana3ImageSize, nanoBanana3Background],
 }

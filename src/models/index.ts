@@ -4,11 +4,11 @@ import { flux2Klein9b } from './flux'
 import { nanoBananaPro, nanoBanana2, nanoBanana3 } from './nano-banana'
 import { seedream55, seedream5Pro, seedream5Flash, seedream5, seedream5Lite, seedream45 } from './seedream'
 import { seedAudio15 } from './seed-audio'
-import { seedance25, seedance25Flash, seedance26, seedance26Flash, seedance2, seedance2Fast, seedance2Mini } from './seedance'
+import { seedance25, seedance25Flash, seedance26, seedance2, seedance2Fast, seedance2Mini } from './seedance'
 import { kling45Preview, kling4, kling3, klingOmni3, kling26 } from './kling'
 import { klingLongImage } from './kling-long-image'
 import { happyHorse11 } from './happyhorse'
-import { happywan, happywanBeta } from './happywan'
+import { happywan } from './happywan'
 import { veo31, veo31Lite } from './veo'
 import { zImageSpicy, qwenImageEditSpicy, wan30, wan27 } from './wan'
 import { gpt55, gpt55Pro, gemini31Pro, gemini35Flash, gemini3Flash, claudeOpus47, claudeSonnet46, qwen36Plus, grok43, grok4Fast } from './text-gen'
@@ -20,7 +20,7 @@ import { minimaxH3 } from './minimax-h3'
 import { viduQ4 } from './vidu'
 import { fastH3Omni } from './fast-h3-omni'
 import { magi2 } from './magi-2'
-import { museImage, museImage2 } from './muse-image'
+import { museImage } from './muse-image'
 import { pixverseV7 } from './pixverse'
 import { museVideo, museVideo2 } from './muse-video'
 import { wandVegaModels } from './wand-vega'
@@ -52,7 +52,6 @@ export const ALL_MODELS: ModelConfig[] = [
 	gptImage26,
 	klingLongImage,
 	museImage,
-	museImage2,
 	grokImagine,
 	midjourney,
 	lumaUni1,
@@ -66,7 +65,6 @@ export const ALL_MODELS: ModelConfig[] = [
 	qwenImageEditSpicy,
 	// Video
 	seedance26,
-	seedance26Flash,
 	seedance25,
 	seedance25Flash,
 	seedance2,
@@ -79,7 +77,6 @@ export const ALL_MODELS: ModelConfig[] = [
 	kling26,
 	happyHorse11,
 	happywan,
-	happywanBeta,
 	wan30,
 	wan27,
 	veo31,

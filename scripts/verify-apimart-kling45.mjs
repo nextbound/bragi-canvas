@@ -10,7 +10,7 @@ try {
 	const { buildApimartKling45Request: build, getModelById, APIMartProvider } = runtime.module
 	const model = getModelById('kling-4.5-preview')
 	assert.deepEqual(model.modes, ['text-to-video', 'first-frame', 'first-last-frame'])
-	assert.deepEqual(Object.keys(model.supportedProviders), ['apimart', 'beatapi'])
+	assert.deepEqual(Object.keys(model.supportedProviders), ['apimart'])
 	const id = model.supportedProviders.apimart.apiModelId
 	assert.equal(id, 'kling-v4.5-preview')
 	const one = 'https://temp.bragi.now/first.png'

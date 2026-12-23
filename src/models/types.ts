@@ -35,10 +35,7 @@ export interface ParamOption {
 }
 
 export interface ModelParamProviderOverride {
-	/** Restrict the parameter to these modes for this provider. */
-	modes?: Mode[]
 	options?: ParamOption[]
-	optionsByVersion?: Record<string, ParamOption[]>
 	/**
 	 * Provider-specific mode option sets. Replaces the base `optionsByMode` map
 	 * for this provider after the provider override is applied.
