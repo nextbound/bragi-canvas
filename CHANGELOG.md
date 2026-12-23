@@ -5,6 +5,9 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 ## Unreleased
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
+
+## 1.76.3 — 2026-12-23
+
 - Use Seedream 5.0 Pro and Seedream 5.0 Flash through SVRouter, with the same sizes and reference images as BytePlus. Pro keeps its Standard / Fast speed choice. Connecting SVRouter does not enable either model or change your current provider.
 
 ## 1.76.2 — 2026-12-22
