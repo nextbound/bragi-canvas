@@ -101,6 +101,42 @@ try {
 		/requires reference media/,
 	)
 
+	const seedance26Context = { catalogModelId: 'seedance-2.6', providerId: 'byteplus' }
+	const build26 = (prompt, params = {}) => buildRequest(prompt, {
+		modelId: 'dreamina-seedance-2-6-261215',
+		...params,
+	}, seedance26Context)
+	const standard = build26('A blue paper boat', { resolution: '4k', duration: '4' })
+	assert.equal(standard.model, 'dreamina-seedance-2-6-261215')
+	assert.equal(standard.resolution, '4k')
+	assert.equal(standard.duration, 4)
+	assert.equal(standard.output_format, 'mp4')
+	assert.equal('draft' in standard, false)
+	assert.equal('omni_reference_task_type' in standard, false)
+	for (const resolution of ['480p', 'draft']) {
+		assert.throws(() => build26('A blue paper boat', { resolution }), /not support|only supported/)
+	}
+	assert.throws(() => buildRequest('A blue paper boat', { modelId }, {
+		...seedance26Context, providerId: 'bytedance',
+	}), /only supported on BytePlus/)
+	const opaque = build26('Use this sound', {
+		modelId: 'ep-custom', genMode: 'video-ref', refAudios: ['asset://audio'],
+	})
+	assert.equal(opaque.model, 'ep-custom')
+	assert.equal(opaque.omni_reference_task_type, 'reference')
+	assert.equal(opaque.content[1].role, 'reference_audio')
+	for (const [mode, type] of [['video-edit', 'edit'], ['video-extend', 'extend']]) {
+		const request = build26('Change or continue the source video', {
+			genMode: mode, refVideos: ['asset://video'], output_format: 'mov',
+		})
+		assert.equal(request.omni_reference_task_type, type)
+		assert.equal(request.ratio, 'adaptive')
+		assert.equal(request.output_format, 'mov')
+	}
+	assert.deepEqual(build26('Fade in', {
+		genMode: 'first-last-frame', refImages: ['asset://first', 'asset://last'],
+	}).content.slice(1).map(item => item.role), ['first_frame', 'last_frame'])
+
 	const requests = []
 	const writes = []
 	const app = {
@@ -170,6 +206,11 @@ try {
 		assert.equal(settings.providerModelPrefs.svnewapi['seedance-2.5'], true)
 		assert.equal(settings.modelPrefs['seedance-2.5'].selectedProvider, 'bytedance')
 		assert.deepEqual(catalog.module.migrateSettings(settings).settings, settings)
+		const seedance26 = catalog.module.ALL_MODELS.find(model => model.id === 'seedance-2.6')
+		assert.equal(seedance26.supportedProviders.svnewapi.apiModelId, 'sv-seedance-2.6')
+		assert.deepEqual(seedance26.params.find(param => param.id === 'resolution').options.map(option => option.value), ['720p', '1080p', '4k'])
+		const unchanged = catalog.module.migrateSettings({settingsSchemaVersion:11,providers:{svnewapi:'test'},modelPrefs:{},providerModelPrefs:{}}).settings
+		assert.notEqual(unchanged.modelPrefs['seedance-2.6']?.enabled, true, 'Seedance 2.6 on SVRouter stays opt-in')
 	} finally { await catalog.cleanup() }
 
 	console.log('Seedance 2.5 provider checks passed.')

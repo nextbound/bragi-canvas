@@ -65,6 +65,7 @@ try {
 						export class PluginSettingTab {}
 						export class Setting {}
 						export class TFile {}
+						export class WorkspaceLeaf {}
 						export class TFolder {}
 						export function addIcon() {}
 						export function getLanguage() { return 'en' }

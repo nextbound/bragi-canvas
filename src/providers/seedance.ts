@@ -23,6 +23,7 @@ export interface SeedanceRequestBody {
 	generate_audio: boolean
 	watermark: false
 	output_format?: 'mp4' | 'mov'
+	omni_reference_task_type?: 'reference' | 'edit' | 'extend'
 	draft?: true
 }
 
@@ -62,14 +63,15 @@ function assertSeedanceInputs(
 	refAudios: string[],
 	refVideos: string[],
 ): void {
-	const is25 = isSeedance25ModelId(modelId)
+	const is26 = modelId === 'seedance-2.6'
+	const advanced = is26 || isSeedance25ModelId(modelId)
 	const limits = getSeedanceReferenceLimits(modelId)
-	const modelName = is25 ? 'Seedance 2.5' : 'Seedance'
+	const modelName = is26 ? 'Seedance 2.6' : advanced ? 'Seedance 2.5' : 'Seedance'
 	if (refImages.length > limits.images) throw new Error(`${modelName} supports up to ${limits.images} reference images.`)
 	if (refVideos.length > limits.videos) throw new Error(`${modelName} supports up to ${limits.videos} reference videos.`)
 	if (refAudios.length > limits.audios) throw new Error(`${modelName} supports up to ${limits.audios} reference audio files.`)
 
-	const supportedModes = is25
+	const supportedModes = advanced
 		? ['text-to-video', 'first-frame', 'first-last-frame', 'image-ref', 'video-ref', 'video-extend', 'video-edit']
 		: ['text-to-video', 'first-frame', 'image-ref', 'video-ref']
 	if (!supportedModes.includes(genMode)) throw new Error(`${modelName} does not support ${genMode} mode.`)
@@ -87,48 +89,51 @@ function assertSeedanceInputs(
 	if (genMode === 'image-ref' && refImages.length === 0) {
 		throw new Error(`${modelName} image-ref mode requires at least one reference image.`)
 	}
-	if (genMode === 'video-ref' && (is25 ? totalRefs === 0 : refImages.length + refVideos.length === 0)) {
+	if (genMode === 'video-ref' && (advanced ? totalRefs === 0 : refImages.length + refVideos.length === 0)) {
 		throw new Error(`${modelName} video-ref mode requires reference media.`)
 	}
 	if ((genMode === 'video-edit' || genMode === 'video-extend') && refVideos.length === 0) {
 		throw new Error(`${modelName} ${genMode} mode requires at least one reference video.`)
 	}
 
-	if (!Number.isInteger(duration) || (duration !== -1 && (duration < 4 || duration > (is25 ? 30 : 15)))) {
-		throw new Error(`${modelName} duration must be Auto (-1) or an integer from 4 to ${is25 ? 30 : 15} seconds.`)
+	if (!Number.isInteger(duration) || (duration !== -1 && (duration < 4 || duration > (advanced ? 30 : 15)))) {
+		throw new Error(`${modelName} duration must be Auto (-1) or an integer from 4 to ${advanced ? 30 : 15} seconds.`)
 	}
-	if (is25) {
+	if (advanced) {
 		const supportedRatios = ['adaptive', '16:9', '4:3', '1:1', '3:4', '9:16', '21:9']
-		if (!supportedRatios.includes(ratio)) throw new Error(`Seedance 2.5 does not support ratio ${ratio}.`)
+		if (!supportedRatios.includes(ratio)) throw new Error(`${modelName} does not support ratio ${ratio}.`)
 		if (['first-frame', 'first-last-frame', 'video-extend', 'video-edit'].includes(genMode) && ratio !== 'adaptive') {
-			throw new Error(`Seedance 2.5 ${genMode} mode requires adaptive ratio.`)
+			throw new Error(`${modelName} ${genMode} mode requires adaptive ratio.`)
 		}
 		if (genMode === 'video-edit' && duration !== -1) {
-			throw new Error('Seedance 2.5 video-edit mode requires Auto (-1) duration.')
+			throw new Error(`${modelName} video-edit mode requires Auto (-1) duration.`)
 		}
-		if (!['480p', '720p', '1080p', '4k'].includes(resolution)) throw new Error(`Seedance 2.5 does not support ${resolution} output.`)
-		if (!['mp4', 'mov'].includes(outputFormat)) throw new Error(`Seedance 2.5 does not support ${outputFormat} output.`)
+		if (!(is26 ? ['720p', '1080p', '4k'] : ['480p', '720p', '1080p', '4k']).includes(resolution)) throw new Error(`${modelName} does not support ${resolution} output.`)
+		if (!['mp4', 'mov'].includes(outputFormat)) throw new Error(`${modelName} does not support ${outputFormat} output.`)
 	}
 }
 
 export function buildSeedanceRequestBody(prompt: string, params: Record<string, unknown>, context: VideoGenerationContext): SeedanceRequestBody {
 	const catalogModelId = context?.catalogModelId
-	if (!['seedance-2.0', 'seedance-2.0-fast', 'seedance-2.5'].includes(catalogModelId)) {
+	if (!['seedance-2.0', 'seedance-2.0-fast', 'seedance-2.5', 'seedance-2.6'].includes(catalogModelId)) {
 		throw new Error('Seedance requires a supported catalog model identity.')
 	}
 	const modelId = stringParam(params, 'modelId', '')
 	if (!modelId.trim()) throw new Error('Seedance API model ID is required.')
 	const is25 = isSeedance25ModelId(catalogModelId)
+	const is26 = catalogModelId === 'seedance-2.6'
+	if (is26 && context.providerId !== 'byteplus') throw new Error('Seedance 2.6 is only supported on BytePlus.')
+	const advanced = is25 || is26
 	const genMode = stringParam(params, 'genMode', 'text-to-video')
-	const duration = Number.parseInt(stringParam(params, 'duration', is25 ? '-1' : '5'), 10)
-	const ratio = stringParam(params, 'ratio', is25 ? 'adaptive' : '16:9')
+	const duration = Number.parseInt(stringParam(params, 'duration', advanced ? '-1' : '5'), 10)
+	const ratio = stringParam(params, 'ratio', advanced ? 'adaptive' : '16:9')
 	const selectedResolution = stringParam(params, 'resolution', '720p')
 	const draft = selectedResolution === 'draft'
 	if (draft && (!is25 || context.providerId !== 'byteplus')) {
 		throw new Error('Draft resolution is only supported by Seedance 2.5 on BytePlus.')
 	}
-	if (selectedResolution === '4k' && (!is25 || context.providerId !== 'byteplus')) {
-		throw new Error('4K resolution is only supported by Seedance 2.5 on BytePlus in this adapter.')
+	if (selectedResolution === '4k' && (!advanced || context.providerId !== 'byteplus')) {
+		throw new Error('4K resolution is only supported by Seedance 2.5 or 2.6 on BytePlus in this adapter.')
 	}
 	const resolution = draft ? '480p' : selectedResolution
 	const outputFormat = stringParam(params, 'output_format', 'mp4')
@@ -138,7 +143,7 @@ export function buildSeedanceRequestBody(prompt: string, params: Record<string, 
 	const generateAudio = params.generate_audio !== 'false' && params.generate_audio !== false
 
 	assertSeedanceInputs(catalogModelId, genMode, duration, ratio, resolution, outputFormat, refImages, refAudios, refVideos)
-	if (genMode === 'text-to-video' && !prompt.trim()) throw new Error(`${is25 ? 'Seedance 2.5' : 'Seedance'} text-to-video mode requires a prompt.`)
+	if (genMode === 'text-to-video' && !prompt.trim()) throw new Error(`${is26 ? 'Seedance 2.6' : is25 ? 'Seedance 2.5' : 'Seedance'} text-to-video mode requires a prompt.`)
 
 	const content: SeedanceContent[] = []
 	if (prompt.trim()) content.push({ type: 'text', text: prompt })
@@ -167,7 +172,12 @@ export function buildSeedanceRequestBody(prompt: string, params: Record<string, 
 		generate_audio: generateAudio,
 		watermark: false,
 	}
-	if (is25) body.output_format = outputFormat as 'mp4' | 'mov'
+	if (advanced) body.output_format = outputFormat as 'mp4' | 'mov'
+	if (is26) {
+		if (genMode === 'video-edit') body.omni_reference_task_type = 'edit'
+		else if (genMode === 'video-extend') body.omni_reference_task_type = 'extend'
+		else if (genMode === 'image-ref' || genMode === 'video-ref') body.omni_reference_task_type = 'reference'
+	}
 	if (draft) body.draft = true
 	return body
 }

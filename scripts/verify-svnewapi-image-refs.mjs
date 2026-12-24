@@ -41,7 +41,7 @@ assert.match(
 
 assert.match(
 	source,
-	/if \(shouldFallbackToSyncImage\(resp\)\) return this\.generateImageSync\(body\)/,
+	/if \(!recoverable && shouldFallbackToSyncImage\(resp\)\) return this\.generateImageSync\(body\)/,
 	'SV NewAPI image generation must fall back to the legacy sync endpoint when async tasks are unavailable.',
 )
 

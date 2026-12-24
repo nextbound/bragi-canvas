@@ -100,7 +100,7 @@ export class BflImageProvider implements ImageProvider {
 			await adapter.mkdir(this.outputDir)
 		}
 		await adapter.writeBinary(filePath, outputBytes)
-		return { filePath }
+		return { filePath, receivedAt: timestamp }
 	}
 
 	private async submit(modelId: string, payload: Record<string, unknown>): Promise<BflSubmitResponse> {

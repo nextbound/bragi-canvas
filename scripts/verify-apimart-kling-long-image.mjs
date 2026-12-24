@@ -49,12 +49,7 @@ function makeCanvas() {
 }
 
 const originalWindow = globalThis.window
-globalThis.window = {
-	...originalWindow,
-	setTimeout: (callback, delay) => delay === 10000 || delay === 3000
-		? (queueMicrotask(callback), 0)
-		: setTimeout(callback, delay),
-}
+globalThis.window = { setTimeout, clearTimeout, setInterval: () => 1, clearInterval: () => {} }
 
 try {
 	const { APIMartProvider, BragiCanvas, createMcpToolRegistry } = runtime.module
@@ -148,20 +143,27 @@ try {
 	function expectedBody(image_urls, length = 'medium', resolution = '1K') {
 		return { model: id, skill: 'ecommerce', prompt, image_urls, length, resolution }
 	}
+	async function completeImage(text, params) {
+		const pending = await provider.generateImage(text, params)
+		assert.deepEqual(pending, { done: false, taskId: 'image-task' })
+		assert.equal(pollCount, 0)
+		assert.deepEqual(await provider.checkImageStatus(params.modelId, pending.taskId), pending)
+		return provider.checkImageStatus(params.modelId, pending.taskId)
+	}
 	const orderedUrls = [relayUrls[2], relayUrls[0], relayUrls[1]]
 	for (const length of ['short', 'medium', 'long']) {
 		for (const resolution of ['1K', '2K']) {
-			const { filePath } = await provider.generateImage(`  ${prompt}\n`, {
+			const { filePath } = await completeImage(`  ${prompt}\n`, {
 				modelId: id, refImages: orderedUrls, length, resolution,
 				aspectRatio: '16:9', webpage_url: 'https://example.invalid/product', skill: 'webpage',
 				image_with_roles: 'ignored', n: 4,
 			})
 			assert.deepEqual(submissions.at(-1), expectedBody(orderedUrls, length, resolution))
 			assert.equal(pollCount, 2)
-			assert.match(filePath, /^assets\/img_\d+\.png$/)
+			assert.equal(filePath, 'assets/apimart_img_image-task.png')
 		}
 	}
-	await provider.generateImage(prompt, { modelId: id, refImages: relayUrls.slice(0, 2) })
+	await completeImage(prompt, { modelId: id, refImages: relayUrls.slice(0, 2) })
 	assert.deepEqual(submissions.at(-1), expectedBody(relayUrls.slice(0, 2)))
 
 	let completion
@@ -178,16 +180,21 @@ try {
 		assert.equal(started.expectedOutputType, 'image')
 		assert.deepEqual(started.placeholderIds, ['placeholder'])
 		await completion
+		assert.equal(plugin.taskQueue.activeCount, 1)
+		await plugin.taskQueue.pollAll()
+		await plugin.taskQueue.pollAll()
+		assert.equal(plugin.taskQueue.activeCount, 0)
 		assert.deepEqual(reads, orderedFiles)
 		assert.equal(uploadCount, count)
 		assert.deepEqual(submissions.at(-1), expectedBody(relayUrls.slice(0, count)))
 		const [output] = canvas.getData().nodes.filter(node => !before.has(node.id))
 		assert.equal(output.file, writes.at(-1).path)
 		assert.ok(canvas.getData().edges.some(edge => edge.fromNode === source.id && edge.toNode === output.id))
-		assert.equal(canvas.nodes.has('placeholder'), false)
+		assert.equal(output.id, 'placeholder')
+		canvas.removeNode(canvas.nodes.get(output.id))
 	}
 
-	await provider.generateImage(prompt, { modelId: 'gpt-image-2-official', aspectRatio: '4:3', imageSize: '2K', quality: 'high', refImages: [relayUrls[0]] })
+	await completeImage(prompt, { modelId: 'gpt-image-2-official', aspectRatio: '4:3', imageSize: '2K', quality: 'high', refImages: [relayUrls[0]] })
 	assert.deepEqual(submissions.at(-1), {
 		model: 'gpt-image-2-official', prompt, size: '4:3', resolution: '2k', n: 1, quality: 'high', image_urls: [relayUrls[0]],
 	})

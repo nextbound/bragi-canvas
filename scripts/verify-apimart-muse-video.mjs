@@ -4,8 +4,9 @@ import ts from 'typescript'
 import { testRuntime } from './test-runtime.mjs'
 
 const runtime = await testRuntime(`
-export { buildApimartMuseVideoRequest } from './src/providers/apimart-muse-video-payload';
-export { MUSE_VIDEO_ID } from './src/models/muse-video';
+export { generationRequest } from './src/generation-info';
+export { buildApimartMuseVideoRequest, buildApimartMuseVideo2Request } from './src/providers/apimart-muse-video-payload';
+export { MUSE_VIDEO_ID, MUSE_VIDEO_2_ID } from './src/models/muse-video';
 export { getModelById, getProviderModes } from './src/models';
 export { getProvider } from './src/providers/registry';
 export { inferMode } from './src/generation-mode';
@@ -19,7 +20,7 @@ export { errorMessage } from './src/task-errors';
 
 try {
 	const {
-		buildApimartMuseVideoRequest: buildRequest, MUSE_VIDEO_ID, getModelById, getProviderModes, getProvider, inferMode,
+		buildApimartMuseVideoRequest: buildRequest, buildApimartMuseVideo2Request: buildV2, MUSE_VIDEO_2_ID, MUSE_VIDEO_ID, getModelById, getProviderModes, getProvider, inferMode,
 		prepareMuseReferenceImages, getUpstreamInputs, getOrderedImages, getOrderedAudios, createMcpToolRegistry, errorMessage,
 	} = runtime.module
 	assert.equal(MUSE_VIDEO_ID, 'muse-video-ext')
@@ -85,7 +86,7 @@ try {
 	const resultUrl = 'https://example.test/result.mp4'
 	const resultBytes = new Uint8Array([1, 2, 3]).buffer
 	globalThis.__request = async ({ url, method, body, headers }) => {
-		requests.push({ url, method, body, contentType: headers?.['Content-Type'] })
+		requests.push({ url, method, body, contentType: headers?.['Content-Type'], idempotency: headers?.['Idempotency-Key'] })
 		if (url.startsWith(`${relayBase}/upload?`)) {
 			const index = new Uint8Array(body).at(-1)
 			return { status: 200, json: { url: referenceUrls[index] } }
@@ -108,7 +109,8 @@ try {
 	const dispatch = pluginClass.members.find(member => member.name?.getText(main) === 'runSingleGeneration').getText(main)
 	const { outputText } = ts.transpileModule(`class Subject { ${dispatch} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } })
 	const deps = {
-		buildApimartMuseVideoRequest: buildRequest, prepareMuseReferenceImages, getProvider, getOrderedImages, getOrderedAudios, errorMessage,
+		generationRequest: runtime.module.generationRequest,
+		buildApimartMuseVideoRequest: buildRequest, buildApimartMuseVideo2Request: buildV2, prepareMuseReferenceImages, getProvider, getOrderedImages, getOrderedAudios, errorMessage,
 		setGeneratingStatus: () => {}, markNodeFailed: (node, message) => { node.error = message }, Notice: class {}, console: { error() {} },
 	}
 	const Subject = new Function(...Object.keys(deps), `${outputText}\nreturn Subject`)(...Object.values(deps))
@@ -246,6 +248,34 @@ try {
 	assert.deepEqual(writes, [{ path: result.filePath, bytes: resultBytes }])
 	assert.deepEqual(requests.slice(from).map(call => call.url), [taskUrl, taskUrl, taskUrl, resultUrl])
 	assert.ok(requests.slice(from).every(call => call.method !== 'POST'))
+
+	const model2 = getModelById(MUSE_VIDEO_2_ID)
+	assert.equal(model2.supportedProviders.apimart.apiModelId, 'muse-video-2-ext')
+	assert.deepEqual(getProviderModes(model2, 'apimart'), ['text-to-video', 'first-frame', 'first-last-frame', 'image-ref'])
+	const v2Default = { ...defaultBody, model: MUSE_VIDEO_2_ID, generation_type: 'text_to_video', generate_audio: true }
+	assert.deepEqual(buildV2(' Make a scene '), v2Default)
+	assert.deepEqual(buildV2('Make a scene', { duration: 30, aspect_ratio: '21:9', generate_audio: 'false' }), {
+		...v2Default, duration: 30, aspect_ratio: '21:9', generate_audio: false,
+	})
+	for (const [genMode, generation_type, count] of [['first-frame', 'first_frame', 1], ['first-last-frame', 'first_last', 2], ['image-ref', 'reference', 10]]) {
+		const refImages = referenceUrls.slice(0, count).reverse()
+		assert.deepEqual(buildV2('Make a scene', { genMode, refImages }), { ...v2Default, generation_type, image_urls: refImages })
+	}
+	for (const params of [
+		{ duration: 3 }, { duration: 31 }, { duration: 4.5 }, { generate_audio: 'false-ish' },
+		{ genMode: 'first-frame', refImages: referenceUrls.slice(0, 2) }, { genMode: 'first-last-frame' },
+		{ genMode: 'image-ref', refImages: [...referenceUrls, referenceUrls[0]] },
+		{ refAudios: ['https://example.test/audio.mp3'] }, { refVideos: ['https://example.test/video.mp4'] },
+		{ refPdfs: ['https://example.test/brief.pdf'] }, { genMode: 'video-edit' },
+	]) assert.throws(() => buildV2('x', params))
+	submitResponse = { status: 200, json: { data: [{ task_id: 'muse-2-task' }] } }
+	for (const duration of [4, 30]) {
+		assert.deepEqual(await provider.generateVideo('Make a scene', { modelId: MUSE_VIDEO_2_ID, duration }), { done: false, taskId: 'muse-2-task' })
+		assert.deepEqual(JSON.parse(requests.at(-1).body), { ...v2Default, duration })
+		assert.match(requests.at(-1).idempotency, /^[0-9a-f-]{36}$/)
+	}
+	assert.notEqual(requests.at(-1).idempotency, requests.at(-2).idempotency)
+	assert.equal(requests.find(call => call.url === submitUrl).idempotency, undefined)
 	console.log('Muse Video passed offline payload, mode, parameter, ordered reference, 11 MiB limit, opt-in, submission and task recovery checks.')
 } finally {
 	delete globalThis.__request

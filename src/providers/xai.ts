@@ -143,6 +143,7 @@ export class XAIImageProvider implements ImageProvider {
 		if (!imageUrl) throw new Error(`xAI: no image URL in response — ${JSON.stringify(resp.json).substring(0, 200)}`)
 
 		const imgResp = await requestUrl({ url: imageUrl })
+		const receivedAt = Date.now()
 		const ext = imageUrl.includes('.png') ? 'png' : 'jpg'
 		const fileName = `grok_${Date.now()}.${ext}`
 		const filePath = `${this.outputDir}/${fileName}`
@@ -150,7 +151,7 @@ export class XAIImageProvider implements ImageProvider {
 		const adapter = this.app.vault.adapter
 		if (!await adapter.exists(this.outputDir)) await adapter.mkdir(this.outputDir)
 		await adapter.writeBinary(filePath, imgResp.arrayBuffer)
-		return { filePath }
+		return { filePath, receivedAt }
 	}
 }
 

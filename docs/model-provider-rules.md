@@ -10,6 +10,14 @@ Use these checks when adding a built-in model/provider pairing:
 - For async video, return `{ done: false, taskId }` from `generateVideo` and implement `checkStatus`. Async audio/video tasks keep their original provider, task ID, canvas and output directory across retries and restarts. Retry temporary failures by checking the existing task, never by submitting another generation. Unclear responses, credential failures and local write failures must remain recoverable through `needs-attention` / **Resume checking**. Only explicit remote failure or cancellation is terminal; deleting a node or closing a canvas must not cause a new paid submission. Persist a downloaded result before applying it to the canvas. See `obsidian-review-checklist.md`.
 - Upload local upstream media with the built-in Bragi temporary relay before sending it to providers that require public URLs.
 
+## Recoverable generation across providers
+
+- Check each provider operation for a reusable status or result handle. As soon as the provider accepts a recoverable request, return its task ID to the shared queue. Keep direct responses on the immediate path.
+- Save the provider, API model ID, original canvas, node IDs, output directory and request metadata before the first check. Rebind the status reader after a restart. For images, implement `checkImageStatus(apiModelId, taskId, onProgress)`. A check may retrieve results but must never repeat the paid submission or uploads.
+- Pause after ten minutes for new recoverable routes. Images inherit this window. Set `taskCheckWindowMs: 10 * 60 * 1000` on new audio and video pairings. Preserve older windows unless a migration is requested. A local timeout means `needs-attention`. Keep the same ID for **Resume checking**, including across restarts. Distinguish temporary failures, recoverable local errors and confirmed provider failures.
+- Report the task through MCP. Persist downloaded paths before updating the original canvas. Preserve candidate order and metadata. Do not fabricate missing IDs for old failures.
+- Add an offline test covering acceptance, a pending check past five minutes, pause, serialization, restart, manual resume, completion, and a single submission. Test synchronous fallback where supported. The APIMart image recovery suite discovers catalog entries automatically. Include equivalent coverage for other providers.
+
 ## BreezeBlue voice previews
 
 - `breeze-tts-2-multilingual` supports Design only through BreezeBlue's synchronous `/v1/voice-previews/design` endpoint. The upstream text supplies `voice_description`; the current node supplies preview `text`. Both must contain 3–500 Unicode characters.
@@ -60,7 +68,7 @@ When you add a model/provider, run the check; if it fails, fix the catalog rathe
 - Keep a single Happywan model. Pika stays reference-only and keeps its existing behavior. DashScope is an opt-in pairing on the existing Model Studio workspace connection.
 - The standard `happywan` API reuses DashScope async submit and polling. Text and frame modes send `reference_task_type: auto`; mixed media sends `reference`. Require exactly one image for first frame and exactly two ordered images for first/last frames, with no other media in either frame mode.
 - Send Adaptive ratio for frame inputs. For text and references, use the documented ratios, 480P/720P/1080P, 2–45 seconds or Auto (`-1`), and the existing audio control. Reference counts are limited to 50 images, 10 videos and 10 audio clips, with each timed modality totaling up to 45 seconds.
-- Prime, tail-only, editing and extension are not exposed in this pairing.
+- Tail-only, editing and extension are not exposed in this pairing.
 
 Reference: [Model Studio API](https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference).
 
@@ -75,13 +83,21 @@ Reference: [Model Studio API](https://help.aliyun.com/zh/model-studio/happywan-v
 
 References: [Text](https://open.higgsfield.ai/models/sand/magi-2/text-to-video/api-reference), [Image](https://open.higgsfield.ai/models/sand/magi-2/image-to-video/api-reference), [Reference](https://open.higgsfield.ai/models/sand/magi-2/reference-to-video/api-reference).
 
+## MAGI-2 (Sand AI)
+
+- Use the existing MAGI-2 entry with an opt-in Sand AI connection. Accept a nonblank prompt for text-to-video or a prompt with one to ten ordered general image references. Do not offer frame roles, audio/video reference files, or an empty prompt through this route.
+- Use the native API. Send a text part and optional image URL parts from the established temporary relay. There is no native-asset upload in this route, so URLs do not require parsing numeric asset IDs.
+- Store the unmodified string task ID. Poll the saved task rather than resubmitting an ambiguous request. Fetch the returned HTTPS video without the provider credential.
+
+Reference: [Sand AI native generation](https://platform.sand.ai/docs/create-generation/).
+
 ## Midjourney
 
 - Register one catalog model, `midjourney`, and use the `version` parameter for `v8.2`, `niji-7`, or `niji-8`. Legnext supports the first two. APIMart submits `model: midjourney` to `/v1/midjourney/generations` with version `8.2`, or `7` / `8` with `niji: true`.
 - Use `versions` on version-specific params and `optionsByVersion` for controls with different options. The panel puts `version` next to the model picker and MCP lists the same provider-scoped versions. Settings migration preserves old provider connections and versions from saved selections. Previously saved canvas selections and MCP `generate` calls using the old IDs still resolve their version.
 - Use structured fields for aspect ratio, speed, Raw, HD and available creative controls. APIMart structured values take precedence over matching prompt flags. Turbo is available for niji 7. APIMart runs V8.2 and niji 8 in Fast when Turbo is requested. Hide Early Stop on APIMart.
 - Connected vault images use the existing Relay. The Reference type selector sends them as `image_urls` or `sref`. Preserve input order.
-- Poll `/v1/tasks/{task_id}` and read candidates from `/v1/midjourney/{task_id}`, falling back to the unified result URLs if needed. Save each returned candidate using the actual format and keep the task ID in filenames and retrieval errors. A temporary status failure is retried by querying the same task. The provider results are available for 72 hours.
+- Save the accepted APIMart image task in the task queue. Pause after ten minutes and resume by ID, including on manual recovery of older timeout nodes. Poll `/v1/tasks/{task_id}` and read candidates from `/v1/midjourney/{task_id}`, falling back to the unified result URLs if needed. Save each returned candidate using the actual format and keep the task ID in filenames and retrieval errors. A temporary status failure is retried by querying the same task. The provider results are available for 72 hours.
 
 ## Legnext Midjourney V8.2
 
@@ -114,6 +130,12 @@ Reference [APIMart Kling 4.0 long image](https://docs.apimart.ai/en/api-referenc
 - Both variants submit via `POST /v1/images/generations` and use the shared `GET /v1/tasks/{task_id}` result flow. Send ratio as `size`, resolution as `1k` / `2k` / `4k`, and forward explicit `quality` for both variants.
 - Up to 16 ordered reference images use the existing Relay flow. GIF, SVG, masks, markup, and complexity controls are not exposed by this integration.
 
+## Nano Banana 2 and 3 (SVRouter)
+
+- Fixed gateway IDs `sv-nano-banana-2` and `sv-nano-banana-3` use the existing model entries and provider opt-in. Preserve direct Gemini's background control on Nano Banana 3; the gateway does not accept transparency, so hide that control only for SVRouter.
+- Submit one image through `/v1/images/tasks` using the selected aspect ratio as `size`, the lowercase resolution tier, and up to 14 ordered image URLs. Nano Banana 2 supports 512 and 1K/2K/4K; Nano Banana 3 offers 1K/2K/4K. Do not fall back to another endpoint if task submission fails.
+- Return the accepted task ID to the shared image queue. Query `/v1/images/tasks/{id}` without resubmitting, pause after ten minutes, and allow manual resume after restart. Download the completed HTTPS image without the gateway token and validate the actual image format.
+
 ## GPT Image 2.5 (APIMart and SVRouter)
 
 - Bragi model ID: `gpt-image-2.5`, aggregated on APIMart. The upstream ids are `gpt-image-2.5-flare` (faster; everyday generation) and `gpt-image-2.5-sunburst` (editing precision), and the `variant` param picks one — `resolveApimartImageModelId` appends it, defaulting to `flare` for anything unrecognized. The bare `gpt-image-2.5` id is NOT callable, which is exactly why the entry is aggregated and the id editor stays locked.
@@ -135,6 +157,12 @@ Reference [APIMart Kling 4.0 long image](https://docs.apimart.ai/en/api-referenc
 - Exact clip durations are `5.875`, `8`, `10.125`, `12.25`, and `14.375` seconds, transmitted as numeric `metadata.seconds`. Canvas is `16:9`, `1:1`, `9:16`, or `4:3`; output dimensions are fixed. Seed zero is a valid explicit seed.
 - Image-reference generation accepts up to nine images and three ordered audios through temporary HTTPS Relay URLs. Native prompt syntax names refs `<Picture 1>` / `<Audio 1>`. Audio requires an appearance image. First/last frame controls also require appearance references; video references, arbitrary resolution, and cross-session continuation are unsupported.
 - The worker owns the upstream Reactor API key and one bounded GPU session per job. The gateway reserves its configured session cap and settles measured GPU seconds; output clip length is a separate value. As of plugin 1.43.0, completed live MP4 validation remains unverified after an upstream GPU execution failure. Offline client tests do not establish gateway deployment or upstream availability.
+
+## HappyWan Prime 4K (Model Studio)
+
+- Keep the existing opt-in Happywan pairing and Model Studio workspace endpoint. The DashScope-only `version` selector maps `standard` to `happywan` and `prime` to `happywan-prime`. Both support 480p, 720p and 1080p without an explicit dynamic range or output format. Without a version, keep the legacy route: Prime at 4K, Standard otherwise.
+- Prime-only resolution choices `4k` and `4k-hdr` send `resolution: "4K"` and `output_format: "mp4"`, and request `dynamic_range: "sdr"` and `"hdr"` respectively. Frame modes continue to use Adaptive ratio; do not send separate UHD/DCI codes for them. The existing task polling and file download are unchanged.
+- Neither the version selector nor 4K is offered on Pika. No worker, settings migration, or provider switch is required.
 
 ## HappyHorse 1.1 (DashScope)
 
@@ -191,6 +219,20 @@ Reference [APIMart Kling 4.0 long image](https://docs.apimart.ai/en/api-referenc
 - SVRouter Seed Audio sends the direct BytePlus body with the gateway model ID to `POST /v1/audio/tasks`, because dubbing runs longer than the gateway's proxy timeout allows for a synchronous response. It polls `GET /v1/audio/tasks/{id}` every five seconds for up to 40 minutes and saves a completed task's `result` exactly like a direct BytePlus response. Polling stays inside the generation call because one result can hold several files, which the task queue cannot apply; restarting Obsidian or redeploying the gateway during a long job loses that job, as a restart does on the direct route. A failed task shows `Seed Audio 1.5: code — message`; `gateway_restarted` means a gateway deploy cut the job off and the gateway refunded it.
 - The video toolbar's **Dubbing** and **Separate the soundtrack** actions use the active provider of Seed Audio 1.5, BytePlus or SVRouter.
 
+## BeatAPI (opt-in)
+
+- Check the key with `GET /v1/models`. Use Bragi Relay HTTPS references. Seedream 5.5 accepts up to ten reference images and generates 1K, 1.5K or 2K output without background or format controls. Seedance 2.6 uses the existing modes without a format selector or Draft.
+- Seedance 2.6 accepts explicit 4–30 second durations (5 seconds by default); edit keeps the source duration and omits the duration field. Extension length means added seconds, not the full source plus extension.
+- Save the original serialized request and fresh idempotency key in the private pending-task record before POST to either task endpoint. Retry only the identical request before the 24-hour window expires, with the same connection. After acceptance, discard the original body, retain the returned provider task ID, and use GET for status checks. A new intentional generation gets a new key. After ten minutes the queue pauses until the user selects **Resume checking**. Result downloads do not send the API key.
+
+## BytePlus Seedance 2.6
+
+- Bragi model ID: `seedance-2.6`; ModelArk model ID: `dreamina-seedance-2-6-261215`. Providers: BytePlus, SVRouter (`svnewapi`, gateway model `sv-seedance-2.6`) and BeatAPI. Existing opt-in and BytePlus custom endpoint controls apply. See the [official ModelArk guide](https://docs.byteplus.com/en/docs/modelark/seedance-2-6).
+- Shares the Seedance 2.5 input roles, mode constraints, native asset or relay delivery, and 30-image / 10-video / 10-audio limits. Reference clips have a combined 30-second limit for video and a separate 30-second limit for audio, enforced by ModelArk.
+- Output is 720p, 1080p, or 4K; neither 480p nor Draft is supported. MP4 and MOV are available; MP4 at 1080p and 4K uses 10-bit HEVC. Duration is Auto or 4–30 seconds.
+- Only Seedance 2.6 explicitly sets `omni_reference_task_type`: `reference` for reference modes, `edit` for video edit, and `extend` for video extend. Use distinct edit or extension wording in the prompt. Frame and edit/extend modes use Adaptive ratio, and edit uses Auto duration.
+- SVRouter sends the same gateway body as `sv-seedance-2.5`: `mode`, `images`/`audios`/`videos` and `metadata` (`genMode`, `ratio`, `duration`, `resolution`, `generate_audio`, `output_format`, `watermark: false`). The gateway sets `omni_reference_task_type` from the mode exactly like the direct BytePlus path, rejects 480p and Draft with a 400 before charging, and bills BytePlus list price on the returned tokens. Face-bearing references use the gateway asset flow, as on 2.5.
+
 ## Volcengine and BytePlus Seedance 2.5
 
 - Bragi model ID: `seedance-2.5`; Volcengine model ID: `doubao-seedance-2-5-260628`; BytePlus model ID: `dreamina-seedance-2-5-260628`.
@@ -209,6 +251,7 @@ Reference [APIMart Kling 4.0 long image](https://docs.apimart.ai/en/api-referenc
 - Never send `sequential_image_generation`: Pro and Flash reject it with `400 InvalidParameter`. Leaving it out is equivalent to `disabled` for Lite, 4.5 and 4.0. Streaming and web search are unsupported too.
 - `resolution` is `1K` / `1.5K` / `2K` (default `2K`). Explicit pixel sizes must stay within 921,600–4,624,220 total pixels. 1K and 1.5K use the documented Pro / Flash table in `SEEDREAM_SIZE_MAP`. The shared 2K row, which Lite and 4.5 also use, stays under the Pro / Flash ceiling. One map therefore works for custom `ep-` endpoint IDs without model detection.
 - Only Pro accepts `optimize_prompt_options.mode = fast`, exposed as the `optimizeMode` Speed param. Flash accepts only `standard` and returns `400` for `fast`. `standard` is the upstream default, so Bragi omits the field unless Fast is selected.
+- SVRouter offers both as `sv-seedream-5.0-pro` and `sv-seedream-5.0-flash` with the same sizes. It sends `optimize_prompt_options` only for Pro with Fast selected, which the gateway forwards. Reference images go through Bragi Relay. The gateway serves both synchronously from BytePlus, so there is no task ID to resume. Adding the route does not enable either model or change an existing active provider.
 - Every Seedream 5.x model returns JPEG unless `output_format` is set. The provider names the saved file after the returned bytes (`.jpg` / `.png`).
 - Layer decomposition (`layer_decomposition`, which returns a base image plus up to 16 layers) and transparent `background` output are not wired. They need multi-output canvas placement and alpha-only input validation.
 
@@ -306,3 +349,15 @@ Sources: [Wan 3.0 API](https://www.alibabacloud.com/help/en/model-studio/wan3-vi
 - References allow ten images, five videos totaling at most 30 seconds, three audio clips of 5–30 seconds each, and fifteen files overall. Editing requires one source video of at least three seconds and may add reference images; upstream trims beyond 30 seconds. Extension requires one source video plus at most one target last-frame image and returns the original followed by the new segment.
 - Probe local media metadata on an unattached element created with global `createEl`, not `Document.createEl` (which appends a new document root). Upload image/video/audio through Bragi Relay. Reject unsupported V3 controls and audio-off fields.
 - Run `npm run test:kling4` for offline coverage. `scripts/verify-kling4-live.mjs` is an explicit billable acceptance runner for a dedicated synthetic QA vault, and is deliberately excluded from `npm test`.
+
+## Muse Video 2.0 Ext (APIMart)
+
+Keep the opt-in catalog and API ID `muse-video-2-ext` separate from legacy `muse-video-ext`. Use explicit generation types: `text_to_video`, `first_frame` (one image), `first_last` (two images ordered opening then ending), and `reference` (1–10 images). Require a prompt in every mode, submit 4–30 whole seconds, use the 720p target, and accept Auto or the eight documented ratios. Audio defaults on; send the boolean `generate_audio`. Local image inputs use the same validated Bragi Relay path and 11 MiB combined original-file limit. Video, audio and PDF inputs, editing and extension are not exposed in Bragi. Use one idempotency key per submission and reuse the standard APIMart task poll. Do not change legacy request defaults.
+
+Source: [APIMart Muse Video 2.0 Ext API](https://docs.apimart.ai/en/api-reference/videos/muse-video-ext/generation).
+
+## PixVerse V7 (APIMart)
+
+The opt-in PixVerse V7 entry sends model ID pixverse-v7 to the existing async APIMart video endpoint. Text input requires a prompt and no media; first-frame sends exactly one image and follows its framing. Fusion accepts image, video, and audio references. Explicitly select reference-to-video to use one image as a reference rather than a first frame. Use @Image1, @Video1, and @Audio1 to address the ordered media. Fusion with images or video needs a prompt; audio-only Fusion does not. Auto omits the ratio and lets the provider choose the mode-specific default. Select 3–60 whole seconds, 480p through 2K, and optional output audio. Local references use the temporary Bragi Relay. Each clip must be at least 3 seconds and total at most 30 seconds per media type.
+
+Source: [APIMart PixVerse V7](https://docs.apimart.ai/en/api-reference/videos/pixverse-v7/generation).

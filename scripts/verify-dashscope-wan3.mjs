@@ -142,6 +142,24 @@ try {
 		model: 'happywan', input: { prompt: 'A blue paper boat' },
 		parameters: { reference_task_type: 'auto', resolution: '480P', ratio: '21:9', duration: 45, audio: false, watermark: false },
 	})
+	for (const resolution of ['480p', '720p', '1080p']) {
+		const result = await happy('A blue paper boat', { version: 'prime', resolution })
+		assert.equal(result.model, 'happywan-prime')
+		assert.equal(result.parameters.resolution, resolution.toUpperCase())
+		assert.equal(result.parameters.dynamic_range, undefined)
+	}
+	await assert.rejects(happy('A blue paper boat', { version: 'standard', resolution: '4k' }), /4K requires Prime/)
+	for (const [resolution, dynamicRange] of [['4k', 'sdr'], ['4k-hdr', 'hdr']]) {
+		assert.deepEqual(await happy('A blue paper boat', {
+			genMode: 'text-to-video', aspect_ratio: '16:9', resolution, duration: '2', generate_audio: 'false',
+		}), {
+			model: 'happywan-prime', input: { prompt: 'A blue paper boat' },
+			parameters: {
+				reference_task_type: 'auto', resolution: '4K', dynamic_range: dynamicRange, output_format: 'mp4',
+				ratio: '16:9', duration: 2, audio: false, watermark: false,
+			},
+		})
+	}
 	const frame = await happy('', { genMode: 'first-frame', refImages: [img], aspect_ratio: '16:9', duration: 'auto' })
 	assert.deepEqual(frame.input, { media: [{ type: 'first_frame', url: img }] })
 	assert.equal(frame.parameters.ratio, 'adaptive')

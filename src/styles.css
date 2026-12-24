@@ -7,7 +7,7 @@
  * (https://tailwindcss.com/docs/customizing-colors) as a reference — same
  * steps on the ladder, occasionally exact hex, sometimes a nearby custom value.
  *
- * Use Obsidian --color-accent for canvas edge hover/selection only.
+ * Use Obsidian --color-accent for local identity, keyboard focus and edge selection.
  *
  * Light · ref Tailwind neutral          Dark · ref Tailwind neutral
  * ─────────────────────────────         ─────────────────────────────
@@ -229,8 +229,7 @@
 }
 
 .canvas-node.bragi-generating .bragi-text-ref-strip,
-.canvas-node.bragi-generating .bragi-ref-strip,
-.canvas-node.bragi-generating .bragi-audio-ref-strip {
+.canvas-node.bragi-generating .bragi-ref-strip {
 	display: none;
 }
 
@@ -565,8 +564,7 @@
 }
 
 .canvas-node.bragi-generation-failed .bragi-text-ref-strip,
-.canvas-node.bragi-generation-failed .bragi-ref-strip,
-.canvas-node.bragi-generation-failed .bragi-audio-ref-strip {
+.canvas-node.bragi-generation-failed .bragi-ref-strip {
 	display: none;
 }
 
@@ -621,6 +619,16 @@
 .canvas-node-container.bragi-media-container {
 	background-color: transparent;
 	border-radius: 0;
+}
+
+/* Reuse rasterized pixels during a zoom. Drop the hint when the scale settles. */
+.canvas.bragi-media-zooming {
+	will-change: transform;
+}
+
+/* Keep handles, labels and interactive nodes on the live Canvas scale. */
+.canvas.bragi-media-zooming > .bragi-media-node:not(:hover, :focus-within, .is-selected, .is-focused, .bragi-inline-tool-target) > .bragi-media-container {
+	--zoom-multiplier: var(--bragi-media-zoom-multiplier);
 }
 
 .canvas-node-content.image-embed,
@@ -684,6 +692,191 @@
 	.canvas-node.bragi-media-node:hover .canvas-node-label {
 		color: var(--bragi-media-label-hover);
 	}
+}
+
+/* Canvas uses the inverse square root of the viewport scale for native labels. */
+:is(.bragi-media-node, .bragi-text-node) > button.bragi-info-button {
+	position: absolute;
+	top: 0;
+	right: 0;
+	z-index: calc(var(--layer-cover, 5) + 2);
+	transform-origin: top right;
+	transform: scale(calc(var(--zoom-multiplier, 1) * var(--zoom-multiplier, 1))) translate(-6px, 6px);
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: transparent;
+	box-shadow: none;
+	cursor: pointer;
+	opacity: 0;
+	pointer-events: none;
+}
+
+:is(.bragi-media-node, .bragi-text-node):is(:hover, :focus-within) > .bragi-info-button,
+:is(.bragi-media-node, .bragi-text-node) > .bragi-info-button[aria-describedby] {
+	opacity: 1;
+	pointer-events: auto;
+}
+
+/* Leave the audio player's top-right menu accessible at every zoom level. */
+.bragi-audio-node > button.bragi-info-button {
+	right: 41px;
+}
+
+.bragi-text-node.is-editing > .bragi-info-button,
+.bragi-inline-tool-mode .bragi-info-button {
+	display: none;
+}
+
+.bragi-info-button::before,
+.bragi-info-button::after {
+	content: "";
+	position: absolute;
+	inset: 2px;
+	background: var(--bragi-pano-bg);
+	border-radius: 50%;
+	opacity: 0.54;
+}
+
+.bragi-info-button::after {
+	inset: 7px;
+	opacity: 1;
+	background: #fafafa;
+	mask: var(--bragi-info-icon) center / 18px 18px no-repeat;
+}
+
+.bragi-info-button[aria-describedby]::before {
+	opacity: 0.78;
+}
+
+.bragi-info-button[aria-pressed="true"]::before,
+.bragi-info-button:focus-visible::before {
+	opacity: 0.85;
+	box-shadow: inset 0 0 0 1px #fafafa;
+}
+
+.bragi-info-tooltip {
+	position: absolute;
+	z-index: var(--layer-popover, 30);
+	left: var(--bragi-info-x);
+	top: var(--bragi-info-y);
+	width: min(200px, calc(100% - 12px));
+	max-height: calc(100% - 12px);
+	box-sizing: border-box;
+	padding: 10px 12px;
+	border-radius: 8px;
+	color: #fafafa;
+	background: var(--background-modifier-message);
+	box-shadow: var(--bragi-shadow-sm);
+	font: 400 12px/17px var(--font-interface);
+	pointer-events: auto;
+	user-select: text;
+}
+
+.bragi-info-tooltip.is-constrained {
+	overflow-y: auto;
+}
+
+.bragi-info-tooltip:not(.is-stacked)::before {
+	content: "";
+	position: absolute;
+	left: -6px;
+	top: var(--bragi-info-arrow-y);
+	width: 8.66px;
+	height: 3.75px;
+	background: inherit;
+	mask: var(--bragi-info-arrow) center / contain no-repeat;
+	transform: translateY(-50%) rotate(-90deg);
+}
+
+.bragi-info-tooltip.is-left::before {
+	left: auto;
+	right: -6px;
+	transform: translateY(-50%) rotate(90deg);
+}
+
+/* Bridge the small gap without intercepting the rest of the image. */
+.bragi-info-tooltip:not(.is-stacked)::after {
+	content: "";
+	position: absolute;
+	right: 100%;
+	top: calc(var(--bragi-info-arrow-y) - 16px);
+	width: 18px;
+	height: 32px;
+}
+
+.bragi-info-tooltip.is-left::after {
+	right: auto;
+	left: 100%;
+}
+
+.bragi-info-group {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.bragi-info-group + .bragi-info-group {
+	margin-top: 8px;
+	border-top: 1px solid rgb(250 250 250 / 22%);
+	padding-top: 8px;
+}
+
+.bragi-info-row {
+	display: flex;
+	gap: 12px;
+	justify-content: space-between;
+	align-items: center;
+}
+
+.bragi-info-row > :first-child {
+	flex: none;
+	opacity: 0.74;
+}
+
+.bragi-info-row > :last-child {
+	font-weight: 500;
+	text-align: right;
+	overflow-wrap: anywhere;
+}
+
+.bragi-info-row.is-date {
+	min-height: 19px;
+}
+
+.bragi-info-row.is-date > :first-child {
+	font-weight: 500;
+	opacity: 1;
+}
+
+.bragi-info-row.is-date > :last-child {
+	opacity: 0.76;
+	font-weight: 400;
+}
+
+.bragi-info-row.is-time {
+	min-height: 20px;
+}
+
+.bragi-info-row.is-time > :first-child {
+	opacity: 0.84;
+}
+
+.bragi-info-row.is-time > :last-child {
+	font: 500 13px/19px var(--font-monospace);
+	font-variant-numeric: tabular-nums;
+	white-space: pre-wrap;
+}
+
+.bragi-info-row.is-extended {
+	gap: 8px;
+	font-size: 11px;
+}
+
+.bragi-info-row.is-extended > :last-child {
+	font-size: inherit;
 }
 
 /* ── Bragi Canvas — Canvas Edge (connection lines) ──────────────────── */
@@ -994,6 +1187,10 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .bragi-c
 	transition: opacity 0.12s ease;
 }
 
+.bragi-inline-tool-mode .bragi-chrome,
+.bragi-inline-tool-mode .bragi-presence-layer,
+.bragi-annotation-mode .bragi-chrome,
+.bragi-annotation-mode .bragi-presence-layer,
 .bragi-inline-tool-mode .canvas-controls,
 .bragi-inline-tool-mode .canvas-card-menu:not(.bragi-canvas-menu),
 .bragi-annotation-mode .canvas-controls,
@@ -1124,20 +1321,587 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	flex-shrink: 0;
 }
 
-/* ── Bragi Canvas — Canvas Controls (right side) ─────────────────────── */
-
-/* Each control group: match the toolbar style */
-.canvas-control-group {
-	border-radius: 8px;
-	border: 1px solid var(--bragi-border);
-	box-shadow: var(--bragi-shadow-sm);
-	background: var(--bragi-surface);
+/* Canvas chrome. Inset borders keep the design's padding inside the given sizes. */
+.canvas-wrapper {
+	--bragi-topbar-height: 46px;
+	--bragi-topbar-inset: 16px;
+	--bragi-topbar-step: calc(var(--bragi-topbar-height) + 8px);
+	--bragi-below-topbar: calc(var(--bragi-topbar-inset) + var(--bragi-topbar-step));
+	--bragi-list-top: var(--bragi-below-topbar);
 }
 
-.canvas-control-group .clickable-icon,
-.canvas-control-group .canvas-control-item {
+.bragi-chrome .bragi-floating,
+.canvas-controls.bragi-view-controls {
+	box-sizing: border-box;
+	height: var(--bragi-topbar-height);
+	border: 0;
+	border-radius: 14px;
+	box-shadow: inset 0 0 0 1px var(--bragi-border), var(--bragi-shadow-sm);
+	background: var(--bragi-surface);
 	color: var(--bragi-text);
-	--icon-size: 20px;
+}
+
+.canvas-wrapper :is(.bragi-chrome, .bragi-view-controls) {
+	position: absolute;
+	display: flex;
+	align-items: center;
+	top: var(--bragi-topbar-inset);
+	font-size: 13px;
+	font-weight: 400;
+	cursor: default;
+}
+
+.canvas-wrapper .bragi-view-controls {
+	right: var(--bragi-topbar-inset);
+	bottom: auto;
+	flex-direction: row;
+	gap: 0;
+	/* 5 × 32 + 42 + 1 separator, with the same inset on all four sides. */
+	width: 217px;
+	padding: 7px;
+	pointer-events: auto;
+	z-index: var(--bragi-hand-layer, 10);
+}
+
+.bragi-view-controls .canvas-control-group {
+	display: contents;
+	pointer-events: auto;
+}
+
+.bragi-view-controls .canvas-control-item:not([data-bragi-control]) {
+	display: none;
+}
+
+.bragi-view-controls .canvas-control-item[data-bragi-control] {
+	--icon-size: 18px;
+	position: relative;
+	margin: 0;
+	pointer-events: auto;
+}
+
+/* Only the native button owns a click, never its replacement SVG. */
+.bragi-view-controls [data-bragi-control] svg { pointer-events: none; }
+
+.bragi-view-controls [data-bragi-control="undo"] { order: 1; }
+.bragi-view-controls [data-bragi-control="redo"] { order: 2; }
+.bragi-view-controls::before {
+	content: "";
+	order: 3;
+	width: 1px;
+	height: 16px;
+	background: var(--bragi-border);
+}
+.bragi-view-controls [data-bragi-control="zoom-out"] { order: 4; }
+.bragi-view-controls [data-bragi-control="reset"] {
+	order: 5;
+	font-size: 12px;
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+}
+.bragi-view-controls [data-bragi-control="zoom-in"] { order: 6; }
+.bragi-view-controls [data-bragi-control="zoom-fit"] { order: 7; }
+
+.bragi-chrome {
+	left: var(--bragi-topbar-inset);
+	gap: 8px;
+	z-index: var(--bragi-hand-layer, 11);
+	--icon-size: 18px;
+}
+
+.bragi-chrome button.bragi-chrome-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font: inherit;
+	font-weight: 400;
+	border: 0;
+	padding: 0;
+	color: inherit;
+	cursor: pointer;
+	--icon-size: 18px;
+}
+
+.bragi-chrome button.bragi-chrome-button:not(.bragi-floating) {
+	background-color: transparent;
+	box-shadow: none;
+}
+
+.bragi-chrome .bragi-file-trigger {
+	width: var(--bragi-topbar-height);
+}
+
+.bragi-people, .bragi-stack, .bragi-following, .bragi-avatar {
+	display: flex;
+	align-items: center;
+}
+
+.bragi-people {
+	position: relative;
+	padding: 0 8px;
+}
+
+.bragi-chrome .bragi-face {
+	height: 28px;
+	min-width: 28px;
+	border-radius: 50%;
+	outline: 1.5px solid var(--bragi-surface);
+	outline-offset: -1.5px;
+}
+
+.bragi-stack .bragi-face + .bragi-face { margin-left: -6px; }
+.bragi-stack .bragi-face:nth-child(1) { z-index: 5; }
+.bragi-stack .bragi-face:nth-child(2) { z-index: 4; }
+.bragi-stack .bragi-face:nth-child(3) { z-index: 3; }
+.bragi-stack .bragi-face:nth-child(4) { z-index: 2; }
+
+.bragi-chrome .bragi-stack button.bragi-overflow:not(.bragi-floating) {
+	background-color: var(--bragi-active);
+	color: var(--bragi-text-muted);
+	font-size: 11px;
+}
+
+.bragi-avatar {
+	width: 24px;
+	height: 24px;
+	border-radius: 50%;
+	justify-content: center;
+	color: var(--bragi-agent-ink, white);
+	background: var(--bragi-agent);
+}
+
+.bragi-avatar img { object-fit: contain; }
+
+.bragi-face .bragi-avatar { width: 25px; height: 25px; }
+:is(.bragi-chrome, .bragi-review-layer) .bragi-avatar :is(img, .svg-icon) {
+	width: 11px;
+	height: 11px;
+	max-width: 11px;
+	max-height: 11px;
+}
+.bragi-chrome .bragi-expand { width: 26px; height: 32px; }
+.bragi-chrome .bragi-stop-follow { width: 18px; height: 24px; color: var(--bragi-text-muted); }
+.bragi-following:empty { display: none; }
+.bragi-following:not(:empty) {
+	height: 16px;
+	gap: 6px;
+	padding: 0 6px 0 10px;
+	font-size: 12px;
+	border-left: 1px solid var(--bragi-border);
+	white-space: nowrap;
+}
+
+.bragi-following > span:first-child {
+	color: var(--bragi-agent);
+	--icon-size: 16px;
+}
+
+.bragi-chrome .bragi-chrome-menu {
+	position: absolute;
+	top: var(--bragi-topbar-step);
+	left: 0;
+	height: auto;
+	max-height: max(var(--bragi-topbar-height), calc(var(--bragi-board-height, 100vh) - var(--bragi-below-topbar) - 78px));
+	overflow: auto;
+	overscroll-behavior: contain;
+	z-index: 6;
+}
+
+.bragi-file-menu {
+	width: 206px;
+	max-width: calc(var(--bragi-board-width, 100vw) - 32px);
+	padding: 6px;
+}
+
+.bragi-chrome button.bragi-file-action {
+	display: flex;
+	justify-content: flex-start;
+	width: 100%;
+	height: 38px;
+	gap: 10px;
+	padding: 0 8px 0 10px;
+	border-radius: 8px;
+	white-space: nowrap;
+}
+
+.bragi-file-action > span:first-child,
+.bragi-following > span:first-child,
+.bragi-member-action > span:first-child {
+	display: inline-flex;
+}
+
+.bragi-file-divider {
+	height: 1px;
+	margin: 5px 8px;
+	background: var(--bragi-border);
+}
+
+.bragi-people-menu {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	width: 276px;
+	max-width: calc(var(--bragi-board-width, 100vw) - var(--bragi-below-topbar) - var(--bragi-topbar-inset));
+	padding: 8px;
+}
+
+.bragi-member {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 40px;
+	padding: 0 8px;
+}
+
+.bragi-member > span:nth-child(2) {
+	flex: 1;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.bragi-member-idle {
+	font-size: 12px;
+	font-weight: 400;
+	color: var(--bragi-text-muted);
+}
+
+.bragi-chrome .bragi-member button.bragi-member-action:not(.bragi-floating) {
+	font-size: 12px;
+	width: 66px;
+	height: 26px;
+	border-radius: 6px;
+	gap: 4px;
+	background-color: var(--bragi-surface-muted);
+	--icon-size: 14px;
+}
+
+.bragi-chrome .bragi-people-menu button.bragi-file-action {
+	min-height: 38px;
+	gap: 12px;
+	--icon-size: 18px;
+}
+
+.modal:is(.bragi-notes, .bragi-notes-discard) {
+	padding: 24px;
+	border: 0;
+	border-radius: 24px;
+	background-color: var(--bragi-surface);
+	color: var(--bragi-text);
+}
+
+.modal.bragi-notes {
+	width: min(648px, calc(100vw - 32px));
+	max-height: calc(100vh - 32px);
+}
+
+.bragi-notes .modal-close-button {
+	top: 18px;
+	right: 16px;
+}
+
+.bragi-notes .modal-header {
+	margin: 0 0 4px;
+	padding: 0;
+}
+
+.bragi-notes .modal-title {
+	font-size: 21px;
+	font-weight: 600;
+	line-height: 30px;
+	letter-spacing: -0.025em;
+}
+
+.bragi-notes .modal-content {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	min-height: 0;
+}
+
+.bragi-notes-subtitle {
+	font-size: 13px;
+	line-height: 20px;
+	color: var(--bragi-text-muted);
+}
+
+.bragi-notes-editor {
+	height: 320px;
+	min-height: 100px;
+	background: var(--bragi-hover);
+	border-radius: 12px;
+	overflow: hidden;
+	cursor: text;
+}
+
+.bragi-notes-editor .cm-editor {
+	height: 100%;
+	font-size: 15px;
+	background: transparent;
+}
+
+.bragi-notes-editor .cm-editor.cm-focused {
+	outline: none;
+}
+
+.bragi-notes-editor .cm-editor .cm-scroller {
+	overflow: auto;
+	overscroll-behavior: contain;
+	font-family: var(--font-interface);
+	line-height: 28px;
+}
+
+.bragi-notes-editor .cm-editor .cm-content {
+	padding: 18px 20px;
+	caret-color: var(--color-accent);
+}
+
+.bragi-notes-editor .cm-editor .cm-line {
+	padding: 0;
+}
+
+.bragi-notes-editor .bragi-notes-gap {
+	line-height: 20px;
+}
+
+.bragi-notes-editor .bragi-notes-heading {
+	font-size: 16px;
+	font-weight: 600;
+}
+
+.bragi-notes-editor .cm-editor .bragi-notes-bullet {
+	padding-inline-start: 20px;
+}
+
+.bragi-notes-editor .bragi-notes-bullet::before {
+	content: '•';
+	display: inline-block;
+	width: 20px;
+	margin-inline-start: -20px;
+	text-align: center;
+	color: var(--bragi-text-muted);
+}
+
+.bragi-notes-editor .cm-placeholder {
+	color: var(--bragi-text-muted);
+}
+
+.bragi-notes-actions {
+	display: flex;
+	gap: 8px;
+	align-items: center;
+	justify-content: flex-end;
+	min-height: 34px;
+}
+
+.bragi-notes-actions > span {
+	margin-right: auto;
+	font-size: 12px;
+	color: var(--bragi-text-muted);
+}
+
+.bragi-notes-actions button {
+	height: 30px;
+	padding: 0 12px;
+	font-size: 13px;
+	font-weight: 400;
+	box-shadow: none;
+	border: 0;
+	border-radius: 8px;
+}
+
+.bragi-notes-actions button:not(.bragi-notes-save, .mod-warning) {
+	background: transparent;
+	color: var(--bragi-text);
+}
+
+.bragi-notes-actions button:not(.bragi-notes-save, .mod-warning):hover {
+	background: var(--bragi-hover);
+}
+
+.bragi-notes-actions button.bragi-notes-save {
+	background: var(--bragi-accent);
+	color: var(--bragi-accent-text);
+}
+
+.bragi-notes-actions button.bragi-notes-save:disabled {
+	opacity: 0.35;
+}
+
+.bragi-notes-actions button.bragi-notes-save:enabled:hover {
+	background: var(--bragi-accent-hover);
+}
+
+.bragi-notes-actions button:focus-visible {
+	outline: 2px solid var(--color-accent);
+	outline-offset: 2px;
+}
+
+.bragi-notes-comparison:empty {
+	display: none;
+}
+
+.bragi-notes-comparison .bragi-notes-actions {
+	flex-wrap: wrap;
+}
+
+.bragi-notes-comparison pre {
+	max-height: 16vh;
+	overflow: auto;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	user-select: text;
+}
+
+.bragi-chrome button.bragi-chrome-button:is(:hover, :focus-visible, [aria-expanded="true"]) {
+	background-image: linear-gradient(var(--bragi-hover), var(--bragi-hover));
+}
+
+.bragi-chrome button.bragi-chrome-button:focus-visible {
+	outline: 2px solid var(--color-accent);
+}
+
+:is(.bragi-chrome, .bragi-review-layer) [data-agent], .bragi-presence-layer, .bragi-agent-marker {
+	--bragi-agent: var(--bragi-accent);
+	--bragi-agent-ink: var(--bragi-accent-text);
+}
+
+.bragi-avatar[data-agent="local"] { --bragi-agent: var(--color-accent); }
+.bragi-avatar[data-agent="chatgpt"] {
+	--bragi-agent: white;
+	box-shadow: inset 0 0 0 1px var(--bragi-border);
+}
+
+:is(.bragi-chrome, .bragi-review-layer) [data-agent="claude"], .bragi-presence-layer[data-agent="claude"], .bragi-agent-marker[data-agent="claude"] {
+	--bragi-agent: #bd471f;
+	--bragi-agent-ink: white;
+}
+
+:is(.bragi-chrome, .bragi-review-layer) [data-agent="codex"], .bragi-presence-layer[data-agent="codex"], .bragi-agent-marker[data-agent="codex"] {
+	--bragi-agent: #1d64c4;
+	--bragi-agent-ink: white;
+}
+
+:is(.bragi-chrome, .bragi-review-layer) [data-agent="grok"], .bragi-presence-layer[data-agent="grok"], .bragi-agent-marker[data-agent="grok"] {
+	--bragi-agent: #0e0e0e;
+	--bragi-agent-ink: white;
+}
+
+.theme-dark :is(.bragi-chrome, .bragi-presence-layer, .bragi-review-layer) [data-agent="claude"],
+.theme-dark .bragi-presence-layer[data-agent="claude"] {
+	--bragi-agent: #f8996c;
+	--bragi-agent-ink: #161616;
+}
+
+.theme-dark :is(.bragi-chrome, .bragi-presence-layer, .bragi-review-layer) [data-agent="codex"],
+.theme-dark .bragi-presence-layer[data-agent="codex"] {
+	--bragi-agent: #73b4ff;
+	--bragi-agent-ink: #161616;
+}
+
+.bragi-presence-layer {
+	position: absolute;
+	inset: 0;
+	z-index: 9;
+	overflow: hidden;
+	pointer-events: none;
+}
+
+.bragi-presence-layer[data-agent] {
+	box-shadow: inset 0 0 0 2px var(--bragi-agent);
+}
+
+.bragi-agent-marker {
+	position: absolute;
+	left: var(--focus-left);
+	top: var(--focus-top);
+	width: var(--focus-width);
+	height: var(--focus-height);
+}
+
+.bragi-agent-marker.is-node { box-shadow: inset 0 0 0 2px var(--bragi-agent); }
+
+.bragi-agent-pointer {
+	position: absolute;
+	left: var(--pointer-x);
+	top: var(--pointer-y);
+	--icon-size: 24px;
+}
+
+.bragi-agent-pointer .svg-icon {
+	margin: -4px;
+	color: white;
+}
+
+.bragi-agent-pointer .svg-icon path { fill: var(--bragi-agent); }
+
+.bragi-agent-pointer span {
+	position: absolute;
+	left: 16px;
+	top: 16px;
+	padding: 4px 8px;
+	border-radius: 4px;
+	font-size: 12px;
+	font-weight: 500;
+	line-height: 15px;
+	white-space: nowrap;
+	background: var(--bragi-agent);
+	color: var(--bragi-agent-ink);
+}
+
+.bragi-compact .bragi-following:not(:empty) {
+	position: absolute;
+	top: var(--bragi-topbar-step);
+	left: 0;
+	height: var(--bragi-topbar-height);
+	border: 1px solid var(--bragi-border);
+	border-radius: 14px;
+	box-shadow: var(--bragi-shadow-sm);
+	background: var(--bragi-surface);
+	max-width: calc(var(--bragi-board-width) - var(--bragi-below-topbar) - var(--bragi-topbar-inset));
+}
+
+.bragi-compact .bragi-following > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; }
+.canvas-wrapper.bragi-narrow {
+	--bragi-list-top: calc(var(--bragi-below-topbar) + var(--bragi-topbar-step));
+}
+.canvas-wrapper.bragi-narrow .bragi-view-controls { top: var(--bragi-below-topbar); }
+.bragi-narrow .bragi-following:not(:empty) { top: calc(2 * var(--bragi-topbar-step)); }
+.canvas-wrapper.bragi-compact:has(.bragi-following:not(:empty)) .bragi-review-layer {
+	--bragi-follow-offset: var(--bragi-topbar-step);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.bragi-chrome .bragi-chrome-menu { animation: bragi-menu-in 90ms ease-out; }
+	@keyframes bragi-menu-in {
+		from { opacity: 0; transform: translateY(-3px); }
+		to { opacity: 1; transform: translateY(0); }
+	}
+}
+
+.modal.bragi-about {
+	width: min(392px, 92vw);
+	padding: 20px;
+	border-radius: 14px;
+	background-color: var(--bragi-surface);
+	color: var(--bragi-text);
+}
+
+.bragi-about .modal-title { font-size: 14px; font-weight: 500; }
+.bragi-about .modal-title span { margin-left: 8px; }
+.bragi-about .modal-content p { font-size: 13px; line-height: 20px; margin: 18px 0 14px; }
+.bragi-about .modal-title span, .bragi-about-footer {
+	font-size: 12px;
+	color: var(--bragi-text-muted);
+	font-weight: 400;
+}
+.bragi-about-footer { display: flex; justify-content: space-between; }
+.bragi-about-footer a {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	--icon-size: 12px;
+	color: var(--bragi-text);
+	text-decoration: none;
 }
 
 
@@ -1154,12 +1918,36 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	pointer-events: auto;
 }
 
-.canvas-wrapper.bragi-canvas-hand-tool .canvas-card-menu {
-	z-index: var(--layer-modal);
+.canvas-card-menu.bragi-card-menu-ready {
+	box-sizing: border-box;
+	width: 362px;
+	height: 46px;
+	bottom: 16px;
+	max-width: calc(100% - 32px);
+	overflow-x: auto;
+	scrollbar-width: none;
+	--icon-size: 24px;
 }
 
+/* BC-48 inserts its mode button immediately after the hand. */
+.bragi-card-menu-ready [data-bragi-tool="hand"] + .bragi-tool-separator {
+	margin-left: calc(32px + var(--bragi-mode-gap, 10px));
+}
+
+.bragi-narrow .canvas-card-menu.bragi-card-menu-ready {
+	--bragi-mode-gap: clamp(2px, calc((var(--bragi-board-width) - 304px) / 9), 10px);
+	gap: var(--bragi-mode-gap);
+}
+
+.canvas-wrapper.bragi-canvas-hand-tool .canvas-card-menu {
+	z-index: var(--bragi-hand-layer, var(--layer-modal));
+}
+
+.canvas-controls.bragi-view-controls .canvas-control-item[data-bragi-control],
 .canvas-card-menu .canvas-card-menu-button {
 	color: var(--bragi-text);
+	background-color: transparent;
+	flex-shrink: 0;
 	display: inline-flex;
 	align-items: center;
 	justify-content: center;
@@ -1174,6 +1962,7 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	cursor: pointer;
 }
 
+.canvas-controls.bragi-view-controls .canvas-control-item[data-bragi-control]:hover,
 .canvas-card-menu .canvas-card-menu-button:hover {
 	background-color: var(--bragi-hover);
 	color: var(--bragi-text);
@@ -1181,6 +1970,7 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	box-shadow: none;
 }
 
+.canvas-controls.bragi-view-controls .canvas-control-item[data-bragi-control]:not(.is-disabled, [aria-disabled=true], :disabled):active,
 .canvas-card-menu .canvas-card-menu-button:active {
 	background-color: var(--bragi-active);
 	color: var(--bragi-text);
@@ -1212,11 +2002,31 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	}
 }
 
+.canvas-controls.bragi-view-controls .canvas-control-item[data-bragi-control] .svg-icon {
+	width: 18px;
+	height: 18px;
+	color: inherit;
+}
+
 .canvas-card-menu .canvas-card-menu-button .svg-icon {
 	width: 24px;
 	height: 24px;
 	color: inherit;
 }
+
+.canvas-controls.bragi-view-controls .canvas-control-item[data-bragi-control="reset"] {
+	width: 42px;
+}
+
+.canvas-controls.bragi-view-controls .canvas-control-item[data-bragi-control]:is(.is-disabled, .mod-disabled, [aria-disabled=true], [disabled], :disabled) {
+	cursor: default;
+	color: var(--bragi-text-faint);
+	opacity: 1;
+	background-color: transparent;
+	pointer-events: none;
+}
+
+.bragi-card-menu-ready .bragi-feature-icon { --icon-size: 24px; }
 
 .canvas-card-menu .canvas-card-menu-button.bragi-interaction-tool.is-active {
 	background-color: var(--bragi-accent);
@@ -1498,111 +2308,30 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	outline: 0;
 }
 
-/* Bragi Canvas — Upstream Audio Reference Strip */
-
-.bragi-audio-ref-strip {
-	display: flex;
-	gap: 8px;
-	padding: 5px 10px;
-	overflow-x: auto;
-	overflow-y: hidden;
-	scrollbar-width: thin;
-}
-
-.bragi-audio-ref-strip::-webkit-scrollbar {
-	height: 3px;
-}
-
-.bragi-audio-ref-strip::-webkit-scrollbar-thumb {
-	background: var(--bragi-border);
-	border-radius: 2px;
-}
-
-.bragi-audio-ref-wrapper {
-	position: relative;
-	flex-shrink: 0;
-	padding: 8px;
-	width: 100px;
-	border-radius: 6px;
-	background: var(--bragi-hover);
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	cursor: grab;
-}
-
-.theme-light .bragi-audio-ref-wrapper,
-.theme-light .bragi-text-ref-row {
-	background: var(--bragi-surface-muted);
-}
-
-.bragi-audio-ref-wrapper:active {
-	cursor: grabbing;
-}
-
-.bragi-audio-ref-wrapper.is-dragging {
-	opacity: 0.3;
-}
-
-.bragi-audio-ref-wrapper.drag-over {
-	transform: scale(1.1);
-	transition: transform 0.1s;
-}
-
-.bragi-audio-ref-label {
-	flex: 1;
-	font-size: 10px;
-	color: var(--bragi-text);
-	line-height: 1.2;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-/* Bragi Canvas — Upstream Text Reference Strip (inside text node) */
-
-/* When node has image or text refs, contentEl becomes a flex column:
-   strips keep natural height, markdown area takes remaining space */
+/* Connected media and text sit above the local Markdown editor. */
 .canvas-node.bragi-has-refs .canvas-node-content,
-.canvas-node.bragi-has-audio-refs .canvas-node-content,
 .canvas-node.bragi-has-text-refs .canvas-node-content {
 	display: flex;
 	flex-direction: column;
 	min-height: 0;
+	overflow-y: auto;
 }
 
-.canvas-node.bragi-has-refs .canvas-node-content > .bragi-ref-strip,
-.canvas-node.bragi-has-audio-refs .canvas-node-content > .bragi-audio-ref-strip,
-.canvas-node.bragi-has-text-refs .canvas-node-content > .bragi-text-ref-strip {
-	flex: 0 0 auto;
+.canvas-node .canvas-node-content > .bragi-ref-strip {
+	order: -2;
+	flex: none;
+	pointer-events: auto;
 }
 
-/* Strip order: audio → image → text (then markdown/editor) */
-.canvas-node .canvas-node-content > .bragi-audio-ref-strip { order: 1; }
-.canvas-node .canvas-node-content > .bragi-ref-strip { order: 2; }
-.canvas-node .canvas-node-content > .bragi-text-ref-strip { order: 3; }
-.canvas-node .canvas-node-content > .markdown-embed-content,
-.canvas-node .canvas-node-content > .markdown-preview-view,
-.canvas-node .canvas-node-content > .cm-editor { order: 4; }
-
-/* Give the topmost strip a bit more top padding for visual balance */
-.canvas-node.bragi-has-audio-refs .canvas-node-content > .bragi-audio-ref-strip,
-.canvas-node:not(.bragi-has-audio-refs) .canvas-node-content > .bragi-ref-strip,
-.canvas-node:not(.bragi-has-audio-refs):not(.bragi-has-refs) .canvas-node-content > .bragi-text-ref-strip {
-	padding-top: 10px;
+.canvas-node .canvas-node-content > .bragi-text-ref-strip {
+	order: -1;
+	flex: none;
+	pointer-events: auto;
 }
 
-.canvas-node.bragi-has-refs .canvas-node-content > .markdown-embed-content,
-.canvas-node.bragi-has-refs .canvas-node-content > .markdown-preview-view,
-.canvas-node.bragi-has-refs .canvas-node-content > .cm-editor,
-.canvas-node.bragi-has-audio-refs .canvas-node-content > .markdown-embed-content,
-.canvas-node.bragi-has-audio-refs .canvas-node-content > .markdown-preview-view,
-.canvas-node.bragi-has-audio-refs .canvas-node-content > .cm-editor,
-.canvas-node.bragi-has-text-refs .canvas-node-content > .markdown-embed-content,
-.canvas-node.bragi-has-text-refs .canvas-node-content > .markdown-preview-view,
-.canvas-node.bragi-has-text-refs .canvas-node-content > .cm-editor {
-	flex: 1 1 0;
-	min-height: 0;
+.canvas-node:is(.bragi-has-refs, .bragi-has-text-refs) .canvas-node-content > :is(.markdown-embed-content, .markdown-preview-view, .cm-editor) {
+	flex: 1 0 56px;
+	min-height: 56px;
 	overflow: auto;
 }
 
@@ -1610,124 +2339,240 @@ body.bragi-annotation-mode-active .canvas-wrapper.bragi-annotation-mode .canvas-
 	display: flex;
 	flex-direction: column;
 	gap: 4px;
-	padding: 5px 10px;
+	padding: 10px 10px 0;
+	max-height: 150px;
+	overflow-y: auto;
 }
 
 .bragi-text-ref-row {
+	position: relative;
+	user-select: none;
 	display: flex;
+	flex: none;
 	align-items: center;
-	gap: 6px;
-	padding: 8px;
+	gap: 8px;
+	padding: 7px 8px;
 	border-radius: 6px;
 	background: var(--bragi-hover);
-	cursor: default;
+	cursor: grab;
 }
 
-.bragi-text-ref-row.is-dragging { opacity: 0.3; }
-.bragi-text-ref-row.drag-over { outline: 1px solid var(--bragi-accent); }
+.theme-light .bragi-text-ref-row { background: var(--bragi-surface-muted); }
+.bragi-text-ref-row.drag-over { box-shadow: inset 0 0 0 1px var(--color-accent); }
 
-.bragi-text-ref-handle {
-	cursor: grab;
-	user-select: none;
-	opacity: 0.5;
-	font-size: 14px;
+.bragi-ref-leading {
+	display: flex;
+	align-items: center;
+	gap: 5px;
 	flex-shrink: 0;
+}
+
+.bragi-ref-badge {
+	display: grid;
+	place-items: center;
+	min-width: 18px;
+	height: 18px;
+	border-radius: 4px;
+	background: var(--background-primary);
+	color: var(--text-normal);
+	font-size: 11px;
+	font-weight: 500;
 	line-height: 1;
+	padding: 0 3px;
 }
 
 .bragi-text-ref-preview {
 	flex: 1;
-	white-space: nowrap;
+	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	font-size: 10px;
-	color: var(--bragi-text);
-}
-
-/* Bragi Canvas — Reference Image Strip (inside text node) */
-
-/* Node with refs: ensure enough height for strip + text */
-
-.canvas-node.bragi-has-refs .canvas-node-content {
-	min-height: 130px;
+	white-space: nowrap;
+	font-size: 12px;
+	line-height: 15px;
+	color: var(--text-normal);
 }
 
 .bragi-ref-strip {
 	display: flex;
-	gap: 4px;
-	padding: 5px 10px;
+	gap: 8px;
+	padding: 10px 10px 0;
 	overflow-x: auto;
 	overflow-y: hidden;
+	overscroll-behavior-x: contain;
 	scrollbar-width: thin;
 }
 
-.bragi-ref-strip::-webkit-scrollbar {
-	height: 3px;
-}
-
-.bragi-ref-strip::-webkit-scrollbar-thumb {
-	background: var(--bragi-border);
-	border-radius: 2px;
-}
+.bragi-ref-strip::-webkit-scrollbar { height: 3px; }
+.bragi-ref-strip::-webkit-scrollbar-thumb { background: var(--bragi-border); border-radius: 2px; }
 
 .bragi-ref-thumb-wrapper {
 	position: relative;
-	flex-shrink: 0;
+	width: 68px;
+	flex: none;
 	cursor: grab;
+	user-select: none;
 }
 
-.bragi-ref-thumb-wrapper:active {
-	cursor: grabbing;
+.bragi-ref-thumb-wrapper:active { cursor: grabbing; }
+.bragi-ref-strip .is-dragging,
+.bragi-text-ref-strip .is-dragging { z-index: 2; }
+.bragi-ref-strip .is-dragging > :not(.bragi-ref-floating),
+.bragi-text-ref-strip .is-dragging > :not(.bragi-ref-floating) { opacity: 0.3; }
+
+.is-dragging > .bragi-ref-floating {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 100%;
+	margin: 0;
+	transform: translate(var(--bragi-drag-x), var(--bragi-drag-y));
+	pointer-events: none;
+	opacity: 0.85;
+	box-shadow: var(--shadow-s);
 }
 
-.bragi-ref-thumb-wrapper.is-dragging {
-	opacity: 0.3;
+.bragi-ref-thumb-wrapper.is-before::before,
+.bragi-ref-thumb-wrapper.is-after::after {
+	content: "";
+	position: absolute;
+	top: 6px;
+	width: 2px;
+	height: 36px;
+	border-radius: 2px;
+	background: var(--color-accent);
 }
 
-.bragi-ref-thumb-wrapper.drag-over {
-	transform: scale(1.1);
-	transition: transform 0.1s;
+.bragi-ref-thumb-wrapper.is-before::before { left: -5px; }
+.bragi-ref-thumb-wrapper.is-after::after { right: -5px; }
+
+.bragi-ref-preview {
+	display: grid;
+	place-items: center;
+	position: relative;
+	overflow: hidden;
+	width: 68px;
+	height: 48px;
+	border-radius: 6px;
+	background: var(--bragi-placeholder-bg);
 }
 
 .bragi-ref-thumb {
-	width: 48px;
-	height: 48px;
-	border-radius: 6px;
-	object-fit: cover;
 	display: block;
+	width: 68px;
+	height: 48px;
+	object-fit: cover;
+	pointer-events: none;
 }
 
-.bragi-ref-badge {
-	position: absolute;
-	top: 3px;
-	left: 3px;
-	min-width: 14px;
-	height: 14px;
-	border-radius: 4px;
-	background: rgba(0, 0, 0, 0.1);
-	color: var(--bragi-accent-text);
+.bragi-ref-name {
+	display: block;
+	text-align: center;
+	color: var(--text-muted);
+	font-size: 11px;
+	font-weight: 500;
+	line-height: 14px;
+	margin-top: 4px;
+}
+
+.bragi-ref-message {
 	font-size: 10px;
+	color: var(--text-muted);
+}
+
+.bragi-ref-waveform {
+	display: block;
+	width: 60px;
+	height: 24px;
+	opacity: 0.75;
+}
+
+.bragi-ref-time {
+	position: absolute;
+	right: 4px;
+	bottom: 3px;
+	padding: 1px 4px;
+	border-radius: 4px;
+	background: var(--background-modifier-message);
+	color: #fafafa;
+	font-size: 10px;
+	line-height: 12px;
 	font-weight: 700;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	line-height: 1;
-	padding: 0 4px;
-	z-index: 1;
+	pointer-events: none;
 }
 
-/* Inline badge variant (used in audio + text rows — no absolute) */
-.bragi-ref-badge-inline {
-	position: static;
-	flex-shrink: 0;
+.bragi-ref-time.is-video::before {
+	content: "";
+	display: inline-block;
+	border-block: 4px solid transparent;
+	border-left: 6px solid currentColor;
+	margin-right: 3px;
 }
 
-/* Leading cluster: drag handle + index badge, tight 3px gap */
-.bragi-ref-leading {
-	display: flex;
-	align-items: center;
-	gap: 3px;
-	flex-shrink: 0;
+.bragi-ref-grip,
+.bragi-ref-thumb-wrapper > button.bragi-ref-remove {
+	position: absolute;
+	display: none;
+	top: 4px;
+	width: 18px;
+	height: 16px;
+	padding: 0;
+	border: 0;
+	border-radius: 4px;
+	box-shadow: none;
+	background: var(--background-modifier-message);
+	color: #fafafa;
+}
+
+.bragi-ref-grip { left: 4px; pointer-events: none; }
+.bragi-ref-thumb-wrapper > .bragi-ref-remove {
+	right: 4px;
+	cursor: pointer;
+}
+
+.bragi-ref-remove > svg.svg-icon {
+	width: 16px;
+	height: 16px;
+	stroke-width: 2.5px;
+}
+
+.bragi-ref-thumb-wrapper > button.bragi-ref-remove:is(:hover, :focus-visible) {
+	background: var(--color-accent);
+	color: var(--text-on-accent);
+}
+
+/* Hover takes precedence over the previous click selection. */
+.bragi-ref-strip:not(:has(.is-dragging)) > .bragi-ref-thumb-wrapper[tabindex]:hover,
+.bragi-ref-strip:not(:has(.is-dragging, .bragi-ref-thumb-wrapper:hover)) > .bragi-ref-thumb-wrapper[tabindex]:focus-within {
+	& > .bragi-ref-preview {
+		outline: 2px solid var(--color-accent);
+		outline-offset: -2px;
+	}
+
+	& > :is(.bragi-ref-grip, .bragi-ref-remove) {
+		display: grid;
+		place-items: center;
+	}
+}
+
+.bragi-ref-grip::before {
+	content: "";
+	width: 2px;
+	height: 2px;
+	border-radius: 50%;
+	transform: translateX(-2px);
+	background: currentColor;
+	box-shadow: 4px 0, 0 -4px, 4px -4px, 0 4px, 4px 4px;
+}
+
+.bragi-text-ref-handle {
+	content: "";
+	display: block;
+	width: 8px;
+	height: 12px;
+	background: radial-gradient(circle, currentColor 1px, transparent 1.2px) center / 4px 4px;
+	margin-inline: 3px;
+	color: var(--text-muted);
+	user-select: none;
 }
 
 /* ── Dark Mode Overrides ── */
@@ -3710,6 +4555,37 @@ button.bragi-remove-key {
 	align-items: center;
 }
 
+.bragi-mcp-settings > .setting-item,
+.bragi-mcp-settings .bragi-invitation {
+	background: color-mix(in srgb, var(--background-primary) 97%, var(--text-normal));
+	padding: 16px;
+	border: 0;
+	border-radius: 12px;
+	margin-bottom: 8px;
+}
+
+.bragi-mcp-settings .setting-item-control input {
+	width: min(160px, 30vw);
+}
+
+.bragi-mcp-settings input[aria-invalid="true"] { border-color: var(--bragi-danger); }
+.bragi-invitation .setting-item { padding: 0; border: 0; }
+.bragi-invitation button { gap: 6px; --icon-size: 16px; }
+.bragi-invitation textarea {
+	display: block;
+	margin-top: 12px;
+	padding: 10px 12px;
+	width: 100%;
+	min-height: 56px;
+	resize: vertical;
+	border: 0;
+	box-shadow: none;
+	background: var(--background-primary);
+	color: var(--bragi-text);
+	font: 12px/18px var(--font-interface);
+	user-select: text;
+}
+
 .bragi-cleanup-files ul {
 	max-height: 220px;
 	overflow: auto;
@@ -3718,4 +4594,575 @@ button.bragi-remove-key {
 
 .bragi-provider-eye .svg-icon {
 	pointer-events: none;
+}
+
+/* Canvas reviews. Screen-space overlays stay outside the transformed node layer. */
+.canvas-wrapper[data-bragi-comment-active="true"]:not(.bragi-inline-tool-mode, .bragi-annotation-mode, .is-dragging, [data-bragi-media-gesture]),
+.canvas-wrapper[data-bragi-comment-active="true"]:not(.bragi-inline-tool-mode, .bragi-annotation-mode, .is-dragging, [data-bragi-media-gesture])
+	:is(.canvas-background, .canvas:not(.is-connecting), .canvas:not(.is-connecting) .canvas-node:not(.is-editing),
+		.canvas:not(.is-connecting) .canvas-node:not(.is-editing) :is(.canvas-node-container, .canvas-node-content, .canvas-group-label, .markdown-preview-view, img, video, audio, .internal-embed)):not([contenteditable=true]) {
+	cursor: var(--bragi-comment-cursor, crosshair);
+}
+
+.bragi-review-layer {
+	container-type: size;
+	position: absolute;
+	inset: 0;
+	z-index: 8;
+	overflow: hidden;
+	pointer-events: none;
+	color: var(--bragi-text);
+	font: 400 13px/18px var(--font-interface);
+}
+
+:is(.bragi-inline-tool-mode, .bragi-annotation-mode) .bragi-review-layer,
+:is(.bragi-inline-tool-mode, .bragi-annotation-mode) .canvas-node > :is(.bragi-review-caption, .bragi-review-caption-input),
+.canvas-node > button.bragi-review-caption[hidden],
+.bragi-review-layer [hidden],
+.bragi-review-panel.is-confirming > :not(.bragi-review-header, .bragi-review-confirm),
+.bragi-review-panel.is-confirming .bragi-review-header .bragi-review-control:first-of-type {
+	display: none;
+}
+
+.bragi-review-layer > *,
+.bragi-review-scene > * {
+	position: absolute;
+	top: 0;
+	left: 0;
+	box-sizing: border-box;
+	pointer-events: auto;
+}
+
+.bragi-review-layer > .bragi-review-scene {
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+}
+
+.bragi-review-layer button {
+	background: transparent;
+	color: inherit;
+	box-shadow: none;
+	border: none;
+	cursor: pointer;
+	padding: 0;
+	height: auto;
+	font: inherit;
+	text-align: start;
+}
+
+.canvas-card-menu :where(button.bragi-review-tool) {
+	background: transparent;
+}
+
+.canvas-card-menu .bragi-review-tool {
+	width: 32px;
+	height: 32px;
+}
+
+.bragi-review-bubble {
+	display: block;
+	width: 24px;
+	height: 24px;
+	background: currentColor;
+	mask: var(--bragi-comment-icon) center no-repeat;
+}
+
+.bragi-review-layer :is(button, input, textarea):focus-visible {
+	outline: 2px solid var(--color-accent);
+	outline-offset: 1px;
+}
+
+.bragi-review-layer button:disabled {
+	cursor: default;
+}
+
+.bragi-review-layer :is(.bragi-review-control, .bragi-review-item):hover {
+	background: var(--bragi-hover);
+}
+
+.bragi-review-layer button.bragi-review-title:is(:hover, :active, :focus) {
+	background: transparent;
+	box-shadow: none;
+}
+
+.bragi-review-peek,
+.bragi-review-panel,
+.bragi-review-hint,
+.bragi-review-list {
+	width: min(336px, calc(100% - 12px));
+	background: var(--bragi-surface);
+	border: 1px solid var(--bragi-border);
+	border-radius: var(--bragi-canvas-floating-radius, 14px);
+	box-shadow: var(--bragi-shadow-sm);
+	overflow: hidden;
+	z-index: 3;
+}
+
+.bragi-review-hint {
+	top: auto;
+	bottom: 80px;
+	left: 50%;
+	transform: translateX(-50%);
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	width: max-content;
+	padding: 10px 12px 10px 8px;
+	font-size: 12px;
+	font-weight: 500;
+	pointer-events: none;
+}
+
+.bragi-review-key {
+	color: var(--text-muted);
+	font-size: 11px;
+	font-weight: 400;
+}
+
+.bragi-review-list {
+	top: calc(var(--bragi-list-top) + var(--bragi-follow-offset, 0px));
+	left: auto;
+	right: 16px;
+	max-width: calc(100% - 24px);
+	transition: width 100ms ease-out;
+}
+
+.bragi-review-list.is-collapsed {
+	width: var(--bragi-list-width);
+}
+
+.bragi-review-layer button.bragi-review-title,
+.bragi-review-header {
+	display: flex;
+	width: 100%;
+	align-items: center;
+}
+
+.bragi-review-header {
+	font-size: 14px;
+	font-weight: 500;
+}
+
+.bragi-review-layer .bragi-review-title {
+	box-sizing: border-box;
+	height: calc(var(--bragi-topbar-height) - 2px);
+	padding: 0 12px 0 15px;
+	gap: 8px;
+	font-size: 13px;
+	font-weight: 400;
+}
+
+.bragi-review-label {
+	flex: 1;
+}
+
+.bragi-review-chevron {
+	display: flex;
+	color: var(--bragi-text-muted);
+	transform: rotate(180deg);
+	transition: transform 100ms ease-out;
+}
+
+.bragi-review-count {
+	color: var(--bragi-text-muted);
+	font-size: 12px;
+	font-weight: 400;
+	font-variant-numeric: tabular-nums;
+}
+
+.bragi-review-title .bragi-review-label { flex: none; }
+.bragi-review-title .bragi-review-count { margin-right: auto; }
+.bragi-review-list.is-collapsed .bragi-review-count { display: none; }
+.bragi-review-list.is-collapsed .bragi-review-label { flex: 1; }
+
+.bragi-review-layer .bragi-review-sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+.bragi-review-people {
+	display: none;
+}
+
+.bragi-review-list.is-collapsed .bragi-review-chevron {
+	transform: none;
+}
+
+.bragi-review-list.is-collapsed .bragi-review-people:not(:empty) {
+	display: flex;
+}
+
+.bragi-review-rows {
+	max-height: max(0px, calc(100cqh - var(--bragi-list-top) - var(--bragi-follow-offset, 0px) - var(--bragi-topbar-height) - 78px));
+	interpolate-size: allow-keywords;
+	height: auto;
+	overflow: auto;
+	overscroll-behavior: contain;
+	transition: height 100ms ease-out, opacity 100ms ease-out, visibility 100ms;
+}
+
+.bragi-review-rows:not(:empty) { padding-inline: 6px; }
+.bragi-review-rows:not(:empty)::after {
+	content: "";
+	display: block;
+	height: 6px;
+}
+
+.bragi-review-list.is-collapsed .bragi-review-rows {
+	height: 0;
+	opacity: 0;
+	visibility: hidden;
+}
+
+.bragi-review-empty {
+	display: grid;
+	place-content: center;
+	text-align: center;
+	height: 96px;
+	gap: 6px;
+}
+
+.bragi-review-layer .bragi-review-item {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 4px;
+	width: 100%;
+	padding: 10px;
+	border-radius: 8px;
+	box-sizing: border-box;
+	transition: background-color 90ms ease-out;
+}
+
+.bragi-review-layer .bragi-review-item[aria-current=true] {
+	background: var(--bragi-active);
+}
+
+.bragi-review-author {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 28px;
+	font-weight: 500;
+}
+
+.bragi-review-name,
+.bragi-review-preview,
+.bragi-review-status,
+.bragi-review-layer .bragi-review-option,
+.canvas-node > .bragi-review-caption {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.bragi-review-preview,
+.bragi-review-status,
+.bragi-review-message {
+	padding-left: 32px;
+}
+
+.bragi-review-date,
+.bragi-review-status,
+.bragi-review-warning {
+	font-size: 12px;
+	font-weight: 400;
+	color: var(--bragi-text-muted);
+}
+
+.bragi-review-overflow {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	width: 24px;
+	height: 24px;
+	border-radius: 50%;
+}
+
+.bragi-review-people > * {
+	flex: none;
+	margin-left: -5px;
+	box-shadow: 0 0 0 1px var(--bragi-surface);
+}
+
+.bragi-review-people .bragi-review-overflow {
+	background: var(--bragi-edge-default);
+	color: var(--bragi-text);
+	font-size: 11px;
+}
+
+.bragi-review-layer .svg-icon {
+	width: 16px;
+	height: 16px;
+}
+
+.bragi-review-layer .bragi-review-marker {
+	z-index: 2;
+	display: grid;
+	place-items: center;
+	width: 36px;
+	height: 36px;
+	border-radius: 50% 50% 50% 2px;
+	background: white;
+	border: 1px solid var(--bragi-border);
+	box-shadow: var(--bragi-shadow-md);
+}
+
+.bragi-review-marker .bragi-review-avatar {
+	width: 26px;
+	height: 26px;
+	pointer-events: none;
+}
+
+.bragi-review-marker.is-quiet:not(:hover) .bragi-review-avatar {
+	opacity: 0.55;
+}
+
+.bragi-review-layer .bragi-review-marker[aria-expanded=true] {
+	z-index: 4;
+}
+
+.bragi-review-layer .bragi-review-peek {
+	display: grid;
+	gap: 4px;
+	grid-template-columns: minmax(0, 1fr);
+	width: min(272px, calc(100% - 12px));
+	padding: 10px 12px 12px;
+	pointer-events: none;
+	z-index: 5;
+}
+
+.bragi-review-peek .bragi-review-preview {
+	white-space: normal;
+	overflow-wrap: anywhere;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	.bragi-review-panel:not([hidden]), .bragi-review-peek, .bragi-review-list {
+		animation: bragi-review-open 110ms ease-out;
+	}
+	@keyframes bragi-review-open {
+		from { opacity: 0; translate: 0 3px; }
+		to { opacity: 1; translate: 0 0; }
+	}
+	/* Scaling the translated button scales its entire screen offset and
+	   moves the pointer out of the hit area. Only animate its content. */
+	.bragi-review-marker .bragi-review-avatar {
+		transition: scale 100ms ease-out;
+	}
+	.bragi-review-marker:is(:hover, :focus-visible) .bragi-review-avatar {
+		scale: 1.06;
+	}
+}
+
+.bragi-review-outline {
+	border: 2px solid var(--bragi-agent);
+	pointer-events: none;
+}
+
+.bragi-review-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	max-height: max(120px, calc(100% - var(--bragi-list-top) - var(--bragi-follow-offset, 0px) - 78px));
+	padding: 10px 15px 15px;
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+
+.bragi-review-layer .bragi-review-control {
+	display: grid;
+	place-items: center;
+	width: 28px;
+	height: 28px;
+	border-radius: 6px;
+	color: var(--bragi-text-muted);
+}
+
+.bragi-review-author > .bragi-review-control {
+	margin-left: auto;
+}
+
+.bragi-review-history {
+	min-height: 28px;
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+
+.bragi-review-message {
+	user-select: text;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	margin-top: 4px;
+}
+
+.bragi-review-message + .bragi-review-author {
+	margin-top: 10px;
+}
+
+.bragi-review-options:not(:empty) {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 6px 8px;
+	margin-left: 32px;
+}
+
+.bragi-review-options:empty {
+	display: none;
+}
+
+.bragi-review-options.is-vertical,
+.bragi-review-warning {
+	grid-template-columns: minmax(0, 1fr);
+	grid-column: 1 / -1;
+}
+
+.bragi-review-layer .bragi-review-option {
+	display: block;
+	background: var(--bragi-surface-muted);
+	padding: 0 12px;
+	height: 34px;
+	border-radius: 8px;
+	font-size: 12px;
+	font-weight: 500;
+}
+
+.bragi-review-option:not(:disabled):hover,
+.bragi-review-option[aria-pressed="true"] {
+	box-shadow: inset 0 0 0 1px var(--bragi-agent);
+}
+
+.bragi-review-composer {
+	background: var(--bragi-surface-muted);
+	border-radius: 12px;
+	display: flex;
+	align-items: end;
+	padding: 8px 8px 8px 14px;
+	gap: 8px;
+}
+
+.bragi-review-composer textarea.bragi-review-editor {
+	flex: 1;
+	min-width: 0;
+	margin: 3px 0;
+	padding: 0;
+	min-height: 18px;
+	max-height: 72px;
+	line-height: 18px;
+	font: inherit;
+	resize: none;
+	background: transparent;
+	border: none;
+	box-shadow: none;
+	outline: none;
+	overflow-y: auto;
+}
+
+.bragi-review-layer .bragi-review-send {
+	display: grid;
+	place-items: center;
+	width: 24px;
+	height: 24px;
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+	border-radius: 50%;
+}
+
+.bragi-review-send:disabled {
+	background: color-mix(in srgb, var(--bragi-accent) 18%, transparent);
+}
+
+.bragi-review-explain {
+	margin: 10px 0 16px;
+}
+
+.bragi-review-actions {
+	display: flex;
+	justify-content: end;
+	gap: 8px;
+}
+
+.bragi-review-actions button {
+	height: 30px;
+	padding: 0 14px;
+	background: var(--bragi-surface-muted);
+	border-radius: 8px;
+	font-size: 12px;
+}
+
+.bragi-review-actions .bragi-review-delete {
+	color: var(--bragi-danger);
+	background: color-mix(in srgb, var(--bragi-danger) 12%, transparent);
+}
+
+/* The node owns pan and drag. Cancel just its zoom to keep text legible. */
+.canvas-node > button.bragi-review-caption,
+.canvas-node > input.bragi-review-caption-input {
+	--bragi-caption-scale: calc(var(--zoom-multiplier, 1) * var(--zoom-multiplier, 1));
+	position: absolute;
+	transform-origin: top left;
+	transform: scale(var(--bragi-caption-scale));
+	top: calc(10px * var(--bragi-caption-scale));
+	left: calc(10px * var(--bragi-caption-scale));
+	z-index: 3;
+	display: block;
+	box-sizing: border-box;
+	height: 24px;
+	max-width: 160px;
+	width: max-content;
+	padding: 0 8px;
+	background: var(--bragi-surface);
+	border-radius: 6px;
+	border: none;
+	box-shadow: none;
+	color: var(--bragi-text);
+	font-family: var(--font-interface);
+	font-size: 12px;
+	font-weight: 400;
+	line-height: 16px;
+}
+
+.canvas-node > button.bragi-review-caption {
+	cursor: pointer;
+	text-align: start;
+}
+
+.canvas-node > :is(button.bragi-review-caption, input.bragi-review-caption-input).is-audio {
+	/* Keep the label above the waveform as the audio controls shrink. */
+	--bragi-caption-scale: min(1, calc(var(--zoom-multiplier, 1) * var(--zoom-multiplier, 1)));
+	left: calc(12px * var(--bragi-caption-scale));
+	background: var(--bragi-surface-muted);
+}
+
+/* Center the compact caption on the same 17px line as More. */
+.canvas-node > :is(button.bragi-review-caption, input.bragi-review-caption-input).is-compact-audio {
+	top: calc(5px * var(--bragi-caption-scale));
+}
+
+.canvas-node > .bragi-review-caption.is-empty {
+	color: var(--bragi-text-muted);
+}
+
+.canvas-node > input.bragi-review-caption-input:focus {
+	field-sizing: content;
+	width: auto;
+	min-width: 48px;
+	outline: none;
+	caret-color: var(--color-accent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.bragi-review-layer :is(.bragi-review-list, .bragi-review-rows, .bragi-review-chevron, .bragi-review-item),
+	.canvas-controls.bragi-view-controls .canvas-control-item[data-bragi-control],
+	.canvas-card-menu .canvas-card-menu-button {
+		transition: none;
+	}
 }

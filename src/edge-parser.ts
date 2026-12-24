@@ -1,14 +1,23 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access -- Obsidian Canvas internals and provider payloads are runtime-shaped data that this plugin narrows at use sites. */
-import type { Canvas, CanvasNode } from './types/canvas-internal'
+import type { Canvas, CanvasEdge, CanvasNode } from './types/canvas-internal'
 import type { App } from 'obsidian'
+import { orderMedia, type MediaReference, type MediaSource } from './media-references'
 
 export interface UpstreamInputs {
+	mediaRefs?: MediaReference[]  // mixed row in display order
 	prompts: string[]        // text from upstream text/note nodes
 	images: string[]         // vault-relative file paths of upstream images
 	videos: string[]         // vault-relative file paths of upstream videos
 	audios: string[]         // vault-relative file paths of upstream audio files
 	pdfs: string[]           // vault-relative file paths of upstream PDF files
 	otherFiles?: string[]    // connected files outside the recognized input formats
+}
+
+/** Keep display and disconnection on the same directed input edges. */
+export function isInputEdge(edge: CanvasEdge, node: CanvasNode): boolean {
+	if (edge.to.node.id !== node.id) return false
+	const data = edge.getData?.() ?? edge
+	return (data.toEnd ?? 'arrow') === 'arrow' && data.fromEnd !== 'arrow'
 }
 
 /**
@@ -24,21 +33,11 @@ export function getUpstreamInputs(canvas: Canvas, node: CanvasNode): UpstreamInp
 		pdfs: [],
 	}
 
-	const edges = canvas.getEdgesForNode(node)
-	if (!edges) return result
+	const sources: MediaSource[] = []
+	const edges = canvas.getEdgesForNode(node) ?? []
 
 	for (const edge of edges) {
-		// Only edges pointing TO this node with a unidirectional arrow (→)
-		// Skip nondirectional (—) and bidirectional (↔) edges
-		if (edge.to.node.id !== node.id) continue
-
-		const edgeData = edge.getData?.() || edge
-		const toEnd = edgeData.toEnd ?? 'arrow'  // default is arrow
-		const fromEnd = edgeData.fromEnd ?? 'none'
-
-		// Must have arrow pointing TO this node, and NOT arrow from this node (that would be bidirectional)
-		if (toEnd !== 'arrow') continue
-		if (fromEnd === 'arrow') continue  // bidirectional = not a directed input
+		if (!isInputEdge(edge, node)) continue
 
 		const sourceNode = edge.from.node
 		const sourceData = sourceNode.getData()
@@ -48,7 +47,7 @@ export function getUpstreamInputs(canvas: Canvas, node: CanvasNode): UpstreamInp
 			const text = sourceNode.text?.trim()
 			if (text) result.prompts.push(text)
 		} else if (sourceData.type === 'file') {
-			const filePath = sourceData.file || ''
+			const filePath: string = sourceData.file || ''
 
 			if (/\.md$/i.test(filePath)) {
 				// Note node — will need to read file content later (async)
@@ -57,17 +56,23 @@ export function getUpstreamInputs(canvas: Canvas, node: CanvasNode): UpstreamInp
 			} else if (/\.pdf$/i.test(filePath)) {
 				result.pdfs.push(filePath)
 			} else if (/\.(png|jpg|jpeg|webp|gif)$/i.test(filePath)) {
-				result.images.push(filePath)
+				sources.push({ kind: 'image', path: filePath })
 			} else if (/\.(mp4|mov|webm)$/i.test(filePath)) {
-				result.videos.push(filePath)
+				sources.push({ kind: 'video', path: filePath })
 			} else if (/\.(mp3|wav|m4a|mp4|aac|flac|ogg|opus)$/i.test(filePath)) {
-				result.audios.push(filePath)
+				sources.push({ kind: 'audio', path: filePath })
 			} else {
 				(result.otherFiles ??= []).push(filePath)
 			}
 		}
 	}
 
+	result.mediaRefs = orderMedia(sources, node.getData())
+	for (const ref of result.mediaRefs) {
+		if (ref.kind === 'image') result.images.push(ref.path)
+		else if (ref.kind === 'video') result.videos.push(ref.path)
+		else result.audios.push(ref.path)
+	}
 	return result
 }
 

@@ -4,8 +4,8 @@ import { flux2Klein9b } from './flux'
 import { nanoBananaPro, nanoBanana2, nanoBanana3 } from './nano-banana'
 import { seedream55, seedream5Pro, seedream5Flash, seedream5, seedream5Lite, seedream45 } from './seedream'
 import { seedAudio15 } from './seed-audio'
-import { seedance25, seedance25Flash, seedance2, seedance2Fast, seedance2Mini } from './seedance'
-import { kling4, kling3, klingOmni3, kling26 } from './kling'
+import { seedance25, seedance25Flash, seedance26, seedance2, seedance2Fast, seedance2Mini } from './seedance'
+import { kling45Preview, kling4, kling3, klingOmni3, kling26 } from './kling'
 import { klingLongImage } from './kling-long-image'
 import { happyHorse11 } from './happyhorse'
 import { happywan } from './happywan'
@@ -21,7 +21,8 @@ import { viduQ4 } from './vidu'
 import { fastH3Omni } from './fast-h3-omni'
 import { magi2 } from './magi-2'
 import { museImage } from './muse-image'
-import { museVideo } from './muse-video'
+import { pixverseV7 } from './pixverse'
+import { museVideo, museVideo2 } from './muse-video'
 import { wandVegaModels } from './wand-vega'
 import {
 	elevenLabsTTS,
@@ -63,11 +64,13 @@ export const ALL_MODELS: ModelConfig[] = [
 	zImageSpicy,
 	qwenImageEditSpicy,
 	// Video
+	seedance26,
 	seedance25,
 	seedance25Flash,
 	seedance2,
 	seedance2Fast,
 	seedance2Mini,
+	kling45Preview,
 	kling4,
 	kling3,
 	klingOmni3,
@@ -85,6 +88,8 @@ export const ALL_MODELS: ModelConfig[] = [
 	magi2,
 	omniFlashExt,
 	museVideo,
+	pixverseV7,
+	museVideo2,
 	...wandVegaModels,
 	// Text
 	claudeOpus47,

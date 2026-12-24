@@ -143,7 +143,7 @@ function snapshotViewport(canvas: Canvas): CanvasViewportSnapshot {
 	return snapshot
 }
 
-function animateViewportTo(canvas: Canvas, x: number, y: number, zoom: number): CanvasViewportTarget | null {
+export function animateViewportTo(canvas: Canvas, x: number, y: number, zoom: number): CanvasViewportTarget | null {
 	const internals = canvas as CanvasViewportInternals
 	if (typeof internals.markViewportChanged !== 'function') return null
 	internals.tx = x
@@ -156,7 +156,7 @@ function animateViewportTo(canvas: Canvas, x: number, y: number, zoom: number): 
 	return { x, y, zoom, scale: resolveViewportScale(zoom, internals.scale) }
 }
 
-function readViewport(canvas: Canvas): CanvasViewportTarget | null {
+export function readViewport(canvas: Canvas): CanvasViewportTarget | null {
 	const internals = canvas as CanvasViewportInternals
 	if (
 		typeof internals.x !== 'number'
@@ -262,7 +262,7 @@ function isLogarithmicZoom(viewport: Pick<CanvasViewportTarget, 'zoom' | 'scale'
 	return Math.abs(Math.log2(viewport.scale) - viewport.zoom) <= 0.05
 }
 
-function scaleToZoom(scale: number, reference: Pick<CanvasViewportTarget, 'zoom' | 'scale'> | null): number {
+export function scaleToZoom(scale: number, reference: Pick<CanvasViewportTarget, 'zoom' | 'scale'> | null): number {
 	const safeScale = Math.max(0.001, scale)
 	if (!reference || isLogarithmicZoom(reference)) return Math.log2(safeScale)
 	if (reference.zoom > 0 && Math.abs(reference.scale - reference.zoom) <= Math.max(0.02, reference.scale * 0.05)) {
@@ -362,11 +362,11 @@ function measureInlineToolbarHeight(canvas: Canvas): number {
 function measureTopChromeOverlap(wrapper: HTMLElement): number {
 	const wrapperRect = wrapper.getBoundingClientRect()
 	let overlap = 0
-	for (const el of activeDocument.querySelectorAll<HTMLElement>('.workspace-tab-header-container, .view-header, .titlebar')) {
+	for (const el of wrapper.ownerDocument.querySelectorAll<HTMLElement>('.workspace-tab-header-container, .view-header, .titlebar')) {
 		const rect = el.getBoundingClientRect()
 		if (rect.width <= 0 || rect.height <= 0) continue
 		const intersectsHorizontally = rect.right > wrapperRect.left && rect.left < wrapperRect.right
-		if (!intersectsHorizontally || rect.bottom <= wrapperRect.top) continue
+		if (!intersectsHorizontally || rect.bottom <= wrapperRect.top || rect.top > wrapperRect.top) continue
 		overlap = Math.max(overlap, rect.bottom - wrapperRect.top)
 	}
 	return Math.max(0, overlap)
@@ -396,6 +396,8 @@ function measureBottomChromeTop(wrapper: HTMLElement, visibleRect: ScreenRect): 
 type ToolbarMetrics = {
 	topReserve: number
 	bottomReserve: number
+	leftReserve?: number
+	rightReserve?: number
 }
 
 function calculateSafeScreenRect(
@@ -414,8 +416,8 @@ function calculateSafeScreenRect(
 		? visibleRect.bottom - focusOptions.bottomMarginPx
 		: visibleRect.bottom - INLINE_TOOL_BOTTOM_GAP_PX - metrics.bottomReserve
 	const bottom = Math.min(viewportBottom, bottomChromeTop - INLINE_TOOL_BOTTOM_GAP_PX)
-	const left = visibleRect.left + sideMargin
-	const right = visibleRect.right - sideMargin
+	const left = visibleRect.left + sideMargin + (metrics.leftReserve ?? 0)
+	const right = visibleRect.right - sideMargin - (metrics.rightReserve ?? 0)
 	return screenRectFromBounds(
 		Math.min(left, right - 1),
 		Math.min(top, bottom - 1),
@@ -424,12 +426,37 @@ function calculateSafeScreenRect(
 	)
 }
 
+/** A frame borrows the inline tool's safe area, but never enters editing mode or changes selection. */
+export function focusFrameViewport(canvas: Canvas, node: CanvasNode): (() => void) | null {
+	const wrapper = canvas.wrapperEl
+	if (!wrapper || !readViewport(canvas) || !canvas.markViewportChanged) return null
+	const before = snapshotViewport(canvas)
+	const menu = measureElementHeight(getSelectionMenuEl(canvas))
+	const title = measureElementHeight(node.nodeEl.querySelector('.canvas-group-label'))
+	const top = menu + title + 2 * NODE_TOOLBAR_GAP
+	const metrics = { topReserve: top, bottomReserve: 0, leftReserve: 0, rightReserve: 0 }
+	const bounds = getVisibleViewportRect(wrapper)
+	for (const el of wrapper.querySelectorAll<HTMLElement>('[data-bragi-viewport-edge], .canvas-controls')) {
+		const rect = el.getBoundingClientRect()
+		if (!rect.width || !rect.height) continue
+		const edge = el.dataset.bragiViewportEdge
+		if (edge === 'left') metrics.leftReserve = Math.max(metrics.leftReserve, rect.right - bounds.left)
+		else if (edge === 'right') metrics.rightReserve = Math.max(metrics.rightReserve, bounds.right - rect.left)
+		else if (edge === 'bottom') metrics.bottomReserve = Math.max(metrics.bottomReserve, bounds.bottom - rect.top)
+		else if (rect.top < bounds.top + top) metrics.topReserve = Math.max(metrics.topReserve, rect.bottom - bounds.top + top)
+	}
+	const target = calculateFocusTarget(canvas, node, wrapper, undefined, metrics, true)
+	animateViewportTo(canvas, target.x, target.y, target.zoom)
+	return () => { restoreViewport(canvas, before) }
+}
+
 function calculateFocusTarget(
 	canvas: Canvas,
 	node: CanvasNode,
 	wrapper: HTMLElement,
 	focusOptions: CanvasInlineToolFocusOptions | undefined,
 	metrics: ToolbarMetrics,
+	fitFrame = false,
 ): CanvasViewportTarget {
 	const bbox = getNodeBBox(node)
 	const wrapperRect = wrapper.getBoundingClientRect()
@@ -441,7 +468,8 @@ function calculateFocusTarget(
 	const paddedSafeWidth = Math.max(1, safeRect.width - INLINE_TOOL_RENDERED_FIT_PADDING_PX * 2)
 	const paddedSafeHeight = Math.max(1, safeRect.height - INLINE_TOOL_RENDERED_FIT_PADDING_PX * 2)
 	const fitScale = Math.min(maxScale, paddedSafeWidth / targetGeometry.width, paddedSafeHeight / targetGeometry.height)
-	const scale = Math.max(zoomToScale(MIN_INLINE_TOOL_ZOOM, current), fitScale)
+	// The inline editor's minimum zoom would crop large groups.
+	const scale = fitFrame ? fitScale : Math.max(zoomToScale(MIN_INLINE_TOOL_ZOOM, current), fitScale)
 	const zoom = scaleToZoom(scale, current)
 	const wrapperCenter = {
 		x: wrapperRect.left + wrapperRect.width / 2,

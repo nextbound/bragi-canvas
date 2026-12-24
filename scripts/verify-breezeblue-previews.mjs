@@ -4,10 +4,12 @@ import ts from 'typescript'
 import { testRuntime } from './test-runtime.mjs'
 
 const { module: runtime, cleanup } = await testRuntime(`
+export { generationRequest, completedFiles } from './src/generation-info';
 export { BreezeBlueProvider, buildBreezeBluePreviewRequest, testBreezeBlueConnection } from './src/providers/breezeblue';
 export { breezeVoiceDesign } from './src/models/audio';
 export { migrateSettings, CURRENT_SETTINGS_SCHEMA_VERSION } from './src/settings-migrations';
 export { getEnabledModels } from './src/models';
+export { replacePlaceholderWithFiles } from './src/canvas-ops';
 export { createMcpToolRegistry } from './src/mcp-tool-registry';
 `)
 
@@ -84,20 +86,13 @@ try {
 	assert.deepEqual(exposed.params.find(param => param.id === 'preview_count').options.map(option => option.value), ['1', '2', '3'])
 
 	// Execute the real canvas replacement without DOM overlays to verify all outputs and collision handling.
-	const canvasSource = await readFile('src/canvas-ops.ts', 'utf8')
-	const canvasAst = ts.createSourceFile('canvas-ops.ts', canvasSource, ts.ScriptTarget.Latest, true)
-	const geometryNames = new Set(['livePlaceholder', 'findFreePosition', 'replacePlaceholderWithFile', 'replacePlaceholderWithFiles'])
-	const geometryFunctions = canvasAst.statements.filter(node => ts.isFunctionDeclaration(node) && geometryNames.has(node.name?.text)).map(node => node.getText(canvasAst).replace(/^export /, '')).join('\n')
-	const geometryCode = ts.transpileModule(geometryFunctions, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
-	let nextId = 0
-	const replaceFiles = new Function('generateId', 'detachGeneratingOverlay', 'PLACEMENT_GAP', 'PLACEMENT_RADIUS', `${geometryCode}; return replacePlaceholderWithFiles`)(() => `output-${nextId++}`, () => {}, 20, 20)
 	const sourceNode = { id: 'source' }
 	const placeholderData = { id: 'pending', type: 'text', text: '', x: 450, y: 0, width: 400, height: 200 }
 	const placeholder = { id: 'pending', getData: () => placeholderData }
 	let data = { nodes: [{ id: 'source', type: 'text', x: 0, y: 0, width: 400, height: 200 }, placeholderData, { id: 'obstacle', type: 'text', x: 450, y: 220, width: 400, height: 200 }], edges: [{ id: 'pending-edge', fromNode: 'source', toNode: 'pending' }] }
 	const canvas = { nodes: new Map([[placeholder.id, placeholder]]), getData: () => data, removeNode: node => { data = { nodes: data.nodes.filter(item => item.id !== node.id), edges: data.edges.filter(edge => edge.toNode !== node.id) } }, importData: next => { data = next }, requestSave: async () => {} }
 	const stalePlaceholder = { ...placeholder, getData: () => ({ ...placeholderData, x: 9999, y: 9999 }) }
-	replaceFiles(canvas, stalePlaceholder, ['one.wav', 'two.wav', 'three.wav'], sourceNode)
+	runtime.replacePlaceholderWithFiles(canvas, stalePlaceholder, ['one.wav', 'two.wav', 'three.wav'], sourceNode)
 	const outputs = data.nodes.filter(node => node.type === 'file')
 	assert.deepEqual(outputs.map(node => node.file), ['one.wav', 'two.wav', 'three.wav'])
 	assert.equal(outputs[0].x, placeholderData.x)
@@ -120,6 +115,7 @@ try {
 	const generated = []
 	let previewCalls = 0
 	const deps = {
+		generationRequest: runtime.generationRequest, completedFiles: runtime.completedFiles,
 		HAPPYWAN_ID: 'happywan',
 		getProvider: () => ({ makeAudio: () => ({ generateVoicePreviews: async input => { previewCalls++; assert.equal(input.voicePrompt, description); assert.equal(input.previewText, script); assert.equal(input.previewCount, '3'); return { filePaths: ['one.wav', 'two.wav', 'three.wav'] } }, generateAudio: () => assert.fail('Preview mode must not call TTS'), designVoice: () => assert.fail('Preview mode must not create a saved voice') }) }),
 		getOrderedImages: () => [], getOrderedAudios: () => [], setGeneratingStatus: () => {}, replacePlaceholderWithFiles: (...args) => { applied = args },
@@ -138,7 +134,12 @@ try {
 	await subject.runSingleGeneration(sourceNode, result, canvas, placeholder, script, { images: [], audios: [], videos: [], pdfs: [] }, ['Wrong description', description], 'source.canvas', '_bragi/assets')
 	assert.equal(previewCalls, 1)
 	assert.deepEqual(generated.map(([path]) => path), ['one.wav', 'two.wav', 'three.wav'])
-	assert.deepEqual(applied[2], ['one.wav', 'two.wav', 'three.wav'])
+	assert.deepEqual(applied[2].map(item => item.file), ['one.wav', 'two.wav', 'three.wav'])
+	for (const item of applied[2]) {
+		assert.equal(item.bragiGenModelName, breezeVoiceDesign.name)
+		assert.equal(item.bragiGenerationProvider, result.activeProvider)
+		assert.ok(item.bragiGenReceivedAt >= item.bragiGenSentAt)
+	}
 	let submittedPrompt
 	subject.runSingleGeneration = async (...args) => { submittedPrompt = args[4] }
 	await subject.startSingleGeneration(sourceNode, result)

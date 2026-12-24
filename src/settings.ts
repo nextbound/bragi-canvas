@@ -9,6 +9,7 @@ import { getProvider, PROVIDERS } from './providers/registry'
 import { AddProviderModal } from './ui/add-provider-modal'
 import { AddModelModal, MODEL_TYPES } from './ui/add-model-modal'
 import { ModelIdModal } from './ui/model-id-modal'
+import { renderInvitation } from './ui/mcp-invitation'
 import { settingsIconButton, settingsSearch, settingsTabs, showAnchoredMenu } from './ui/settings-controls'
 import { exportProviderCredentials, readProviderCredentials } from './provider-credentials'
 import { cleanUnusedAssets, findUnusedAssets, formatAssetSize, unusedAssetSummary, type UnusedAsset } from './unused-assets'
@@ -80,6 +81,7 @@ export interface BragiSettings {
 			fal: string
 			pika: string
 			higgsfield: string
+			sandai: string
 		minimax: string
 		mureka: string
 		sonilo: string
@@ -100,6 +102,7 @@ export interface BragiSettings {
 		dashscopeBaseUrl: string
 		svnewapi: string
 		svnewapiBaseUrl: string
+		beatapi: string
 	}
 
 	// Per-model preferences
@@ -160,6 +163,7 @@ export const DEFAULT_SETTINGS: BragiSettings = {
 			fal: '',
 			pika: '',
 			higgsfield: '',
+			sandai: '',
 		minimax: '',
 		mureka: '',
 		sonilo: '',
@@ -180,6 +184,7 @@ export const DEFAULT_SETTINGS: BragiSettings = {
 		dashscopeBaseUrl: 'https://dashscope.aliyuncs.com/api/v1',
 		svnewapi: '',
 		svnewapiBaseUrl: '',
+		beatapi: '',
 	},
 	modelPrefs: {},
 	providerModelPrefs: {},
@@ -220,6 +225,14 @@ export class BragiSettingTab extends PluginSettingTab {
 		this.renderSettings()
 	}
 
+	showMcp(): void {
+		this.activeTab = 'mcp'
+		this.app.setting.open()
+		this.app.setting.openTabById(this.plugin.manifest.id)
+		this.renderSettings()
+		this.containerEl.scrollTop = 0
+	}
+
 	showModels(model?: ModelConfig): void {
 		this.activeTab = 'models'
 		if (model) {
@@ -242,6 +255,7 @@ export class BragiSettingTab extends PluginSettingTab {
 		const renderPane = () => {
 			content.empty()
 			content.toggleClass('bragi-settings-native-rows', this.activeTab === 'general' || this.activeTab === 'mcp')
+			content.toggleClass('bragi-mcp-settings', this.activeTab === 'mcp')
 			switch (this.activeTab) {
 				case 'general': this.renderGeneral(content); break
 				case 'keys': this.renderProvidersSection(content); break
@@ -292,39 +306,54 @@ export class BragiSettingTab extends PluginSettingTab {
 
 	private renderMcp(containerEl: HTMLElement): void {
 		new Setting(containerEl)
-			.setName('Enable mcp server')
-			.setDesc('Allow clients to control canvas operations through the mcp protocol')
+			.setName('Enable MCP server')
+			.setDesc('Let trusted local agents read and edit your canvases.')
 			.addToggle(toggle => toggle
 				.setValue(this.plugin.settings.mcpEnabled)
 				.onChange((v) => {
 					void (async () => {
 						this.plugin.settings.mcpEnabled = v
+						update(this.plugin.settings.mcpPort, v)
 						await this.plugin.saveSettings()
+						if (this.plugin.settings.mcpEnabled !== v) return
 						if (v) this.plugin.startMcpServer()
 						else this.plugin.stopMcpServer()
 					})()
 				}))
 
 		new Setting(containerEl)
-			.setName('Mcp port')
-			.setDesc('Localhost port for mcp server (requires restart)')
+			.setName('MCP port')
+			.setDesc('Restart the server after changing the port.')
 			.addText(text => text
 				.setValue(String(this.plugin.settings.mcpPort))
 				.onChange((v) => {
-					void (async () => {
-						const port = parseInt(v, 10)
-						if (!isNaN(port) && port > 0 && port < 65536) {
-							this.plugin.settings.mcpPort = port
-							await this.plugin.saveSettings()
-						}
-					})()
+					const port = Number(v)
+					const valid = /^\d+$/.test(v) && port > 0 && port < 65536
+					text.inputEl.setAttribute('aria-invalid', String(!valid))
+					if (!valid) return
+					this.plugin.settings.mcpPort = port
+					update(port, this.plugin.settings.mcpEnabled)
+					void this.plugin.saveSettings()
 				}))
 
 		new Setting(containerEl)
-			.setName('Mcp access token')
-			.setDesc('Optional. When set, clients must send "Authorization: Bearer <token>" on every request. Leave blank for open localhost access.')
+			.setName('MCP access token')
+			.setDesc('Optional. Configure it separately in your agent. The prompt never includes it. Without a token, any local client can connect.')
 			.addText(text => {
 				text.inputEl.type = 'password'
+				const eye = text.inputEl.parentElement?.createEl('button', { cls: 'clickable-icon', attr: { type: 'button' } })
+				if (eye) {
+					const sync = () => {
+						const hidden = text.inputEl.type === 'password'
+						setIcon(eye, hidden ? 'eye-off' : 'eye')
+						eye.setAttribute('aria-label', hidden ? 'Show token' : 'Hide token')
+					}
+					sync()
+					eye.addEventListener('click', () => {
+						text.inputEl.type = text.inputEl.type === 'password' ? 'text' : 'password'
+						sync()
+					})
+				}
 				text.setPlaceholder('Leave blank to disable auth')
 					.setValue(this.plugin.settings.mcpToken)
 					.onChange((v) => {
@@ -333,8 +362,9 @@ export class BragiSettingTab extends PluginSettingTab {
 							await this.plugin.saveSettings()
 						})()
 					})
-		})
-
+			})
+		const update = renderInvitation(containerEl)
+		update(this.plugin.settings.mcpPort, this.plugin.settings.mcpEnabled)
 	}
 
 	private renderCloudStorageSection(containerEl: HTMLElement): void {

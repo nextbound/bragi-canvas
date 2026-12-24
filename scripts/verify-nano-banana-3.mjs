@@ -99,7 +99,7 @@ try {
 		modelOrder: { image: [] }, apiModelIdOverrides: {}, generatedAssets: [], knownCanvases: [],
 	}
 	const plugin = new BragiCanvas()
-	Object.assign(plugin, { app, settings, saveData: async () => {} })
+	Object.assign(plugin, { app, settings, manifest: { version: '1.66.0' }, saveData: async () => {} })
 	let completion
 	const runSingle = plugin.runSingleGeneration.bind(plugin)
 	plugin.runSingleGeneration = (...args) => { completion = runSingle(...args); return completion }
@@ -127,7 +127,7 @@ try {
 	assert.equal(listed.provider, 'gemini')
 	assert.deepEqual(listed.modes, ['text-to-image'])
 	assert.deepEqual(listed.params.map(param => [param.id, param.default, param.options.map(option => option.value)]), [
-		['aspectRatio', '1:1', ratios], ['imageSize', '1K', sizes],
+		['aspectRatio', '1:1', ratios], ['imageSize', '1K', sizes], ['background', 'auto', ['auto', 'transparent']],
 	])
 
 	async function runCanvas(params, expectedBody, expectedBytes, extension) {
@@ -144,6 +144,12 @@ try {
 		const output = canvas.getData().nodes.filter(node => !previousNodes.has(node.id))
 		assert.equal(output.length, 1)
 		assert.equal(output[0].type, 'file')
+		assert.equal(output[0].bragiGenModelName, model.name)
+		assert.equal(output[0].bragiGenerationProvider, 'gemini')
+		assert.equal(output[0].bragiGenVersion, '1.66.0')
+		assert.ok(output[0].bragiGenReceivedAt >= output[0].bragiGenSentAt)
+		assert.deepEqual(Object.keys(output[0]).filter(k => k.startsWith('bragi')).sort(),
+			['bragiGenModelName', 'bragiGenReceivedAt', 'bragiGenSentAt', 'bragiGenVersion', 'bragiGenerationProvider'])
 		assert.ok(output[0].file.endsWith(`.${extension}`))
 		assert.deepEqual(writes.slice(previousWrites), [{ path: output[0].file, bytes: expectedBytes }])
 		assert.ok(canvas.getData().edges.some(edge => edge.fromNode === source.id && edge.toNode === output[0].id))
@@ -196,6 +202,16 @@ try {
 			assert.deepEqual(writes.at(-1), { path: output.filePath, bytes: jpeg })
 		}
 	}
+
+	response = result(inlineData('image/jpeg', jpeg), inlineData('image/png', png))
+	const transparentBody = body('1:1', '1K')
+	transparentBody.generationConfig.imageConfig.background = 'TRANSPARENT'
+	await runCanvas({ background: 'transparent' }, transparentBody, png, 'png')
+	await runCanvas({ background: 'auto' }, body('1:1', '1K'), jpeg, 'jpg')
+	await assert.rejects(() => generate({ ...args, params: { background: 'opaque' } }), /Select Auto or Transparent/)
+	await assert.rejects(() => provider.generateImage(prompt, { modelId: apiId, background: 'opaque' }), /Select Auto or Transparent/)
+	response = result(inlineData('image/jpeg', jpeg))
+	await assert.rejects(() => provider.generateImage(prompt, { modelId: apiId, background: 'transparent' }), /returned no PNG/)
 
 	const writesBeforeMissingFinal = writes.length
 	response = { status: 200, json: { candidates: [{ finishReason: 'IMAGE_SAFETY', content: { parts: [thought, preview] } }] } }

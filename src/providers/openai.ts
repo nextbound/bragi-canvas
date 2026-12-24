@@ -33,8 +33,8 @@ export class OpenAIProvider implements ImageProvider {
 			b64 = await this.generate(modelId, prompt, size, quality)
 		}
 
-		const imageData = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
 		const timestamp = Date.now()
+		const imageData = Uint8Array.from(atob(b64), c => c.charCodeAt(0))
 		const fileName = `img_${timestamp}.png`
 		const filePath = `${this.outputDir}/${fileName}`
 
@@ -44,7 +44,7 @@ export class OpenAIProvider implements ImageProvider {
 		}
 		await adapter.writeBinary(filePath, imageData.buffer)
 
-		return { filePath }
+		return { filePath, receivedAt: timestamp }
 	}
 
 	private async generate(modelId: string, prompt: string, size: string, quality: string): Promise<string> {
