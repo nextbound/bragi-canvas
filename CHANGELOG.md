@@ -7,6 +7,10 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 - Add BeatAPI as an opt-in provider for Seedance 2.6 and Seedream 5.5 with resumable video and image tasks.
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.76.3 — 2026-12-23
+
+- Use Seedream 5.0 Pro and Seedream 5.0 Flash through SVRouter, with the same sizes and reference images as BytePlus. Pro keeps its Standard / Fast speed choice. Connecting SVRouter does not enable either model or change your current provider.
+
 ## 1.76.2 — 2026-12-22
 
 - Resume any APIMart image task that returns a task ID. After ten minutes of checking, Bragi pauses and keeps the original task available across restarts. Choose **Resume checking** to continue without paying for another generation.

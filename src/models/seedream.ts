@@ -59,7 +59,7 @@ export const seedream55: ModelConfig = {
  * only Pro accepts the `fast` prompt-optimization mode, so each is its own
  * catalog entry rather than a variant switch. Both Volcengine and BytePlus accept
  * a custom inference endpoint (`ep-...`) in place of the model ID, so the ID is
- * editable on both providers.
+ * editable on both providers. SVRouter uses fixed gateway model IDs.
  */
 export const seedream5Pro: ModelConfig = {
 	id: 'seedream-5.0-pro',
@@ -68,6 +68,7 @@ export const seedream5Pro: ModelConfig = {
 	supportedProviders: {
 		bytedance: { apiModelId: 'doubao-seedream-5-0-pro-260628', editableApiModelId: true },
 		byteplus: { apiModelId: 'dola-seedream-5-0-pro-260628', editableApiModelId: true },
+		svnewapi: { apiModelId: 'sv-seedream-5.0-pro' },
 	},
 	modes: ['text-to-image'],
 	params: [
@@ -106,6 +107,7 @@ export const seedream5Flash: ModelConfig = {
 	supportedProviders: {
 		bytedance: { apiModelId: 'doubao-seedream-5-0-flash-260915', editableApiModelId: true },
 		byteplus: { apiModelId: 'dola-seedream-5-0-flash-260915', editableApiModelId: true },
+		svnewapi: { apiModelId: 'sv-seedream-5.0-flash' },
 	},
 	modes: ['text-to-image'],
 	params: [
