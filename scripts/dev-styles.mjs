@@ -1,9 +1,9 @@
 import { copyFileSync, existsSync, readFileSync, watch } from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { bundleStyles, styleSources } from './canvas-styles.mjs'
 
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const srcCss = path.join(pluginRoot, 'src/styles.css')
 const rootCss = path.join(pluginRoot, 'styles.css')
 const configPath = path.join(pluginRoot, '.dev-vault-plugin')
 
@@ -21,8 +21,8 @@ function readVaultPluginDir() {
 }
 
 function syncStyles(vaultDir) {
-	copyFileSync(srcCss, rootCss)
-	copyFileSync(srcCss, path.join(vaultDir, 'styles.css'))
+	bundleStyles()
+	copyFileSync(rootCss, path.join(vaultDir, 'styles.css'))
 	console.log(`[dev:styles] synced ${new Date().toLocaleTimeString()}`)
 }
 
@@ -32,8 +32,8 @@ if (!existsSync(vaultDir)) {
 }
 
 syncStyles(vaultDir)
-watch(srcCss, () => syncStyles(vaultDir))
+for (const source of styleSources) watch(source, () => syncStyles(vaultDir))
 
 console.log('[dev:styles] watching src/styles.css')
 console.log(`[dev:styles] vault plugin: ${vaultDir}`)
-console.log('[dev:styles] edit src/styles.css to copy it into the dev vault plugin folder')
+console.log('[dev:styles] edit the source stylesheets to sync the dev vault plugin folder')

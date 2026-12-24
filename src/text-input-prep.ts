@@ -111,7 +111,7 @@ export async function prepareTextInputs(
 
 	const refImages: string[] = []
 	if (textInputKindSupported(capability, 'image')) {
-		const imagePaths = getOrderedImages(canvas, node)
+		const imagePaths = upstream.mediaRefs ? upstream.images : getOrderedImages(canvas, node)
 		for (const imgPath of imagePaths) {
 			const ext = getFileExtension(imgPath, 'png')
 			const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : `image/${ext}`
@@ -140,7 +140,7 @@ export async function prepareTextInputs(
 
 	const refAudios: string[] = []
 	if (textInputKindSupported(capability, 'audio')) {
-		for (const audioPath of [...new Set(getOrderedAudios(canvas, node))]) {
+		for (const audioPath of upstream.mediaRefs ? upstream.audios : getOrderedAudios(canvas, node)) {
 			refAudios.push(await prepareMediaRef(ctx, audioPath, audioMimeType(audioPath), 'mp3'))
 		}
 	}

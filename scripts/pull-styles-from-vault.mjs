@@ -1,4 +1,5 @@
-import { copyFileSync, existsSync, readFileSync } from 'fs'
+import { existsSync, readFileSync } from 'fs'
+import { unpackStyles } from './canvas-styles.mjs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
@@ -21,6 +22,5 @@ if (!existsSync(vaultCss)) {
 	throw new Error(`Missing ${vaultCss}`)
 }
 
-copyFileSync(vaultCss, path.join(pluginRoot, 'src/styles.css'))
-copyFileSync(vaultCss, path.join(pluginRoot, 'styles.css'))
-console.log('[pull:styles] copied vault styles.css → src/styles.css + styles.css')
+unpackStyles(vaultCss)
+console.log('[pull:styles] restored source stylesheets and rebuilt styles.css')

@@ -47,7 +47,7 @@ export class LumaProvider implements ImageProvider {
 			await adapter.mkdir(this.outputDir)
 		}
 		await adapter.writeBinary(filePath, bytes.arrayBuffer)
-		return { filePath }
+		return { filePath, receivedAt: timestamp }
 	}
 
 	private async text2img(prompt: string, aspectRatio: string): Promise<string> {

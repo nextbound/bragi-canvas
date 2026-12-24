@@ -114,7 +114,7 @@ export class FalImageProvider implements ImageProvider {
 		}
 
 		await adapter.writeBinary(filePath, outputBytes)
-		return { filePath }
+		return { filePath, receivedAt: timestamp }
 	}
 }
 

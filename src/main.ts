@@ -8,26 +8,31 @@ import { validateSandAiInputs } from './providers/sandai'
 import { buildApimartSeedanceRequest, getApimartSeedanceModel } from './providers/apimart-seedance-payload'
 import { buildApimartViduRequest } from './providers/apimart-vidu-payload'
 import { buildApimartMuseImageRequest } from './providers/apimart-muse-image-payload'
-import { buildApimartMuseVideoRequest } from './providers/apimart-muse-video-payload'
+import { buildApimartPixverseRequest, validatePixverseDurations } from './providers/apimart-pixverse-payload'
+import { buildApimartMuseVideoRequest, buildApimartMuseVideo2Request } from './providers/apimart-muse-video-payload'
 import { prepareMuseReferenceImages } from './muse-references'
 import { MUSE_IMAGE_ID } from './models/muse-image'
 import { nanoBanana3 } from './models/nano-banana'
 import { getNanoBanana3ImageConfig } from './providers/gemini'
 import { resolveWan30ApiModelId } from './providers/wan30-variant'
-import type { AllCanvasNodeData, CanvasEdgeData } from 'obsidian/canvas'
+import type { CanvasEdgeData } from 'obsidian/canvas'
 import { errorMessage, withTimeout } from './task-errors'
 import type { CanvasView } from './types/canvas-internal'
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access -- Obsidian Canvas internals and provider payloads are runtime-shaped data that this plugin narrows at use sites. */
-import { Plugin, Notice, requestUrl, Menu, Modal, Setting, normalizePath } from 'obsidian'
+import { Plugin, Notice, requestUrl, Menu, Modal, Setting, normalizePath, View } from 'obsidian'
 import { BragiSettings, DEFAULT_SETTINGS, BragiSettingTab, type GeneratedAssetRecord } from './settings'
 import { migrateSettings } from './settings-migrations'
 import { uploadPreparedRef, uploadRef } from './providers/upload'
 import { prepareReferenceUpload, sniffImageMime } from './providers/image-upload-prep'
 import { getProvider } from './providers/registry'
+import { generationRequest, completedFiles } from './generation-info'
 import { getConnectedConfiguredProviderIds, getRefDelivery, resolveApiModelId } from './provider-model-prefs'
-import { TaskQueue, type TaskSnapshot } from './task-queue'
-import { setGeneratingStatus, getCanvasFromNode, createPlaceholderNode, replacePlaceholderWithFile, replacePlaceholderWithFiles, markNodeFailed, duplicateWithConnections, computeOutputSize, readAspectRatio, sweepInterruptedPlaceholders, rehydrateFailedPlaceholders, stopGeneratingTicker } from './canvas-ops'
-import { patchCanvasMenu, unpatchCanvasMenu, removeToolbarButtons, replaceCanvasControlIcons, replaceCanvasCardMenuIcons } from './toolbar'
+import { TaskQueue, type TaskProvider, type TaskSnapshot } from './task-queue'
+import { BeatApiProvider } from './providers/beatapi'
+import { placeGeneratedResult, setGeneratingStatus, getCanvasFromNode, createPlaceholderNode, replacePlaceholderWithFiles, markNodeFailed, duplicateWithConnections, computeOutputSize, readAspectRatio, sweepInterruptedPlaceholders, rehydrateFailedPlaceholders, stopGeneratingTicker } from './canvas-ops'
+import { patchCanvasMenu, unpatchCanvasMenu, removeToolbarButtons } from './toolbar'
+import { CanvasChrome } from './ui/canvas-chrome'
+import { McpPresence } from './mcp-presence'
 import { patchPlaceholderContextMenu, unpatchPlaceholderContextMenu } from './placeholder-context-menu'
 import { openPanoramaViewer } from './panorama'
 import { composeSelectedImageNodes } from './canvas-image-compose'
@@ -41,13 +46,17 @@ import { buildApimartKlingLongImageRequest } from './providers/apimart-kling-lon
 import { KLING_LONG_IMAGE_ID } from './models/kling-long-image'
 import { refreshAllThumbnails, removeAllThumbnails, getOrderedImages, getAssetIds } from './ref-thumbnails'
 import { refreshAllTextRefs, removeAllTextRefs, getOrderedPrompts } from './text-refs'
-import { getOrderedAudios, refreshAllAudioRefs, removeAllAudioRefs } from './audio-refs'
+import { getOrderedAudios } from './audio-refs'
+import { resolveReferencePrompt } from './reference-prompt'
 import { startEdgeHighlight, stopEdgeHighlight } from './edge-highlight'
-import { startMediaNodeHover, stopMediaNodeHover } from './media-node-hover'
+import { CanvasMedia } from './media-node-hover'
 import { exportCanvas, importCanvas } from './import-export'
 import type { PanelResult } from './panel'
-import type { AudioProvider, VideoProvider, VoiceCloneResult } from './providers/types'
+import type { AudioProvider, VoiceCloneResult } from './providers/types'
 import { BragiMcpServer } from './mcp-server'
+import { ReviewStore } from './reviews/store'
+import { ReviewUI } from './reviews/view'
+import type { ReviewData } from './reviews/model'
 import { checkMigration } from './migrate-assets'
 import { startAttachmentRedirect } from './attachment-redirect'
 import { openImageAnnotationTool } from './image-annotations'
@@ -80,11 +89,17 @@ const ELEVENLABS_VOICE_CHANGER_MODEL_ID = 'eleven_multilingual_sts_v2'
 export default class BragiCanvas extends Plugin {
 	settings: BragiSettings = DEFAULT_SETTINGS
 	private thumbInterval: number | null = null
+	private readonly canvasMedia = new CanvasMedia()
+	private readonly canvasChrome = new CanvasChrome()
+	private readonly presence = new McpPresence(path => !!this.app.vault.getAbstractFileByPath(path))
 	private attachmentRedirectStop: (() => void) | null = null
 	taskQueue = new TaskQueue()
 	private mcpServer: BragiMcpServer | null = null
 	private unloaded = false
 	private settingsWrite: Promise<void> = Promise.resolve()
+	private savedReviews: unknown
+	private readonly reviews = new ReviewStore(next => this.saveSettings(next))
+	private readonly reviewUI = new ReviewUI(this.reviews)
 	// Placeholder IDs for sync (image/text/audio) generations currently running in
 	// this session. Ghost sweeper consults this alongside TaskQueue to avoid
 	// flagging an in-flight placeholder as interrupted.
@@ -112,6 +127,13 @@ export default class BragiCanvas extends Plugin {
 
 		registerBragiIcons()
 		await this.loadSettings()
+		const moveReviews = (from: string, to?: string) => {
+			void this.reviews.move(from, to).then(() => {
+				if (!this.unloaded) this.reviewUI.sync(this.activeCanvasView())
+			}).catch(() => new Notice('Could not move reviews and canvas notes. Check plugin data before continuing.'))
+		}
+		this.registerEvent(this.app.vault.on('rename', (file, from) => moveReviews(from, file.path)))
+		this.registerEvent(this.app.vault.on('delete', file => moveReviews(file.path)))
 		this.taskQueue.onChange = () => this.saveSettings()
 		this.taskQueue.beforeResume = () => this.tryPatchCanvas()
 		this.taskQueue.isCanvasLive = (canvas, path) => this.app.workspace.getLeavesOfType('canvas').some(leaf => {
@@ -128,6 +150,11 @@ export default class BragiCanvas extends Plugin {
 		})
 		this.settingsTab = new BragiSettingTab(this.app, this)
 		this.addSettingTab(this.settingsTab)
+		this.registerInterval(window.setInterval(() => this.presence.sweep(), 5000))
+		this.registerEvent(this.app.vault.on('rename', () => this.syncChrome()))
+		this.registerEvent(this.app.vault.on('delete', file => {
+			if (file.path.endsWith('.canvas')) this.syncChrome()
+		}))
 
 		// Force all file-opens into new tabs — protects in-flight generation placeholders
 		// from getting swapped out when the user clicks another file.
@@ -141,6 +168,12 @@ export default class BragiCanvas extends Plugin {
 				if (this.taskQueue.getSnapshots().some(task => task.placeholderNodeId === node.id && task.canvasPath === this.getCanvasPath(node.canvas))) {
 					menu.addItem(item => item.setTitle('Resume checking').setIcon('refresh-cw').onClick(() => {
 						this.tryPatchCanvas(); this.taskQueue.resume(node.id, this.getCanvasPath(node.canvas) || undefined)
+					}))
+				}
+				const legacy = timedOutApimartImage(nodeData)
+				if (legacy) {
+					menu.addItem(item => item.setTitle('Resume checking').setIcon('refresh-cw').onClick(() => {
+						void this.resumeApimartImage(node, legacy.taskId).catch((error: unknown) => new Notice(errorMessage(error)))
 					}))
 				}
 				if (nodeData.type !== 'file') return
@@ -230,6 +263,8 @@ export default class BragiCanvas extends Plugin {
 
 	onunload() {
 		this.unloaded = true
+		this.reviewUI.stop()
+		this.canvasChrome.stop()
 		this.stopMcpServer()
 		unpatchCanvasMenu()
 		unpatchPlaceholderContextMenu()
@@ -237,9 +272,8 @@ export default class BragiCanvas extends Plugin {
 		hideGenerateBar()
 		removeAllThumbnails()
 		removeAllTextRefs()
-		removeAllAudioRefs()
 		stopEdgeHighlight()
-		stopMediaNodeHover()
+		this.canvasMedia.stop()
 		this.taskQueue.stop()
 		stopGeneratingTicker()
 		if (this.thumbInterval) window.clearInterval(this.thumbInterval)
@@ -258,12 +292,18 @@ export default class BragiCanvas extends Plugin {
 			() => this.settings,
 			this.taskQueue,
 			() => this.getOutputDir(),
-			path => this.rememberGeneratedAsset(path),
+			(path, canvasPath) => this.rememberGeneratedAsset(path, canvasPath),
 			path => this.rememberCanvasPath(path),
+			(canvas, path) => this.resumePendingTasksForCanvas(canvas, path),
+			this.reviews,
+			this.presence,
 		)
-		void this.mcpServer.start(this.settings.mcpPort || 17775).catch(err => {
+		const server = this.mcpServer
+		void server.start(this.settings.mcpPort || 17775).catch(err => {
+			if (this.mcpServer !== server) return
 			console.error('Bragi MCP server start failed:', err)
 			this.mcpServer = null
+			new Notice('MCP server could not start. Check the port and restart the server.')
 		})
 	}
 
@@ -273,18 +313,18 @@ export default class BragiCanvas extends Plugin {
 		this.mcpServer = null
 	}
 
+	// getLeaf(false) can activate a different tab if the current one is pinned.
+	private activeCanvasView(): CanvasView | null {
+		const view = this.app.workspace.getActiveViewOfType(View)
+		return view?.getViewType() === 'canvas' ? view : null
+	}
+
 	getActiveCanvas(): Canvas | null {
-		const leaf = this.app.workspace.getLeaf(false)
-		const view = leaf?.view as CanvasView
-		if (view?.getViewType?.() !== 'canvas' || !view.canvas) return null
-		return view.canvas
+		return this.activeCanvasView()?.canvas ?? null
 	}
 
 	getActiveCanvasPath(): string | null {
-		const leaf = this.app.workspace.getLeaf(false)
-		const view = leaf?.view as CanvasView
-		if (view?.getViewType?.() !== 'canvas') return null
-		const path = (view)?.file?.path
+		const path = this.activeCanvasView()?.file?.path
 		return typeof path === 'string' && path.endsWith('.canvas') ? path : null
 	}
 
@@ -374,7 +414,6 @@ export default class BragiCanvas extends Plugin {
 		const refresh = () => {
 			refreshAllThumbnails(canvas, this.app)
 			refreshAllTextRefs(canvas, this.app)
-			refreshAllAudioRefs(canvas, this.app)
 		}
 		window.requestAnimationFrame(() => {
 			refresh()
@@ -389,11 +428,30 @@ export default class BragiCanvas extends Plugin {
 		window.setTimeout(() => this.tryPatchCanvas(), 150)
 	}
 
+	private syncChrome(): void {
+		if (this.unloaded) return
+		this.canvasChrome.sync({
+			app: this.app, manifest: this.manifest, presence: this.presence, reviews: this.reviews,
+			active: () => this.getActiveCanvas(),
+			invite: () => this.settingsTab?.showMcp(),
+		})
+	}
+
 	tryPatchCanvas() {
-		const leaf = this.app.workspace.getLeaf(false)
-		if (!leaf) return
-		const view = leaf.view as CanvasView
-		if (view?.getViewType?.() !== 'canvas' || !view.canvas) return
+		if (this.unloaded) return
+		this.canvasMedia.sync(this.app)
+		this.syncChrome()
+		const view = this.activeCanvasView()
+		this.reviewUI.sync(view)
+		if (!view?.canvas) {
+			// Drop the previous view's polling closures when leaving Canvas.
+			if (this.thumbInterval !== null) {
+				window.clearInterval(this.thumbInterval)
+				this.thumbInterval = null
+				stopEdgeHighlight()
+			}
+			return
+		}
 
 		const canvas = view.canvas
 		const canvasPath = (view)?.file?.path
@@ -467,24 +525,13 @@ export default class BragiCanvas extends Plugin {
 		if (this.thumbInterval) window.clearInterval(this.thumbInterval)
 		refreshAllThumbnails(canvas, this.app)
 		refreshAllTextRefs(canvas, this.app)
-		refreshAllAudioRefs(canvas, this.app)
 		this.thumbInterval = window.setInterval(() => {
 			refreshAllThumbnails(canvas, this.app)
 			refreshAllTextRefs(canvas, this.app)
-			refreshAllAudioRefs(canvas, this.app)
 		}, 1000)
 
 		// Highlight connected edges on node selection
 		startEdgeHighlight(canvas)
-		startMediaNodeHover(canvas, this.app)
-
-		// Replace right-side canvas control icons + bottom card menu icons
-		const containerEl = (view).containerEl
-		if (containerEl) {
-			replaceCanvasControlIcons(containerEl)
-			replaceCanvasCardMenuIcons(containerEl, canvas, this.app, this.manifest.id)
-		}
-
 	}
 
 	// ── Generate Bar ────────────────────────────────────────────
@@ -525,7 +572,7 @@ export default class BragiCanvas extends Plugin {
 			}
 			if (!prompt && !kling4PromptOptional(result.model.id, result.mode)) {
 				const upstream = getUpstreamInputs(getCanvasFromNode(node), node)
-				if (!allowsEmptyPrompt(result.model.id, result.mode, upstream.images.length, upstream.videos.length + upstream.audios.length, upstream.pdfs.length, result.activeProvider)) return
+				if (!allowsEmptyPrompt(result.model.id, result.mode, upstream.images.length, upstream.videos.length + upstream.audios.length, upstream.pdfs.length, result.activeProvider, upstream.audios.length)) return
 			}
 			await this.executeGeneration(node, { ...result, prompt })
 		})
@@ -586,15 +633,18 @@ export default class BragiCanvas extends Plugin {
 		const allPrompts = model.type === 'audio' && voiceMode === 'design'
 			? [prompt].filter(Boolean)
 			: [...upstreamPrompts, prompt].filter(Boolean)
-		const finalPrompt = allPrompts.join('\n')
+		const writtenPrompt = allPrompts.join('\n')
+		const finalPrompt = writtenPrompt.includes('@')
+			? resolveReferencePrompt(writtenPrompt, upstream, model, result.activeProvider)
+			: writtenPrompt
 
 		const isHappywan = model.id === HAPPYWAN_ID
 		const happywanDashScope = isHappywan && happywanUsesModelStudio(result.activeProvider)
 		const isTokenHub = result.activeProvider === 'tokenhub'
 		const specialVideoRefs = model.id === 'magi-2' || isHappywan || isTokenHub ? {
-			images: getOrderedImages(canvas, node),
-			videos: [...new Set(upstream.videos)],
-			audios: [...new Set(getOrderedAudios(canvas, node))],
+			images: upstream.images,
+			videos: upstream.videos,
+			audios: upstream.audios,
 			pdfs: [...new Set(upstream.pdfs)],
 		} : undefined
 		if (specialVideoRefs) {
@@ -616,10 +666,18 @@ export default class BragiCanvas extends Plugin {
 		}
 
 		let capturedImages: string[] | undefined
+		if (model.id === 'pixverse-v7' && result.activeProvider === 'apimart') {
+			if (upstream.otherFiles?.length) throw new Error('PixVerse V7 accepts only connected images, video, and audio.')
+			capturedImages = upstream.images
+			buildApimartPixverseRequest(finalPrompt, {
+				...result.params, genMode: result.mode, refImages: capturedImages, refVideos: upstream.videos,
+				refAudios: upstream.audios, refPdfs: upstream.pdfs,
+			})
+		}
 		const isKlingLongImage = result.activeProvider === 'apimart' && model.id === KLING_LONG_IMAGE_ID
 		const isMuseImage = result.activeProvider === 'apimart' && model.id === MUSE_IMAGE_ID
 		if (isKlingLongImage || isMuseImage) {
-			capturedImages = getOrderedImages(canvas, node)
+			capturedImages = upstream.images
 			if (isMuseImage && upstream.otherFiles?.length) throw new Error('Muse Image accepts only image references. Remove any unsupported connected files.')
 			const validateImageRequest = isMuseImage ? buildApimartMuseImageRequest : buildApimartKlingLongImageRequest
 			validateImageRequest(finalPrompt, {
@@ -631,20 +689,20 @@ export default class BragiCanvas extends Plugin {
 			if (upstream.videos.length || upstream.audios.length || upstream.pdfs.length || upstream.otherFiles?.length) {
 				throw new Error('Nano Banana 3 accepts only image references. Remove any unsupported connected files.')
 			}
-			capturedImages = getOrderedImages(canvas, node)
+			capturedImages = upstream.images
 			getNanoBanana3ImageConfig(result.params, capturedImages.length)
 		}
 
-		if (!specialVideoRefs && !finalPrompt.trim() && !kling4PromptOptional(model.id, result.mode) && !allowsEmptyPrompt(model.id, result.mode, upstream.images.length, upstream.videos.length + upstream.audios.length, upstream.pdfs.length, result.activeProvider)) {
+		if (!specialVideoRefs && !finalPrompt.trim() && !kling4PromptOptional(model.id, result.mode) && !allowsEmptyPrompt(model.id, result.mode, upstream.images.length, upstream.videos.length + upstream.audios.length, upstream.pdfs.length, result.activeProvider, upstream.audios.length)) {
 			new Notice('No prompt to generate from')
 			return null
 		}
 
 		if (model.id === 'kling-4.0' && result.activeProvider === 'apimart') {
-			const images = getOrderedImages(canvas, node)
+			const images = upstream.images
 			capturedImages = [...images]
 			if (result.mode === 'keyframes') assertKeyframeBindings(finalPrompt, images, node.getData().bragiKeyframeImages)
-			buildApimartKling4Request(finalPrompt, { ...result.params, genMode: result.mode, refImages: images, refVideos: [...new Set(upstream.videos)], refAudios: [...new Set(getOrderedAudios(canvas, node))], refPdfs: upstream.pdfs })
+			buildApimartKling4Request(finalPrompt, { ...result.params, genMode: result.mode, refImages: images, refVideos: upstream.videos, refAudios: upstream.audios, refPdfs: upstream.pdfs })
 			if (result.mode === 'keyframes' && !node.getData().bragiKeyframeImages) {
 				node.setData({ ...node.getData(), bragiKeyframeImages: [...images] })
 				await canvas.requestSave()
@@ -665,7 +723,7 @@ export default class BragiCanvas extends Plugin {
 		new Notice(`Generating ${model.name}${inputInfo}…`)
 
 		// Fire the provider call in the background — placeholder id is returned immediately.
-		void this.runSingleGeneration(node, result, canvas, placeholder, finalPrompt, upstream, upstreamPrompts, canvasPath, outputDir, capturedImages, specialVideoRefs, videoAction)
+		void this.runSingleGeneration(node, result, canvas, placeholder, finalPrompt, upstream, upstreamPrompts, canvasPath, outputDir, capturedImages ?? upstream.images, specialVideoRefs, videoAction)
 			.catch((err: unknown) => {
 				console.error('Bragi Canvas generation error:', err)
 				if (this.getCanvasPath(canvas) === canvasPath) markNodeFailed(placeholder, errorMessage(err))
@@ -740,7 +798,7 @@ export default class BragiCanvas extends Plugin {
 				throw new Error('Draft resolution is only supported by Seedance 2.5 on BytePlus or SVRouter.')
 			}
 
-			// Read reference images in user-defined order (from thumbnail drag)
+			// Keep the submission snapshot stable while preparing references.
 			const showStage = (label: string) => {
 				if (this.getCanvasPath(canvas) === canvasPath) setGeneratingStatus(placeholder, { label })
 			}
@@ -748,7 +806,7 @@ export default class BragiCanvas extends Plugin {
 			const uniqueImages = videoAction ? [] : capturedImages || getOrderedImages(canvas, node)
 			const uniqueVideos = [...new Set(upstream.videos)]
 			const isReactorModel = activeProvider === 'svnewapi' && model.id === 'fast-h3-omni'
-			const uniqueAudios = videoAction ? [] : [...new Set(getOrderedAudios(canvas, node))]
+			const uniqueAudios = videoAction ? [] : upstream.mediaRefs ? upstream.audios : getOrderedAudios(canvas, node)
 			const uniquePdfs = [...new Set(upstream.pdfs)]
 			if (model.id === 'kling-4.0' && activeProvider === 'apimart') {
 				const videos = await Promise.all(uniqueVideos.map(path => readKling4MediaDuration(this.app, path, 'video')))
@@ -795,6 +853,33 @@ export default class BragiCanvas extends Plugin {
 				for (const path of specialVideoRefs.audios) refAudios.push(await this.prepareReferenceMedia(activeProvider, model, 'audio', path))
 			} else if (model.type === 'image' && activeProvider === 'apimart' && model.id === MUSE_IMAGE_ID) {
 				refImages = await prepareMuseReferenceImages(this.app, uniqueImages, 'Muse Image')
+			} else if (model.id === 'pixverse-v7' && activeProvider === 'apimart') {
+				const videos = await Promise.all(uniqueVideos.map(path => readKling4MediaDuration(this.app, path, 'video')))
+				const audios = await Promise.all(uniqueAudios.map(path => readKling4MediaDuration(this.app, path, 'audio')))
+				validatePixverseDurations(videos, 'video')
+				validatePixverseDurations(audios, 'audio')
+				const uploads = []
+				for (const [paths, urls, kind, mimeType, extensions, maxMiB] of [
+					[uniqueImages, refImages, 'image', imageMimeType, /\.(?:jpe?g|png|webp)$/i, 20],
+					[uniqueVideos, refVideos, 'video', videoMimeType, /\.(?:mp4|mov)$/i, 50],
+					[uniqueAudios, refAudios, 'audio', audioMimeType, /\.(?:mp3|m4a|wav|aac)$/i, 15],
+				] as const) {
+					for (const path of paths) {
+						if (!extensions.test(path)) throw new Error('Unsupported PixVerse V7 reference ' + kind + ' format.')
+						const bytes = await this.app.vault.adapter.readBinary(normalizePath(path))
+						if (!bytes.byteLength || bytes.byteLength > maxMiB * 1024 * 1024) throw new Error('PixVerse V7 ' + kind + ' references must be nonempty and no larger than ' + maxMiB + ' MiB.')
+						const mime = kind === 'image' ? sniffImageMime(bytes) : /\.aac$/i.test(path) ? 'audio/aac' : mimeType(path)
+						if (!mime || (kind === 'image' && !['image/jpeg', 'image/png', 'image/webp'].includes(mime))) throw new Error('PixVerse V7 image references must be JPEG, PNG, or WebP.')
+						const upload = await prepareReferenceUpload(bytes, 'ref.' + getFileExtension(path, 'png'), mime, 'PixVerse V7 reference')
+						uploads.push({ upload, urls })
+					}
+				}
+				for (const { upload, urls } of uploads) urls.push(await uploadPreparedRef(upload))
+			} else if (model.id === 'muse-video-2-ext' && activeProvider === 'apimart') {
+				if (apiModelId !== model.id) throw new Error('Muse Video 2.0 requires the matching APIMart model ID.')
+				if (upstream.otherFiles?.length) throw new Error('Muse Video 2.0 accepts only image inputs in Bragi.')
+				buildApimartMuseVideo2Request(finalPrompt, { ...params, genMode: mode, refImages: uniqueImages, refAudios: uniqueAudios, refVideos: uniqueVideos, refPdfs: uniquePdfs })
+				refImages = await prepareMuseReferenceImages(this.app, uniqueImages, 'Muse Video 2.0')
 			} else if (model.id === 'muse-video-ext' && activeProvider === 'apimart') {
 				if (upstream.otherFiles?.length) throw new Error('Muse Video accepts only image references. Remove any unsupported connected files.')
 				buildApimartMuseVideoRequest(finalPrompt, { ...params, genMode: mode, refImages: uniqueImages, refAudios: uniqueAudios, refVideos: uniqueVideos, refPdfs: uniquePdfs })
@@ -907,6 +992,7 @@ export default class BragiCanvas extends Plugin {
 				// svnewapi seedance (byteplus-seedance-2 / Ark) accepts public ref URLs for
 				// image/audio/video, which the gateway turns into Ark content[] roles.
 				|| (activeProvider === 'svnewapi' && isSeedanceModel)
+				|| (activeProvider === 'beatapi' && isSeedanceModel)
 			const assetIdMap = supportsSeedanceAssetRefs ? getAssetIds(canvas, node, activeProvider) : {}
 			const audioAssetIdMap = supportsSeedanceAssetRefs
 				? getAssetIdsForFiles(canvas, uniqueAudios, activeProvider)
@@ -1006,6 +1092,25 @@ export default class BragiCanvas extends Plugin {
 			}
 			}
 
+			if (activeProvider === 'beatapi' && (model.type === 'image' || model.type === 'video')) {
+				const spec = getProvider(activeProvider)
+				const ctx = { settings: this.settings, app: this.app, outputDir }
+				const provider = model.type === 'image' ? spec?.makeImage?.(ctx) : spec?.makeVideo?.(ctx)
+				if (!(provider instanceof BeatApiProvider)) throw new Error('Restore the BeatAPI connection.')
+				showStage('Preparing submission')
+				const request = generationRequest(model.name, activeProvider, this.manifest?.version)
+				const submission = model.type === 'image'
+					? await provider.prepareImage(finalPrompt, { ...params, modelId: apiModelId, refImages })
+					: await provider.prepareVideo(finalPrompt, { ...params, modelId: apiModelId, genMode: mode, refImages, refAudios, refVideos }, { catalogModelId: model.id, providerId: activeProvider })
+				const snapshot: TaskSnapshot = {
+					taskId: submission.key, beatapiSubmission: submission, providerName: activeProvider,
+					apiModelId, modelName: model.name, ...request, canvasPath, sourceNodeId: node.id,
+					placeholderNodeId: placeholder.id, outputDir, startedAt: Date.now(), outputType: model.type,
+				}
+				await this.taskQueue.addTask({ snapshot, provider: this.buildTaskProvider(snapshot) ?? undefined, canvas, placeholder, sourceNode: node })
+				return
+			}
+
 			if (model.type === 'image') {
 				const spec = getProvider(activeProvider)
 				const provider = spec?.makeImage?.({ settings: this.settings, app: this.app, outputDir })
@@ -1015,10 +1120,25 @@ export default class BragiCanvas extends Plugin {
 				}
 				const imgParams = { ...params, modelId: apiModelId, refImages }
 				showStage('Generating image')
+				const request = generationRequest(model.name, activeProvider, this.manifest?.version)
 				const genResult = await provider.generateImage(finalPrompt, imgParams, model.id)
-
-				const files = [genResult.filePath, ...(genResult.additionalFilePaths ?? [])]
-				for (const file of files) this.rememberGeneratedAsset(file, canvasPath)
+				if ('taskId' in genResult) {
+					await this.taskQueue.addTask({
+						snapshot: {
+							taskId: genResult.taskId, providerName: activeProvider, apiModelId, modelName: model.name,
+							bragiGenSentAt: request.bragiGenSentAt, bragiGenVersion: request.bragiGenVersion,
+							canvasPath: canvasPath || '', sourceNodeId: node.id, placeholderNodeId: placeholder.id,
+							outputDir, startedAt: Date.now(), outputType: 'image',
+						},
+						provider: { checkStatus: provider.checkImageStatus?.bind(provider, apiModelId) },
+						canvas, placeholder, sourceNode: node,
+					})
+					return
+				}
+				const files = [genResult, ...(genResult.additionalImages ?? [])].map(({ filePath, receivedAt }) => ({
+					file: filePath, ...request, bragiGenReceivedAt: receivedAt,
+				}))
+				for (const { file } of files) this.rememberGeneratedAsset(file, canvasPath)
 				if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, files, node)
 				new Notice(genResult.warning ?? (files.length === 1 ? 'Image ready' : `Images ready (${files.length})`))
 
@@ -1030,6 +1150,7 @@ export default class BragiCanvas extends Plugin {
 					return
 				}
 				showStage('Submitting video')
+				const request = generationRequest(model.name, activeProvider, this.manifest?.version)
 				const videoResult = await provider.generateVideo(
 					finalPrompt,
 					{ ...params, modelId: apiModelId, genMode: mode, refImages, refAudios, refVideos, refPdfs },
@@ -1039,7 +1160,7 @@ export default class BragiCanvas extends Plugin {
 				if (videoResult.done && videoResult.filePath) {
 					// Rare: synchronous completion
 					this.rememberGeneratedAsset(videoResult.filePath, canvasPath)
-					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFile(canvas, placeholder, videoResult.filePath, node)
+					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, completedFiles([videoResult.filePath], request), node)
 					new Notice('Video ready')
 				} else if (videoResult.taskId) {
 					const seedanceDraft: SeedanceDraftMetadata | undefined = model.id === 'seedance-2.5' && isSeedanceDraftProvider(activeProvider) && params.resolution === 'draft'
@@ -1052,6 +1173,8 @@ export default class BragiCanvas extends Plugin {
 							providerName: activeProvider,
 							apiModelId: activeProvider === 'dashscope' && model.id === 'wan-3.0' ? resolveWan30ApiModelId(params.variant) : apiModelId,
 							modelName: model.name,
+							bragiGenSentAt: request.bragiGenSentAt,
+							bragiGenVersion: request.bragiGenVersion,
 							canvasPath: canvasPath || '',
 							sourceNodeId: node.id,
 							placeholderNodeId: placeholder.id,
@@ -1076,7 +1199,9 @@ export default class BragiCanvas extends Plugin {
 					return
 				}
 				showStage('Generating text')
+				const request = generationRequest(model.name, activeProvider, this.manifest?.version)
 				const { text: textResult } = await provider.generateText(finalPrompt, { modelId: apiModelId, refImages, refVideos, refAudios, refPdfs })
+				const record = { ...request, bragiGenReceivedAt: Date.now() }
 
 				if (this.getCanvasPath(canvas) !== canvasPath) {
 					const path = `${outputDir}/text_${Date.now()}.md`
@@ -1087,27 +1212,32 @@ export default class BragiCanvas extends Plugin {
 					return
 				}
 				// Split result into multiple nodes if ---SPLIT--- is present
-				canvas.removeNode(placeholder)
+				const live = canvas.nodes.get(placeholder.id) ?? placeholder
+				const position = live.getData()
+				canvas.removeNode(live)
 				const segments = textResult.split(/\n?---SPLIT---\n?/).map((s: string) => s.trim()).filter(Boolean)
 				const currentData = canvas.getData()
 				const sourceData = node.getData()
 				const nodeWidth = Math.max(300, sourceData.width)
-				const newNodes: AllCanvasNodeData[] = []
+				let nodes = currentData.nodes
 				const newEdges: CanvasEdgeData[] = []
 
 				for (let i = 0; i < segments.length; i++) {
 					const nodeId = Math.random().toString(36).substring(2, 18)
 					const edgeId = Math.random().toString(36).substring(2, 18)
-					newNodes.push({
+					const placement = placeGeneratedResult(
+						{ ...currentData, nodes }, node, position.x, position.y + i * 220, nodeWidth, 200,
+					)
+					nodes = [...placement.nodes, {
 						id: nodeId,
 						type: 'text',
 						text: segments[i],
-						bragiGenerationProvider: activeProvider,
-						x: sourceData.x + sourceData.width + 50,
-						y: sourceData.y + i * 220,
+						...record,
+						x: placement.x,
+						y: placement.y,
 						width: nodeWidth,
 						height: 200,
-					})
+					}]
 					newEdges.push({
 						id: edgeId,
 						fromNode: node.id,
@@ -1119,10 +1249,11 @@ export default class BragiCanvas extends Plugin {
 				}
 
 				canvas.importData({
-					nodes: [...currentData.nodes, ...newNodes],
+					nodes,
 					edges: [...currentData.edges, ...newEdges],
 				})
 
+				void canvas.requestSave()
 				const countMsg = segments.length > 1 ? ` (${segments.length} nodes)` : ''
 				new Notice(`Text ready${countMsg}`)
 
@@ -1143,6 +1274,7 @@ export default class BragiCanvas extends Plugin {
 					const voicePrompt = upstreamPrompts[promptIndex]?.trim()
 					if (!voicePrompt) throw new Error('Connect an upstream text node with a voice description.')
 					showStage('Generating voice previews')
+					const request = generationRequest(model.name, activeProvider, this.manifest?.version)
 					const { filePaths } = await provider.generateVoicePreviews({
 						modelId: audioModelId,
 						voicePrompt,
@@ -1151,14 +1283,14 @@ export default class BragiCanvas extends Plugin {
 					})
 					if (!filePaths.length) throw new Error('Voice design returned no audio candidates.')
 					for (const filePath of filePaths) this.rememberGeneratedAsset(filePath, canvasPath)
-					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, filePaths, node)
+					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, completedFiles(filePaths, request), node)
 					new Notice(`Audio ready (${filePaths.length} ${filePaths.length === 1 ? 'candidate' : 'candidates'})`)
 					return
 				}
 				let customVoiceRecord: CustomVoiceRecord | null = null
 				if (mode === 'tts' && voiceMode === 'reference') {
 					const refIndex = readVoiceRefAudioIndex(audioParams.voiceRefAudioIndex)
-					customVoiceRecord = await applyUpstreamVoiceReference(this.app, canvas, provider, activeProvider, this.settings, audioModelId, getOrderedAudios(canvas, node), refIndex, audioParams)
+					customVoiceRecord = await applyUpstreamVoiceReference(this.app, canvas, provider, activeProvider, this.settings, audioModelId, uniqueAudios, refIndex, audioParams)
 				} else if (mode === 'tts' && voiceMode === 'design') {
 					const promptIndex = readVoiceDesignTextIndex(audioParams.voiceDesignTextIndex)
 					customVoiceRecord = await applyVoiceDesign(provider, activeProvider, this.settings, audioModelId, upstreamPrompts, promptIndex, finalPrompt, audioParams)
@@ -1168,6 +1300,7 @@ export default class BragiCanvas extends Plugin {
 				delete audioParams.voiceDesignTextIndex
 				delete audioParams.voiceLabel
 				showStage('Generating audio')
+				const request = generationRequest(model.name, activeProvider, this.manifest?.version)
 				const audioResult = await provider.generateAudio(finalPrompt, {
 					...audioParams,
 					mode: mode as AudioMode,
@@ -1180,11 +1313,11 @@ export default class BragiCanvas extends Plugin {
 				})
 				if (audioResult.filePaths) {
 					for (const filePath of audioResult.filePaths) this.rememberGeneratedAsset(filePath, canvasPath)
-					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, audioResult.filePaths, node)
+					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, completedFiles(audioResult.filePaths, request), node)
 					new Notice(audioResult.warning ?? 'Audio ready')
 				} else if (audioResult.filePath) {
 					this.rememberGeneratedAsset(audioResult.filePath, canvasPath)
-					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFile(canvas, placeholder, audioResult.filePath, node)
+					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, completedFiles([audioResult.filePath], request), node)
 					if (customVoiceRecord) {
 						const outputNode = findFileNodeByPath(canvas, audioResult.filePath)
 						if (outputNode) {
@@ -1200,6 +1333,8 @@ export default class BragiCanvas extends Plugin {
 							providerName: activeProvider,
 							apiModelId: audioModelId,
 							modelName: model.name,
+							bragiGenSentAt: request.bragiGenSentAt,
+							bragiGenVersion: request.bragiGenVersion,
 							canvasPath: canvasPath || '',
 							sourceNodeId: node.id,
 							placeholderNodeId: placeholder.id,
@@ -1293,12 +1428,14 @@ export default class BragiCanvas extends Plugin {
 			const provider = getProvider(draft.providerId)?.makeVideo?.({ settings: this.settings, app: this.app, outputDir })
 			if (!provider?.generateVideoFromDraft) throw new Error(`${providerName} draft generation is unavailable.`)
 			setGeneratingStatus(placeholder, { label: `Submitting ${resolution === '4k' ? '4K' : resolution} video` })
+			const request = generationRequest('Seedance 2.5', draft.providerId, this.manifest?.version)
 			const result = await provider.generateVideoFromDraft(draft, resolution)
 			if (!result.taskId) throw new Error('Seedance: no task ID returned for the final video.')
 			await this.taskQueue.addTask({
 				snapshot: {
 					taskId: result.taskId, providerName: draft.providerId, apiModelId: draft.apiModelId,
 					modelName: 'Seedance 2.5', canvasPath, sourceNodeId: node.id,
+					bragiGenSentAt: request.bragiGenSentAt, bragiGenVersion: request.bragiGenVersion,
 					placeholderNodeId: placeholder.id, outputDir, startedAt: Date.now(), outputType: 'video',
 				},
 				provider, canvas, placeholder, sourceNode: node,
@@ -1362,6 +1499,7 @@ export default class BragiCanvas extends Plugin {
 			const voiceId = typeof voiceParams.voice === 'string' ? voiceParams.voice : voiceRecord.voiceId
 			const sourceBytes = await this.app.vault.adapter.readBinary(sourcePath)
 			const extension = getFileExtension(sourcePath, 'mp3')
+			const request = generationRequest('ElevenLabs Voice Changer', 'elevenlabs', this.manifest?.version)
 			const result = await provider.changeVoice({
 				voiceId,
 				modelId: ELEVENLABS_VOICE_CHANGER_MODEL_ID,
@@ -1372,7 +1510,7 @@ export default class BragiCanvas extends Plugin {
 
 			if (!result.filePath) throw new Error('Voice change did not return an audio file.')
 			this.rememberGeneratedAsset(result.filePath)
-			replacePlaceholderWithFile(canvas, placeholder, result.filePath, node)
+			replacePlaceholderWithFiles(canvas, placeholder, completedFiles([result.filePath], request), node)
 			const outputNode = findFileNodeByPath(canvas, result.filePath)
 			if (outputNode) {
 				upsertCustomVoiceRecord(outputNode, await customVoiceRecordForOutput(this.app, result.filePath, voiceRecord))
@@ -1414,7 +1552,7 @@ export default class BragiCanvas extends Plugin {
 			const mime = ext === 'wav' ? 'audio/wav' : ext === 'flac' ? 'audio/flac' : 'audio/mpeg'
 			const audioUrl = await uploadRef(undefined, binary, `audio.${ext}`, mime)
 
-			// Call STT
+			const request = generationRequest('Scribe v2', 'fal', this.manifest?.version)
 			const response = await requestUrl({
 				url: 'https://fal.run/fal-ai/elevenlabs/speech-to-text/scribe-v2',
 				method: 'POST',
@@ -1439,6 +1577,7 @@ export default class BragiCanvas extends Plugin {
 					id: nodeId,
 					type: 'text',
 					text,
+					...request, bragiGenReceivedAt: Date.now(),
 					x: nodeData.x + nodeData.width + 50,
 					y: nodeData.y,
 					width: Math.max(300, nodeData.width),
@@ -1487,7 +1626,7 @@ export default class BragiCanvas extends Plugin {
 			const mime = ext === 'wav' ? 'audio/wav' : ext === 'flac' ? 'audio/flac' : 'audio/mpeg'
 			const audioUrl = await uploadRef(undefined, binary, `audio.${ext}`, mime)
 
-			// Call audio isolation
+			const request = generationRequest('ElevenLabs Audio Isolation', 'fal', this.manifest?.version)
 			const response = await requestUrl({
 				url: 'https://fal.run/fal-ai/elevenlabs/audio-isolation',
 				method: 'POST',
@@ -1512,7 +1651,7 @@ export default class BragiCanvas extends Plugin {
 			await adapter.writeBinary(outPath, audioResponse.arrayBuffer)
 
 			this.rememberGeneratedAsset(outPath)
-			replacePlaceholderWithFile(canvas, placeholder, outPath, node)
+			replacePlaceholderWithFiles(canvas, placeholder, completedFiles([outPath], request), node)
 			new Notice('Voice isolated')
 		} catch (err: unknown) {
 			console.error('Bragi Canvas isolation error:', err)
@@ -1598,16 +1737,23 @@ export default class BragiCanvas extends Plugin {
 
 	async loadSettings() {
 		const raw = (await this.loadData()) || {}
-		const { _pendingTasks, ...settingsData } = raw
+		const { _pendingTasks, _reviews, ...settingsData } = raw
+		this.savedReviews = _reviews
+		this.reviews.restore(_reviews)
 		const result = migrateSettings(settingsData, DEFAULT_SETTINGS)
 		this.settings = result.settings
 		this.taskQueue.restore(_pendingTasks)
 		if (result.changed) await this.saveSettings()
 	}
 
-	async saveSettings(): Promise<void> {
+	async saveSettings(reviews?: ReviewData): Promise<void> {
 		const data = structuredClone({ ...this.settings, _pendingTasks: this.taskQueue.getSnapshots() })
-		const write = this.settingsWrite.catch(() => {}).then(() => this.saveData(data))
+		// Capture settings at call time but join the last durable review snapshot
+		// inside the queue: a concurrent settings save must not undo a decision.
+		const write = this.settingsWrite.catch(() => {}).then(async () => {
+			await this.saveData({ ...data, _reviews: reviews ?? this.savedReviews })
+			if (reviews) this.savedReviews = reviews
+		})
 		this.settingsWrite = write
 		await write
 	}
@@ -1634,10 +1780,36 @@ export default class BragiCanvas extends Plugin {
 			})
 	}
 
+	private async resumeApimartImage(node: CanvasNode, taskId: string): Promise<void> {
+		const canvas = node.canvas
+		const canvasPath = this.getCanvasPath(canvas)
+		const legacy = timedOutApimartImage(node.getData())
+		if (!canvasPath || !legacy || legacy.taskId !== taskId) return
+		if (this.taskQueue.hasTask(taskId, 'apimart')) {
+			new Notice('This task is already in the queue.')
+			return
+		}
+		const edge = canvas.getData().edges.find(item => item.toNode === node.id)
+		const sourceNode = edge && canvas.nodes.get(edge.fromNode)
+		const snapshot: TaskSnapshot = {
+			...legacy, providerName: 'apimart',
+			canvasPath, sourceNodeId: sourceNode?.id ?? '', placeholderNodeId: node.id,
+			outputDir: this.getOutputDir(), startedAt: Date.now(), outputType: 'image',
+		}
+		await this.taskQueue.addTask({ snapshot, provider: this.buildTaskProvider(snapshot) ?? undefined, canvas, placeholder: node, sourceNode: sourceNode ?? node })
+	}
+
 	// Rebuild the correct async provider from a persisted snapshot.
-	private buildTaskProvider(snapshot: TaskSnapshot): VideoProvider | AudioProvider | null {
+	private buildTaskProvider(snapshot: TaskSnapshot): TaskProvider | null {
 		const spec = getProvider(snapshot.providerName)
 		const ctx = { settings: this.settings, app: this.app, outputDir: snapshot.outputDir }
+		if (snapshot.outputType === 'image') {
+			const provider = spec?.makeImage?.(ctx)
+			return provider?.checkImageStatus ? {
+				checkStatus: provider.checkImageStatus.bind(provider, snapshot.apiModelId),
+				...(provider instanceof BeatApiProvider ? { submitBeatApi: provider.submitBeatApi.bind(provider) } : {}),
+			} : null
+		}
 		return snapshot.outputType === 'audio'
 			? spec?.makeAudio?.(ctx) ?? null
 			: spec?.makeVideo?.(ctx) ?? null
@@ -1648,6 +1820,14 @@ export default class BragiCanvas extends Plugin {
 		this.taskQueue.bindCanvas(canvas, canvasPath, snapshot => this.buildTaskProvider(snapshot))
 	}
 
+}
+
+export function timedOutApimartImage(data: ReturnType<CanvasNode['getData']>): Pick<TaskSnapshot, 'taskId' | 'apiModelId' | 'modelName'> | undefined {
+	if (data.type !== 'text' || !data.bragiGenerationFailed || typeof data.bragiGenError !== 'string') return
+	const midjourney = /^APIMart Midjourney task (task_[a-zA-Z0-9_-]+): APIMart: timed out after 600s$/.exec(data.bragiGenError)
+	if (midjourney) return { taskId: midjourney[1], apiModelId: 'midjourney', modelName: 'Midjourney' }
+	const muse = /^APIMart Muse Image task ([a-zA-Z0-9_-]+): APIMart: timed out after 300s$/.exec(data.bragiGenError)
+	if (muse) return { taskId: muse[1], apiModelId: MUSE_IMAGE_ID, modelName: 'Muse Image' }
 }
 
 function arrayBufferToBase64(buffer: ArrayBuffer): string {

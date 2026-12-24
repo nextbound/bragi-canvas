@@ -18,8 +18,8 @@ assert.match(
 
 assert.match(
 	source,
-	/const SV_VIDEO_SEEDANCE_RE = \/\^sv-seedance-2\\\.\(\?:0\|5\)\(\?:-\|\$\)\//,
-	'SV NewAPI Seedance special handling must include Seedance 2.0 and 2.5 virtual models.',
+	/const SV_VIDEO_SEEDANCE_RE = \/\^sv-seedance-2\\\.\(\?:0\|5\|6\)\(\?:-\|\$\)\//,
+	'SV NewAPI Seedance special handling must include Seedance 2.0, 2.5 and 2.6 virtual models.',
 )
 
 assert.match(
@@ -42,7 +42,7 @@ assert.match(
 
 assert.match(
 	directSeedanceSource,
-	/const duration = Number\.parseInt\(stringParam\(params, 'duration', is25 \? '-1' : '5'\), 10\)[\s\S]*?duration,/,
+	/const duration = Number\.parseInt\(stringParam\(params, 'duration', advanced \? '-1' : '5'\), 10\)[\s\S]*?duration,/,
 	'Direct BytePlus/Volcengine Seedance must continue forwarding Auto duration as numeric -1.',
 )
 

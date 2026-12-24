@@ -10,7 +10,8 @@ import type {
 import { uploadRef } from './upload'
 import { stringArray } from '../runtime-values'
 import { resolveOpenAIImageSize } from './openai-image-size'
-import { HAPPYWAN_SVROUTER_ID } from '../models/happywan'
+import { HAPPYWAN_ID, HAPPYWAN_SVROUTER_ID, HAPPYWAN_RESOLUTIONS, HAPPYWAN_RATIOS } from '../models/happywan'
+import { validateDashScopeHappywanInputs } from './dashscope-happywan'
 import { resolveSeedreamImageSize, seedream55Options } from './seedream'
 import { buildSeedAudioRequest, saveSeedAudioOutputs, seedAudioErrorMessage } from './seed-audio'
 import { decodeSeedanceDraft, type SeedanceDraftMetadata, type SeedanceFinalResolution } from '../seedance-draft'
@@ -40,7 +41,7 @@ const SV_IMAGE_GPT_OFFICIAL = 'sv-gpt-image-2-official' // GPT Image 2 channel t
 const SV_IMAGE_GPT_25 = 'sv-gpt-image-2.5'
 const SV_VIDEO_REACTOR = 'sv-fast-h3-omni'
 // byteplus seedance: params go in `metadata`, not top-level.
-const SV_VIDEO_SEEDANCE_RE = /^sv-seedance-2\.(?:0|5)(?:-|$)/
+const SV_VIDEO_SEEDANCE_RE = /^sv-seedance-2\.(?:0|5|6)(?:-|$)/
 // The only gateway model that accepts metadata.draft / metadata.draft_task_id.
 const SV_VIDEO_SEEDANCE_25 = 'sv-seedance-2.5'
 // Seedream's Ark upstream enforces a per-tier minimum pixel count, so its `size` must come
@@ -49,6 +50,8 @@ const SV_VIDEO_SEEDANCE_25 = 'sv-seedance-2.5'
 const SV_IMAGE_SEEDREAM_RE = /seedream/i
 // Seedream 5.5 adds UHD sizes, `background` and `output_format`, which the gateway forwards.
 const SV_IMAGE_SEEDREAM_55 = 'sv-seedream-5.5'
+// Only Seedream 5.0 Pro accepts the `fast` prompt-optimization mode; Flash rejects it.
+const SV_IMAGE_SEEDREAM_5_PRO = 'sv-seedream-5.0-pro'
 // BytePlus Seed Audio 1.5 only has a blocking upstream call (dubbing takes minutes), so the
 // gateway runs it as a task: submit the BytePlus body, poll until completed or failed.
 const SV_AUDIO_SEED_AUDIO = 'sv-seed-audio-1.5'
@@ -216,7 +219,7 @@ function extractFailure(data: unknown, fallback: string): string {
 	const error = asRecord(body.error)
 	const code = stringParam(error?.code, '').trim()
 	const errorMessage = stringParam(error?.message, '').trim()
-	if (body.model === 'sv-seedance-2.5' && code && errorMessage) return `${code} — ${errorMessage}`
+	if ((body.model === 'sv-seedance-2.5' || body.model === 'sv-seedance-2.6') && code && errorMessage) return `${code} — ${errorMessage}`
 	for (const value of [body.fail_reason, body.error_message, error?.message]) {
 		const msg = stringParam(value, '').trim()
 		if (msg) return msg
@@ -382,6 +385,10 @@ export class SvNewApiImageProvider implements ImageProvider {
 				stringParam(params?.resolution ?? params?.imageSize, '2K'),
 				stringParam(params?.aspectRatio, '1:1'),
 			)
+			// `standard` is the upstream default, so only `fast` is sent, as on the direct route.
+			if (modelId === SV_IMAGE_SEEDREAM_5_PRO && params?.optimizeMode === 'fast') {
+				body.optimize_prompt_options = { mode: 'fast' }
+			}
 		} else {
 			body.size = resolveOpenAIImageSize({
 				...params,
@@ -478,6 +485,7 @@ export class SvNewApiImageProvider implements ImageProvider {
 	}
 
 	private async saveImage(source: string): Promise<GenerateImageResult> {
+		const receivedAt = Date.now()
 		const adapter = this.app.vault.adapter
 		if (!await adapter.exists(this.outputDir)) await adapter.mkdir(this.outputDir)
 
@@ -486,16 +494,17 @@ export class SvNewApiImageProvider implements ImageProvider {
 			if (!decoded) throw new Error('SV NewAPI image: invalid data URI')
 			const filePath = `${this.outputDir}/svnewapi_${Date.now()}.${decoded.ext}`
 			await adapter.writeBinary(filePath, copyToArrayBuffer(decoded.bytes))
-			return { filePath }
+			return { filePath, receivedAt }
 		}
 
 		if (!isHttpUrl(source)) throw new Error('SV NewAPI image: unsupported image source')
 		const imageResp = await requestUrl({ url: source })
+		const downloadedAt = Date.now()
 		const mime = stringParam(imageResp.headers?.['content-type'] || imageResp.headers?.['Content-Type']).split(';')[0].toLowerCase()
 		const ext = ['image/png', 'image/jpeg', 'image/webp'].includes(mime) ? extensionForMime(mime) : imageExtFromUrl(source)
 		const filePath = `${this.outputDir}/svnewapi_${Date.now()}.${ext}`
 		await adapter.writeBinary(filePath, imageResp.arrayBuffer)
-		return { filePath }
+		return { filePath, receivedAt: downloadedAt }
 	}
 }
 
@@ -523,6 +532,11 @@ export class SvNewApiVideoProvider implements VideoProvider {
 		const refAudios: string[] = Array.isArray(params?.refAudios) ? params.refAudios as string[] : []
 		const refVideos: string[] = Array.isArray(params?.refVideos) ? params.refVideos as string[] : []
 		if (reactor) reactorOptions(params || {}, refImages, refAudios, refVideos)
+		if (modelId === SV_VIDEO_HAPPYWAN) {
+			if (context?.catalogModelId !== HAPPYWAN_ID) throw new Error('SVRouter Happywan requires its catalog model identity.')
+			// Validate before uploading references or submitting.
+			buildHappywanBody(modelId, prompt, params || {}, optionalString(params?.genMode || params?.gen_mode || params?.mode), refImages, refAudios, refVideos)
+		}
 		const prepareRef = (ref: string) => withTimeout(uploadRefMedia('SV NewAPI video', ref), 180000, new Error('Reference upload timed out after 3 minutes. Video generation has not started.'))
 		const imageUrls = await Promise.all(refImages.map(prepareRef))
 		const audioUrls = await Promise.all(refAudios.map(prepareRef))
@@ -685,14 +699,20 @@ function buildHappywanBody(
 ): JsonRecord {
 	const mode = genMode || (imageUrls.length + audioUrls.length + videoUrls.length ? 'reference-to-video' : 'text-to-video')
 	const frames = mode === 'first-frame' || mode === 'first-last-frame'
-	const rawDuration = optionalString(params.duration || params.durationSeconds) || 'auto'
+	validateDashScopeHappywanInputs(prompt, mode, { images: imageUrls, audios: audioUrls, videos: videoUrls, pdfs: stringArray(params.refPdfs) })
+	const version = optionalString(params.version) || 'standard'
+	if (version !== 'standard') throw new Error('SVRouter Happywan supports Standard only. Select direct Model Studio for Prime.')
+	const resolution = (optionalString(params.resolution) || '1080p').toLowerCase()
+	if (!HAPPYWAN_RESOLUTIONS.includes(resolution)) throw new Error('SVRouter Happywan supports only 480p, 720p and 1080p.')
+	const rawDuration = optionalString(params.duration ?? params.durationSeconds) || '5'
 	const duration = rawDuration === 'auto' || rawDuration === '-1' ? -1 : Number(rawDuration)
 	if (duration !== -1 && (!Number.isInteger(duration) || duration < 2 || duration > 45)) {
 		throw new Error('SVRouter Happywan duration must be Auto or a whole number from 2 to 45 seconds.')
 	}
 	const ratio = optionalString(params.aspect_ratio || params.aspectRatio || params.ratio) || 'adaptive'
+	if (!frames && !HAPPYWAN_RATIOS.includes(ratio)) throw new Error('SVRouter Happywan aspect ratio is not supported.')
 	const metadata: JsonRecord = {
-		resolution: optionalString(params.resolution) || '1080p',
+		resolution,
 		ratio: frames ? 'adaptive' : ratio,
 		audio: params.generate_audio !== false && params.generate_audio !== 'false',
 		watermark: params.watermark === true || params.watermark === 'true',

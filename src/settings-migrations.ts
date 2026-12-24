@@ -12,7 +12,7 @@ import { DEFAULT_SETTINGS, type BragiSettings, type GeneratedAssetRecord, type L
 
 type UnknownRecord = Record<string, unknown>
 
-export const CURRENT_SETTINGS_SCHEMA_VERSION = 20
+export const CURRENT_SETTINGS_SCHEMA_VERSION = 21
 const PROVIDER_MODEL_PREFS_SCHEMA_VERSION = 2
 
 // Freeze the legacy auto-connect behavior at the 1.44.0 catalog. New models
@@ -529,6 +529,7 @@ function migrateProviderModelPrefs(settings: BragiSettings, previousVersion: num
 
 	settings.providerModelPrefs = {}
 	const configured = new Set(getConfiguredProviderIds(settings))
+	configured.delete('beatapi') // A legacy import must not attach a new provider to an enabled model.
 
 	for (const model of ALL_MODELS) {
 		const pref = settings.modelPrefs[model.id]
@@ -672,6 +673,7 @@ export function migrateSettings(
 	// Schema 19 adds the blank TokenHub key through the same default-key whitelist.
 	// TokenHub models are outside the legacy auto-connect catalog.
 	// Schema 20 adds a blank Sand AI key without enabling any connection.
+	// Schema 21 adds a blank BeatAPI key without enabling any connection.
 	settings.settingsSchemaVersion = CURRENT_SETTINGS_SCHEMA_VERSION
 
 	const valid = options.strict ? errors.length === 0 : true

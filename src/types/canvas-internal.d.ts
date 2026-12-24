@@ -4,6 +4,8 @@ import { AllCanvasNodeData, CanvasData } from 'obsidian/canvas'
 export interface CanvasView extends View { canvas?: Canvas; file?: TFile | null; save?(): Promise<void> }
 export interface CanvasMenu { menuEl: HTMLElement; containerEl?: HTMLElement; canvas: Canvas; render(...args: unknown[]): unknown }
 
+interface CanvasBounds { minX: number; minY: number; maxX: number; maxY: number; width: number; height: number }
+
 export interface CanvasNode {
 	id: string
 	app: App
@@ -22,10 +24,10 @@ export interface CanvasNode {
 	x: number
 	y: number
 	zIndex: number
-	file?: { path: string }
+	file?: { path: string; stat?: TFile['stat'] }
 	subpath?: string
 	focus(): void
-	getBBox?(): { minX: number; minY: number; maxX: number; maxY: number; width: number; height: number }
+	getBBox?(): CanvasBounds
 	getData(): AllCanvasNodeData
 	initialize(): void
 	moveAndResize(options: MoveAndResizeOptions): void
@@ -37,10 +39,10 @@ export interface CanvasNode {
 }
 
 export interface MoveAndResizeOptions {
-	x?: number
-	y?: number
-	width?: number
-	height?: number
+	x: number
+	y: number
+	width: number
+	height: number
 }
 
 export interface CanvasEdge {
@@ -66,7 +68,20 @@ export interface Canvas {
 	edges: CanvasEdge[]
 	selection: Set<CanvasNode>
 	nodes: Map<string, CanvasNode>
+	readonly?: boolean
+	zIndexCounter?: number
+	getContainingNodes?(bounds: CanvasBounds): CanvasNode[]
+	getViewportNodes?(excludeSelection: boolean): CanvasNode[]
+	options?: { snapToObjects?: boolean }
+	canSnap?(event: PointerEvent): boolean
+	config?: { minContainerDimension?: number }
+	snapDistance?: number
+	clearSnapPoints?(): void
+	endSnapPointRendering?(): void
+	nodeInteractionLayer?: { target?: CanvasNode; interactionEl: HTMLElement; setTarget(node: CanvasNode | null): void }
 	wrapperEl: HTMLElement | null
+	/** Native layer that owns the viewport's translate/scale transform. */
+	canvasEl?: HTMLElement
 	/** Obsidian internal: center of the current viewport in canvas coordinates. */
 	posCenter?: () => { x: number; y: number }
 	/** Obsidian internal viewport state, present on some Canvas builds. */
@@ -87,6 +102,9 @@ export interface Canvas {
 	importData(data: { nodes: object[]; edges: object[] }): void
 	markViewportChanged?(): void
 	panTo?(x: number, y: number): void
+	removeEdge?(edge: CanvasEdge): void
+	overrideHistory?(): void
+	requestPushHistory?: { run?(): void }
 	removeNode(node: CanvasNode): void
 	requestFrame(): Promise<void>
 	requestSave(): Promise<void>

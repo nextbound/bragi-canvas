@@ -95,7 +95,7 @@ assert.match(
 )
 assert.match(
 	voiceChangerHandler,
-	/replacePlaceholderWithFile\(canvas, placeholder, result\.filePath, node\)/,
+	/generationRequest\('ElevenLabs Voice Changer', 'elevenlabs',[\s\S]*replacePlaceholderWithFiles\(canvas, placeholder, completedFiles\(\[result\.filePath\], request\), node\)/,
 	'Each Voice Changer call must replace its own right-side placeholder with a new audio node.',
 )
 assert.match(

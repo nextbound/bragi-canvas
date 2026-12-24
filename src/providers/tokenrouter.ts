@@ -506,6 +506,7 @@ export class TokenRouterImageProvider implements ImageProvider {
 	}
 
 	private async saveImage(source: string): Promise<GenerateImageResult> {
+		const receivedAt = Date.now()
 		const adapter = this.app.vault.adapter
 		if (!await adapter.exists(this.outputDir)) await adapter.mkdir(this.outputDir)
 
@@ -514,14 +515,15 @@ export class TokenRouterImageProvider implements ImageProvider {
 			if (!decoded) throw new Error('TokenRouter image: Invalid data URI')
 			const filePath = `${this.outputDir}/tokenrouter_${Date.now()}.${decoded.ext}`
 			await adapter.writeBinary(filePath, copyToArrayBuffer(decoded.bytes))
-			return { filePath }
+			return { filePath, receivedAt }
 		}
 
 		if (!isHttpUrl(source)) throw new Error('TokenRouter image: Unsupported image source')
 		const imageResp = await requestUrl({ url: source })
+		const downloadedAt = Date.now()
 		const filePath = `${this.outputDir}/tokenrouter_${Date.now()}.${imageExtFromUrl(source)}`
 		await adapter.writeBinary(filePath, imageResp.arrayBuffer)
-		return { filePath }
+		return { filePath, receivedAt: downloadedAt }
 	}
 }
 

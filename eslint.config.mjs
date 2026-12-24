@@ -17,6 +17,16 @@ export default defineConfig([
 		],
 	},
 	...obsidianmd.configs.recommended,
+	{
+		files: ['src/main.ts', 'src/settings.ts', 'src/ui/canvas-chrome.ts'],
+		rules: {
+			'obsidianmd/ui/sentence-case': ['error', {
+				enforceCamelCaseLower: true,
+				acronyms: ['MCP', 'ID', 'JSON', 'AI'],
+				ignoreWords: ['Canvas'],
+			}],
+		},
+	},
 	{ files: ['scripts/**/*.mjs'], rules: { 'obsidianmd/prefer-active-doc': 'off', 'obsidianmd/prefer-active-window-timers': 'off' } },
 	{
 		files: ['src/**/*.ts'],

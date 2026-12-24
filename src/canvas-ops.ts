@@ -9,6 +9,8 @@ import {
 	type GeneratingOverlayElements,
 	type GeneratingStatus,
 } from './generating-overlay'
+import { applyGenerationFramePlacement, planFramedGeneration } from './canvas-generation-placement'
+import { getMediaKind } from './canvas-media-kind'
 import { clearIncomingRefAttachments } from './generating-node'
 import { openNodeDetails } from './ui/error-details-modal'
 import { stopSquare19Loader } from './dotm-square-19'
@@ -37,7 +39,7 @@ const PLACEMENT_RADIUS = 20  // up to (2*R+1)² = 1681 candidate cells
 // derived from the user-selected aspect ratio; these are the fallbacks.
 export const DEFAULT_MEDIA_LONG_EDGE = 400   // image/video: long edge in canvas pixels
 const DEFAULT_TEXT_SIZE = { w: 400, h: 200 }
-const DEFAULT_AUDIO_SIZE = { w: 400, h: 100 }
+const DEFAULT_AUDIO_SIZE = { w: 400, h: 144 }
 
 /**
  * Compute canvas node dimensions for a generation output based on the user's
@@ -166,6 +168,25 @@ export function findFreePosition(
 	// Fallback: far below everything (should never happen given 1681 candidates)
 	const maxY = existing.reduce((m, e) => Math.max(m, e.y + e.h), initialY)
 	return { x: initialX, y: maxY + PLACEMENT_GAP }
+}
+
+/** Keep a generated node in its source frame without treating that frame as solid. */
+export function placeGeneratedResult(
+	data: ReturnType<Canvas['getData']>,
+	source: CanvasNode,
+	x: number, y: number, width: number, height: number,
+	requireRoom = false,
+): { x: number; y: number; nodes: AllCanvasNodeData[] } {
+	const sourceData = data.nodes.find(node => node.id === source.id) ?? source.getData()
+	const plan = planFramedGeneration(data.nodes, sourceData, { x, y }, width, height)
+	if (plan.placement) return {
+		x: plan.placement.x, y: plan.placement.y,
+		nodes: applyGenerationFramePlacement(data.nodes, plan.placement),
+	}
+	if (plan.framed && requireRoom) throw new Error('There is no room in this frame. Resize the frame or move some nodes, then generate again.')
+	// Concurrent edits or a split response can consume the original space.
+	// Keep completed outputs on the canvas rather than dropping paid results.
+	return { ...findFreePosition({ getData: () => data }, x, y, width, height), nodes: data.nodes }
 }
 
 // ── Generating overlay + ticker ──────────────────────────────────────────
@@ -460,7 +481,8 @@ export function createPlaceholderNode(
 	const h = targetSize?.h ?? 300
 	const initialX = sourceData.x + sourceData.width + 50
 	const initialY = sourceData.y
-	const { x, y } = findFreePosition(canvas, initialX, initialY, w, h)
+	const data = canvas.getData()
+	const { x, y, nodes: placementNodes } = placeGeneratedResult(data, sourceNode, initialX, initialY, w, h, true)
 
 	const node = canvas.createTextNode({
 		text: '',
@@ -476,9 +498,10 @@ export function createPlaceholderNode(
 	// importData with a stale nodes snapshot can otherwise clobber custom
 	// fields like bragiGenerating.
 	const currentData = canvas.getData()
+	const resized = placementNodes === data.nodes ? null : placementNodes.find((node, i) => node !== data.nodes[i])
 	const edgeId = generateId()
 	canvas.importData({
-		nodes: currentData.nodes,
+		nodes: resized ? currentData.nodes.map(node => node.id === resized.id ? resized : node) : currentData.nodes,
 		edges: [...currentData.edges, {
 			id: edgeId,
 			fromNode: sourceNode.id,
@@ -519,14 +542,37 @@ export function replacePlaceholderWithFile(
 	replacePlaceholderWithFiles(canvas, placeholder, [filePath], sourceNode)
 }
 
+interface GeneratedFile {
+	file: string
+	bragiGenModelName: string
+	bragiGenerationProvider: string
+	bragiGenVersion: string
+	bragiGenSentAt: number
+	bragiGenReceivedAt: number
+}
+
+export function appendImageCandidate(
+	data: ReturnType<Canvas['getData']>, source: CanvasNode | undefined,
+	first: Extract<AllCanvasNodeData, { type: 'file' }>, image: { filePath: string; receivedAt: number },
+): void {
+	const id = generateId()
+	const position = source
+		? placeGeneratedResult(data, source, first.x, first.y + first.height + PLACEMENT_GAP, first.width, first.height)
+		: { x: first.x, y: data.nodes.reduce((bottom, node) => Math.max(bottom, node.y + node.height), first.y + first.height) + PLACEMENT_GAP, nodes: data.nodes }
+	data.nodes = [...position.nodes, {
+		...first, id, x: position.x, y: position.y, file: image.filePath, bragiGenReceivedAt: image.receivedAt,
+	}]
+	if (source) data.edges.push({ id: generateId(), fromNode: source.id, fromSide: 'right', toNode: id, toSide: 'left', toEnd: 'none' })
+}
+
 /** Replace one request placeholder with its completed file outputs. */
 export function replacePlaceholderWithFiles(
 	canvas: Canvas,
 	placeholder: CanvasNode,
-	filePaths: string[],
+	outputs: (string | GeneratedFile)[],
 	sourceNode: CanvasNode,
 ): void {
-	if (!filePaths.length) throw new Error('Generation returned no files.')
+	if (!outputs.length) throw new Error('Generation returned no files.')
 	const live = livePlaceholder(placeholder, canvas)
 	// Reuse the placeholder's exact position AND size — it was sized to match the
 	// output when we created it, so there's no reason to reflow now. This avoids
@@ -544,23 +590,23 @@ export function replacePlaceholderWithFiles(
 
 	const currentData = canvas.getData()
 
-	const newNodes: AllCanvasNodeData[] = []
+	let nodes = currentData.nodes
 	const newEdges = []
-	for (const [index, filePath] of filePaths.entries()) {
+	const provider = typeof pd.bragiGenerationProvider === 'string' ? { bragiGenerationProvider: pd.bragiGenerationProvider } : {}
+	for (const [index, output] of outputs.entries()) {
 		const nodeId = generateId()
-		const position = index === 0 ? { x, y } : findFreePosition(
-			{ getData: () => ({ ...currentData, nodes: [...currentData.nodes, ...newNodes] }) },
-			x, y + index * (height + PLACEMENT_GAP), width, height,
+		const position = index === 0 ? { x, y, nodes } : placeGeneratedResult(
+			{ ...currentData, nodes }, sourceNode, x, y + index * (height + PLACEMENT_GAP), width, height,
 		)
-		newNodes.push({
-			id: nodeId, type: 'file', file: filePath, ...position, width, height, color: '',
-			...(typeof pd.bragiGenerationProvider === 'string' ? { bragiGenerationProvider: pd.bragiGenerationProvider } : {}),
-		})
+		nodes = [...position.nodes, {
+			id: nodeId, type: 'file', x: position.x, y: position.y, width, height, color: '',
+			...(typeof output === 'string' ? { file: output, ...provider } : output),
+		}]
 		newEdges.push({ id: generateId(), fromNode: sourceNode.id, fromSide: 'right' as const, toNode: nodeId, toSide: 'left' as const, toEnd: 'none' as const })
 	}
 
 	canvas.importData({
-		nodes: [...currentData.nodes, ...newNodes],
+		nodes,
 		edges: [...currentData.edges, ...newEdges],
 	})
 
@@ -605,6 +651,14 @@ export function duplicateWithConnections(canvas: Canvas, node: CanvasNode): Dupl
 	const targetCanvas = node.canvas || canvas
 	const data = node.getData()
 	const gap = 50
+	// Copy recorded result fields only. Never turn a placeholder into a result.
+	const generation: Record<string, unknown> = {}
+	if ((data.type === 'text' || (data.type === 'file' && getMediaKind(data.file)))
+		&& !data.bragiGenerating && !data.ovidGenerating && !data.bragiGenerationFailed) {
+		for (const key of ['bragiGenModelName', 'bragiGenerationProvider', 'bragiGenVersion', 'bragiGenSentAt', 'bragiGenReceivedAt']) {
+			if (data[key] !== undefined) generation[key] = data[key]
+		}
+	}
 
 	if (data.type === 'text') {
 		const width = data.width || 300
@@ -615,6 +669,7 @@ export function duplicateWithConnections(canvas: Canvas, node: CanvasNode): Dupl
 			id: nodeId,
 			type: 'text',
 			text: data.text || node.text || '',
+			...generation,
 			x: data.x + width + gap,
 			y: data.y,
 			width,
@@ -623,6 +678,10 @@ export function duplicateWithConnections(canvas: Canvas, node: CanvasNode): Dupl
 		if (data.color) newNodeData.color = data.color
 		const imageOrder = data.bragiImageOrder || data.ovidImageOrder
 		if (imageOrder) newNodeData.bragiImageOrder = [...imageOrder]
+		for (const key of ['bragiMediaOrder', 'bragiAudioOrder', 'bragiTextOrder']) {
+			const order: unknown = data[key]
+			if (Array.isArray(order)) newNodeData[key] = order.slice()
+		}
 		if (Array.isArray(data.bragiKeyframeImages)) newNodeData.bragiKeyframeImages = [...data.bragiKeyframeImages]
 		if (data.bragiKeyframesActive !== undefined) newNodeData.bragiKeyframesActive = data.bragiKeyframesActive
 		const lastGen = data.bragiLastGen || data.ovidLastGen
@@ -665,6 +724,7 @@ export function duplicateWithConnections(canvas: Canvas, node: CanvasNode): Dupl
 			height: data.height,
 			color: data.color || '',
 			subpath: data.subpath,
+			...generation,
 		}
 
 		const incomingEdges = getIncomingEdgeData(targetCanvas, node)

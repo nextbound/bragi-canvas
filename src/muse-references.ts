@@ -4,7 +4,7 @@ import { uploadPreparedRef } from './providers/upload'
 
 const MAX_ORIGINAL_BYTES = 11 * 1024 * 1024
 
-export async function prepareMuseReferenceImages(app: App, imagePaths: string[], modelName: 'Muse Image' | 'Muse Video'): Promise<string[]> {
+export async function prepareMuseReferenceImages(app: App, imagePaths: string[], modelName: 'Muse Image' | 'Muse Video' | 'Muse Video 2.0'): Promise<string[]> {
 	const sizeError = `${modelName} reference images must total at most 11 MiB before conversion.`
 	const images: PreparedUpload[] = []
 	let totalBytes = 0

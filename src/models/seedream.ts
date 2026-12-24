@@ -26,6 +26,7 @@ export const seedream55: ModelConfig = {
 	supportedProviders: {
 		byteplus: { apiModelId: 'dola-seedream-5-5-261028', editableApiModelId: true, refDelivery: { image: 'inline' } },
 		svnewapi: { apiModelId: 'sv-seedream-5.5' },
+		beatapi: { apiModelId: 'seedream-5.5' },
 	},
 	modes: ['text-to-image'],
 	params: [
@@ -33,6 +34,7 @@ export const seedream55: ModelConfig = {
 		{
 			id: 'resolution', label: 'Resolution', type: 'select', default: '2K',
 			options: [...SEEDREAM_5_PRO_FLASH_RESOLUTIONS, { label: 'UHD', value: 'UHD' }],
+			providerOverrides: { beatapi: { options: SEEDREAM_5_PRO_FLASH_RESOLUTIONS, default: '2K' } },
 		},
 		{
 			id: 'background', label: 'Background', type: 'select', default: 'auto',
@@ -41,10 +43,12 @@ export const seedream55: ModelConfig = {
 				{ label: 'Transparent', value: 'transparent' },
 				{ label: 'Opaque', value: 'opaque' },
 			],
+			providerOverrides: { beatapi: { hidden: true } },
 		},
 		{
 			id: 'output_format', label: 'Format', type: 'select', default: 'png',
 			options: [{ label: 'PNG', value: 'png' }, { label: 'JPEG', value: 'jpeg' }],
+			providerOverrides: { beatapi: { hidden: true } },
 		},
 	],
 }
@@ -55,7 +59,7 @@ export const seedream55: ModelConfig = {
  * only Pro accepts the `fast` prompt-optimization mode, so each is its own
  * catalog entry rather than a variant switch. Both Volcengine and BytePlus accept
  * a custom inference endpoint (`ep-...`) in place of the model ID, so the ID is
- * editable on both providers.
+ * editable on both providers. SVRouter uses fixed gateway model IDs.
  */
 export const seedream5Pro: ModelConfig = {
 	id: 'seedream-5.0-pro',
@@ -64,6 +68,7 @@ export const seedream5Pro: ModelConfig = {
 	supportedProviders: {
 		bytedance: { apiModelId: 'doubao-seedream-5-0-pro-260628', editableApiModelId: true },
 		byteplus: { apiModelId: 'dola-seedream-5-0-pro-260628', editableApiModelId: true },
+		svnewapi: { apiModelId: 'sv-seedream-5.0-pro' },
 	},
 	modes: ['text-to-image'],
 	params: [
@@ -102,6 +107,7 @@ export const seedream5Flash: ModelConfig = {
 	supportedProviders: {
 		bytedance: { apiModelId: 'doubao-seedream-5-0-flash-260915', editableApiModelId: true },
 		byteplus: { apiModelId: 'dola-seedream-5-0-flash-260915', editableApiModelId: true },
+		svnewapi: { apiModelId: 'sv-seedream-5.0-flash' },
 	},
 	modes: ['text-to-image'],
 	params: [

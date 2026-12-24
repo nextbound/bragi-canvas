@@ -5,7 +5,121 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 ## Unreleased
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
-- Add SVRouter as an opt-in Happywan provider (`sv-happywan`) for text-to-video, first frame, first and last frames, and references, with the same limits as the DashScope pairing. Existing Pika and DashScope connections do not change.
+
+## 1.78.0 — 2026-12-24
+
+- Add Happywan Standard through SVRouter, with text, first frame, first and last frames, and mixed references at 480p/720p/1080p. Accepted tasks can resume checking; direct Model Studio keeps its Standard/Prime and 4K options, and existing Pika connections do not change.
+
+## 1.77.0 — 2026-12-24
+
+- Add BeatAPI as an opt-in provider for Seedance 2.6 and Seedream 5.5. Recover uncertain submissions with their original idempotency key; after acceptance, resume checking the same provider task without submitting another generation.
+
+## 1.76.3 — 2026-12-23
+
+- Use Seedream 5.0 Pro and Seedream 5.0 Flash through SVRouter, with the same sizes and reference images as BytePlus. Pro keeps its Standard / Fast speed choice. Connecting SVRouter does not enable either model or change your current provider.
+
+## 1.76.2 — 2026-12-22
+
+- Resume any APIMart image task that returns a task ID. After ten minutes of checking, Bragi pauses and keeps the original task available across restarts. Choose **Resume checking** to continue without paying for another generation.
+- Right-click a Muse Image node that timed out after 300 seconds in an older version to resume it if the task ID is still present. Direct image responses still save immediately.
+
+## 1.76.1 — 2026-12-22
+
+- APIMart Midjourney checks now pause after ten minutes. Use **Resume checking** to retrieve the original images without submitting another request, even after reopening the canvas.
+- Right-click an older Midjourney node that timed out after 600 seconds and choose **Resume checking** while APIMart still has the results.
+
+## 1.76.0 — 2026-12-22
+
+- Choose Standard or Prime before choosing a resolution for HappyWan on Alibaba Cloud Model Studio. Both offer 480p, 720p and 1080p; Prime also offers 4K SDR and 4K HDR. Saved selections without a version keep their previous routing.
+
+## 1.75.0 — 2026-12-21
+
+- Inspect generated video, audio and text just like images. Hover over the info button for the model, provider and total time. Pin it to see request and receipt times and the Bragi Canvas version used.
+- Keep the original generation details when duplicating results or resuming queued jobs. Older results show only the details saved with them.
+
+## 1.74.0 — 2026-12-21
+
+- Remove an image, video or audio connection from a prompt with the top-right ×. The source node and file stay in place. Undo restores the connection and its position.
+- Drag from the six dots at the top left to reorder references. The remove button hides while you drag.
+
+## 1.73.0 — 2026-12-21
+
+- Add Kling 4.5 Preview as an opt-in APIMart model for text-to-video, first-frame and first/last-frame video. Choose 480p or 1080p and 3–45 seconds; output always includes audio.
+
+## 1.72.0 — 2026-12-21
+
+- Add SVRouter as an opt-in provider for Seedance 2.6 (`sv-seedance-2.6`), with the same modes, 720p/1080p/4K output, durations and references as BytePlus.
+
+## 1.71.0 — 2026-12-21
+
+- Open **Canvas notes** from the participant list to share Markdown rules, decisions and next steps with agents. Notes stay in local plugin data and are excluded from canvas exports.
+- Keep your draft when another editor saves first. Review the latest text and bring an agent's additions into your draft before saving.
+- MCP clients can read, replace or append notes with `get_canvas_notes`, `set_canvas_notes` and `append_canvas_notes`. When notes contain guidance, canvas edits and generation require the current `notesVersion`. Notes never enter prompts automatically.
+
+## 1.70.2 — 2026-12-20
+
+- Keep the canvas visible when an agent moves or resizes a node or frame. Changing just the height, for example, preserves the current position and width.
+
+## 1.70.1 — 2026-12-20
+
+- Use standard input method events when writing comments and captions. Open the current Canvas help page when the native help control is unavailable. These changes address two Obsidian Community review errors.
+
+## 1.70.0 — 2026-12-20
+
+- Press **C** to leave comments on nodes, frames or open canvas space. The compact comment cursor places the pin at the tip of the bubble. Reply in place, choose from an agent's suggestions and add captions to media.
+- Invite an agent from Canvas, see recent activity and follow an agent's work. Agent selections stay private. Use `get_selection` with `visibleOnly: true` to read the visible selection.
+- Six new MCP tools let trusted clients read and write reviews and captions on an explicitly targeted canvas. Reviews live in plugin data and stay out of canvas files, exported packages and source media. A connected client can read reviews and may send them to its own service.
+- Use frame controls, snap media to nearby edges and sizes, and play audio or video on the canvas. Seek on the waveform and resize media proportionally from any corner.
+- Resize square text cards freely while the text wraps at its original size. Text and audio keep a neutral background with matching outlines and corner handles.
+- New audio results start at 400 × 144. Existing cards keep their size. The audio menu stays clear on hover, including on 100 px cards.
+
+## 1.69.0 — 2026-12-19
+
+- Add Seedance 2.6 on BytePlus as an opt-in model, with up to 4K output and support for text, frames, multimedia references, editing, and extension. It does not use Seedance 2.5 Draft Mode.
+
+## 1.68.1 — 2026-12-19
+
+- Keep generated results with their prompt inside a Canvas frame. Make room where possible without moving nearby cards.
+
+## 1.68.0 — 2026-12-19
+
+- See connected images, videos and audio together on a prompt node. Drag files into order, preview video frames and check clip durations. Connected text and notes keep their own order below the media.
+- Use optional `@img1`, `@vid1` and `@aud1` labels to refer to files by type. Bragi expands them for generation without changing the written prompt. Check numbered references after reordering files of the same type.
+- Inspect the mixed row in `get_upstream.mediaRefs`. Ordered video paths now follow the row alongside images and audio.
+
+## 1.67.1 — 2026-12-18
+
+- Add Auto and Transparent background choices for Nano Banana 3 on Google Gemini. Transparent requests a PNG with an alpha channel.
+
+## 1.67.0 — 2026-12-18
+
+- Hover over a generated image to check its model, provider and total time. Pin the details to see local request and receipt times and the Bragi Canvas version used. Older results show only what was recorded.
+
+## 1.66.1 — 2026-12-18
+
+- Show dimensions on hover or focus using media already loaded by Canvas. Reduce repeated style updates on pictures and videos while zooming.
+
+## 1.66.0 — 2026-12-18
+
+- Add PixVerse V7 as an opt-in APIMart model for text, first frame, and mixed image, video, and audio Fusion references. Choose 3–60 seconds, 480p through 2K, and optional output sound.
+
+## 1.65.0 — 2026-12-18
+
+- Add **Muse Video 2.0 Ext** on APIMart for text, image references, first frames and first-to-last transitions. Choose 4–30 seconds at 720p, with or without audio. Existing Muse Video stays separate.
+
+## 1.64.0 — 2026-12-18
+
+- Choose 4K SDR or 4K HDR for Happywan on Alibaba Cloud Model Studio. Both options use HappyWan Prime and save 10-bit HEVC MP4 video; existing resolution options and Pika behavior are unchanged.
+
+## 1.63.1 — 2026-12-17
+
+- Keep your current tab active when an MCP client opens a saved canvas, even when Obsidian normally focuses new tabs. An empty tab stays available for your own work.
+
+## 1.63.0 — 2026-12-17
+
+- Add Multi Canvas MCP. Agents can work on one canvas together or target different canvases while you keep editing. Use `list_open_canvases`, `bind_canvas` or a per-call `canvasPath`.
+- Open vault canvases in the background with `open_canvas` without a confirmation dialog. Trusted MCP clients can now open and edit canvases without a click. Review connected clients and set an access token if you enable the local server.
+- Keep targeted selections private, reject changes to nodes being edited and support `expectedText` to catch conflicting edits. Closed targets return an error.
 
 ## 1.62.0 — 2026-12-16
 

@@ -1,9 +1,14 @@
 import type { SeedanceDraftMetadata, SeedanceFinalResolution } from '../seedance-draft'
 import type { AudioMode } from '../models/types'
 
-export interface GenerateImageResult {
+export interface GeneratedImage {
 	filePath: string
-	additionalFilePaths?: string[]
+	/** Wall time when this image reached the client, before writing it to the vault. */
+	receivedAt: number
+}
+
+export interface GenerateImageResult extends GeneratedImage {
+	additionalImages?: GeneratedImage[]
 	warning?: string
 }
 
@@ -13,9 +18,18 @@ export interface GenerateVideoResult {
 	filePath?: string
 }
 
+export interface PendingImage {
+	filePath?: never
+	done: false
+	taskId: string
+}
+
+export type ImageCheckResult = PendingImage | (GenerateImageResult & { done: true })
+
 export interface ImageProvider {
 	name: string
-	generateImage(prompt: string, options?: Record<string, unknown>, catalogModelId?: string): Promise<GenerateImageResult>
+	generateImage(prompt: string, options?: Record<string, unknown>, catalogModelId?: string): Promise<GenerateImageResult | PendingImage>
+	checkImageStatus?(apiModelId: string, taskId: string, onProgress?: (phase: 'downloading') => void): Promise<ImageCheckResult>
 }
 
 export interface VideoGenerationContext {
