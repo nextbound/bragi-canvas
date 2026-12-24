@@ -6,6 +6,10 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.78.0 — 2026-12-24
+
+- Add Happywan Standard through SVRouter, with text, first frame, first and last frames, and mixed references at 480p/720p/1080p. Accepted tasks can resume checking; direct Model Studio keeps its Standard/Prime and 4K options, and existing Pika connections do not change.
+
 ## 1.77.0 — 2026-12-24
 
 - Add BeatAPI as an opt-in provider for Seedance 2.6 and Seedream 5.5. Recover uncertain submissions with their original idempotency key; after acceptance, resume checking the same provider task without submitting another generation.

@@ -10,6 +10,8 @@ import type {
 import { uploadRef } from './upload'
 import { stringArray } from '../runtime-values'
 import { resolveOpenAIImageSize } from './openai-image-size'
+import { HAPPYWAN_ID, HAPPYWAN_SVROUTER_ID, HAPPYWAN_RESOLUTIONS, HAPPYWAN_RATIOS } from '../models/happywan'
+import { validateDashScopeHappywanInputs } from './dashscope-happywan'
 import { resolveSeedreamImageSize, seedream55Options } from './seedream'
 import { buildSeedAudioRequest, saveSeedAudioOutputs, seedAudioErrorMessage } from './seed-audio'
 import { decodeSeedanceDraft, type SeedanceDraftMetadata, type SeedanceFinalResolution } from '../seedance-draft'
@@ -53,6 +55,8 @@ const SV_IMAGE_SEEDREAM_5_PRO = 'sv-seedream-5.0-pro'
 // BytePlus Seed Audio 1.5 only has a blocking upstream call (dubbing takes minutes), so the
 // gateway runs it as a task: submit the BytePlus body, poll until completed or failed.
 const SV_AUDIO_SEED_AUDIO = 'sv-seed-audio-1.5'
+// Happywan on the Model Studio channel: mode + ordered media arrays, options in `metadata`.
+const SV_VIDEO_HAPPYWAN = HAPPYWAN_SVROUTER_ID
 const SEED_AUDIO_SUBMIT_TIMEOUT_MS = 90000
 const SEED_AUDIO_POLL_INTERVAL_MS = 5000
 // Gateway queue wait plus its 20-minute upstream timeout, with margin.
@@ -528,6 +532,11 @@ export class SvNewApiVideoProvider implements VideoProvider {
 		const refAudios: string[] = Array.isArray(params?.refAudios) ? params.refAudios as string[] : []
 		const refVideos: string[] = Array.isArray(params?.refVideos) ? params.refVideos as string[] : []
 		if (reactor) reactorOptions(params || {}, refImages, refAudios, refVideos)
+		if (modelId === SV_VIDEO_HAPPYWAN) {
+			if (context?.catalogModelId !== HAPPYWAN_ID) throw new Error('SVRouter Happywan requires its catalog model identity.')
+			// Validate before uploading references or submitting.
+			buildHappywanBody(modelId, prompt, params || {}, optionalString(params?.genMode || params?.gen_mode || params?.mode), refImages, refAudios, refVideos)
+		}
 		const prepareRef = (ref: string) => withTimeout(uploadRefMedia('SV NewAPI video', ref), 180000, new Error('Reference upload timed out after 3 minutes. Video generation has not started.'))
 		const imageUrls = await Promise.all(refImages.map(prepareRef))
 		const audioUrls = await Promise.all(refAudios.map(prepareRef))
@@ -634,6 +643,7 @@ function buildVideoBody(
 	const genMode = optionalString(params.genMode || params.gen_mode || params.mode)
 	const outputFormat = optionalString(params.output_format || params.outputFormat)
 
+	if (modelId === SV_VIDEO_HAPPYWAN) return buildHappywanBody(modelId, prompt, params, genMode, imageUrls, audioUrls, videoUrls)
 	if (SV_VIDEO_SEEDANCE_RE.test(modelId)) {
 		const metadata: JsonRecord = { watermark: false }
 		if (genMode) {
@@ -669,6 +679,49 @@ function buildVideoBody(
 		if (duration && duration !== '-1') body.duration = duration
 		if (resolution) body.resolution = resolution
 	}
+	return body
+}
+
+/**
+ * Happywan through the gateway's Model Studio channel. The gateway maps `mode` and the
+ * ordered `images`/`videos`/`audios` to first_frame/last_frame or reference_* media, so
+ * the canvas mode must be explicit. Frame modes always use the adaptive ratio, and the
+ * prompt may be empty when media are connected.
+ */
+function buildHappywanBody(
+	modelId: string,
+	prompt: string,
+	params: Record<string, unknown>,
+	genMode: string | undefined,
+	imageUrls: string[],
+	audioUrls: string[],
+	videoUrls: string[],
+): JsonRecord {
+	const mode = genMode || (imageUrls.length + audioUrls.length + videoUrls.length ? 'reference-to-video' : 'text-to-video')
+	const frames = mode === 'first-frame' || mode === 'first-last-frame'
+	validateDashScopeHappywanInputs(prompt, mode, { images: imageUrls, audios: audioUrls, videos: videoUrls, pdfs: stringArray(params.refPdfs) })
+	const version = optionalString(params.version) || 'standard'
+	if (version !== 'standard') throw new Error('SVRouter Happywan supports Standard only. Select direct Model Studio for Prime.')
+	const resolution = (optionalString(params.resolution) || '1080p').toLowerCase()
+	if (!HAPPYWAN_RESOLUTIONS.includes(resolution)) throw new Error('SVRouter Happywan supports only 480p, 720p and 1080p.')
+	const rawDuration = optionalString(params.duration ?? params.durationSeconds) || '5'
+	const duration = rawDuration === 'auto' || rawDuration === '-1' ? -1 : Number(rawDuration)
+	if (duration !== -1 && (!Number.isInteger(duration) || duration < 2 || duration > 45)) {
+		throw new Error('SVRouter Happywan duration must be Auto or a whole number from 2 to 45 seconds.')
+	}
+	const ratio = optionalString(params.aspect_ratio || params.aspectRatio || params.ratio) || 'adaptive'
+	if (!frames && !HAPPYWAN_RATIOS.includes(ratio)) throw new Error('SVRouter Happywan aspect ratio is not supported.')
+	const metadata: JsonRecord = {
+		resolution,
+		ratio: frames ? 'adaptive' : ratio,
+		audio: params.generate_audio !== false && params.generate_audio !== 'false',
+		watermark: params.watermark === true || params.watermark === 'true',
+	}
+	const body: JsonRecord = { model: modelId, mode, duration, metadata }
+	if (prompt.trim()) body.prompt = prompt
+	if (imageUrls.length) body.images = imageUrls
+	if (videoUrls.length) body.videos = videoUrls
+	if (audioUrls.length) body.audios = audioUrls
 	return body
 }
 

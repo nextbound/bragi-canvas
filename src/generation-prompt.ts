@@ -1,4 +1,4 @@
-import { HAPPYWAN_ID } from './models/happywan'
+import { HAPPYWAN_ID, happywanUsesModelStudio } from './models/happywan'
 import { PIXVERSE_V7_ID } from './models/pixverse'
 import type { Mode } from './models/types'
 
@@ -10,7 +10,7 @@ export function allowsEmptyPrompt(modelId: string | undefined, mode: Mode | null
 			|| (mode === 'reference-to-video' && imageCount === 0 && audioCount > 0 && audioCount === audioVideoCount)
 	}
 	if (modelId === 'seed-audio-1.5' && mode === 'video-dubbing') return imageCount === 0 && audioVideoCount === 1
-	const happywanDashScope = modelId === HAPPYWAN_ID && provider === 'dashscope'
+	const happywanDashScope = modelId === HAPPYWAN_ID && happywanUsesModelStudio(provider)
 	const wandVega = provider === 'tokenhub'
 	if (modelId === 'magi-2' || happywanDashScope || wandVega) {
 		if (mode === 'reference-to-video') return imageCount + audioVideoCount > 0
