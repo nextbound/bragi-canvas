@@ -28,6 +28,7 @@ import { getProvider } from './providers/registry'
 import { generationRequest, completedFiles } from './generation-info'
 import { getConnectedConfiguredProviderIds, getRefDelivery, resolveApiModelId } from './provider-model-prefs'
 import { TaskQueue, type TaskProvider, type TaskSnapshot } from './task-queue'
+import { BeatApiProvider } from './providers/beatapi'
 import { placeGeneratedResult, setGeneratingStatus, getCanvasFromNode, createPlaceholderNode, replacePlaceholderWithFiles, markNodeFailed, duplicateWithConnections, computeOutputSize, readAspectRatio, sweepInterruptedPlaceholders, rehydrateFailedPlaceholders, stopGeneratingTicker } from './canvas-ops'
 import { patchCanvasMenu, unpatchCanvasMenu, removeToolbarButtons } from './toolbar'
 import { CanvasChrome } from './ui/canvas-chrome'
@@ -1090,6 +1091,25 @@ export default class BragiCanvas extends Plugin {
 			}
 			}
 
+			if (activeProvider === 'beatapi' && (model.type === 'image' || model.type === 'video')) {
+				const spec = getProvider(activeProvider)
+				const ctx = { settings: this.settings, app: this.app, outputDir }
+				const provider = model.type === 'image' ? spec?.makeImage?.(ctx) : spec?.makeVideo?.(ctx)
+				if (!(provider instanceof BeatApiProvider)) throw new Error('Restore the BeatAPI connection.')
+				showStage('Preparing submission')
+				const request = generationRequest(model.name, activeProvider, this.manifest?.version)
+				const submission = model.type === 'image'
+					? await provider.prepareImage(finalPrompt, { ...params, modelId: apiModelId, refImages })
+					: await provider.prepareVideo(finalPrompt, { ...params, modelId: apiModelId, genMode: mode, refImages, refAudios, refVideos }, { catalogModelId: model.id, providerId: activeProvider })
+				const snapshot: TaskSnapshot = {
+					taskId: submission.key, beatapiSubmission: submission, providerName: activeProvider,
+					apiModelId, modelName: model.name, ...request, canvasPath, sourceNodeId: node.id,
+					placeholderNodeId: placeholder.id, outputDir, startedAt: Date.now(), outputType: model.type,
+				}
+				await this.taskQueue.addTask({ snapshot, provider: this.buildTaskProvider(snapshot) ?? undefined, canvas, placeholder, sourceNode: node })
+				return
+			}
+
 			if (model.type === 'image') {
 				const spec = getProvider(activeProvider)
 				const provider = spec?.makeImage?.({ settings: this.settings, app: this.app, outputDir })
@@ -1784,7 +1804,10 @@ export default class BragiCanvas extends Plugin {
 		const ctx = { settings: this.settings, app: this.app, outputDir: snapshot.outputDir }
 		if (snapshot.outputType === 'image') {
 			const provider = spec?.makeImage?.(ctx)
-			return provider?.checkImageStatus ? { checkStatus: provider.checkImageStatus.bind(provider, snapshot.apiModelId) } : null
+			return provider?.checkImageStatus ? {
+				checkStatus: provider.checkImageStatus.bind(provider, snapshot.apiModelId),
+				...(provider instanceof BeatApiProvider ? { submitBeatApi: provider.submitBeatApi.bind(provider) } : {}),
+			} : null
 		}
 		return snapshot.outputType === 'audio'
 			? spec?.makeAudio?.(ctx) ?? null

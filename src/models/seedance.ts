@@ -121,7 +121,8 @@ export const seedance26: ModelConfig = {
 	modes: seedance25.modes,
 	params: seedance25.params.map(param => ({
 		...param,
-		providerOverrides: param.id === 'output_format' ? { beatapi: { hidden: true } } : undefined,
+		providerOverrides: param.id === 'output_format' ? { beatapi: { hidden: true } }
+			: param.id === 'duration' ? { beatapi: { options: longDurations, optionsByMode: { 'video-edit': [{ label: 'Source duration', value: '5' }] }, default: '5' } } : undefined,
 		...(param.id === 'resolution' ? { options: resolutions4k.filter(option => option.value !== '480p') } : {}),
 	})),
 }

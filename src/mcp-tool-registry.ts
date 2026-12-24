@@ -847,6 +847,7 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 				const now = Date.now()
 				return ok(snapshots.map(s => ({
 					taskId: s.taskId,
+					...(s.beatapiTaskId ? { providerTaskId: s.beatapiTaskId } : {}),
 					modelName: s.modelName,
 					providerName: s.providerName,
 					outputType: s.outputType || 'video',
@@ -1257,6 +1258,7 @@ export function createMcpToolRegistry(ctx: McpToolContext): McpToolDef[] {
 				return ok({
 					status: 'pending',
 					taskId: snap.taskId,
+					...(snap.beatapiTaskId ? { providerTaskId: snap.beatapiTaskId } : {}),
 					modelName: snap.modelName,
 					providerName: snap.providerName,
 					outputType: snap.outputType || 'video',

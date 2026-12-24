@@ -216,7 +216,8 @@ Reference [APIMart Kling 4.0 long image](https://docs.apimart.ai/en/api-referenc
 ## BeatAPI (opt-in)
 
 - Check the key with `GET /v1/models`. Use Bragi Relay HTTPS references. Seedream 5.5 accepts up to ten reference images and generates 1K, 1.5K or 2K output without background or format controls. Seedance 2.6 uses the existing modes without a format selector or Draft.
-- Submit once to `/v1/images/tasks` or `/v1/videos/tasks`. Check `GET /v1/tasks/{id}` using `data.id`. After ten minutes the queue pauses until the user selects **Resume checking**. Download results without the API key.
+- Seedance 2.6 accepts explicit 4–30 second durations (5 seconds by default); edit keeps the source duration and omits the duration field. Extension length means added seconds, not the full source plus extension.
+- Save the original serialized request and fresh idempotency key in the private pending-task record before POST to either task endpoint. Retry only the identical request before the 24-hour window expires, with the same connection. After acceptance, discard the original body, retain the returned provider task ID, and use GET for status checks. A new intentional generation gets a new key. After ten minutes the queue pauses until the user selects **Resume checking**. Result downloads do not send the API key.
 
 ## BytePlus Seedance 2.6
 

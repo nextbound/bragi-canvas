@@ -4,8 +4,11 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 ## Unreleased
 
-- Add BeatAPI as an opt-in provider for Seedance 2.6 and Seedream 5.5 with resumable video and image tasks.
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
+
+## 1.77.0 — 2026-12-24
+
+- Add BeatAPI as an opt-in provider for Seedance 2.6 and Seedream 5.5. Recover uncertain submissions with their original idempotency key; after acceptance, resume checking the same provider task without submitting another generation.
 
 ## 1.76.3 — 2026-12-23
 

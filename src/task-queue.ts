@@ -5,6 +5,7 @@ import { appendImageCandidate, markNodeFailed, detachGeneratingOverlay, setGener
 import { classifyTaskError, errorMessage } from './task-errors'
 import { decodeSeedanceDraft, type SeedanceDraftMetadata } from './seedance-draft'
 import { ALL_MODELS } from './models'
+import { decodeBeatApiSubmission, type BeatApiSubmission } from './beatapi-submission'
 import { MAGI_2_API_MODEL_ID, MAGI_2_TEXT_API_MODEL_ID } from './models/magi-2'
 
 export const TASK_CHECK_WINDOW_MS = 15 * 60 * 1000
@@ -35,8 +36,13 @@ export interface TaskSnapshot {
 	checkDeadlineAt?: number
 	checkWindowMs?: number
 	seedanceDraft?: SeedanceDraftMetadata
+	beatapiSubmission?: BeatApiSubmission
+	beatapiTaskId?: string
+	beatapiSubmissionInvalid?: true
 }
-export type TaskProvider = VideoProvider | AudioProvider | { checkStatus?(taskId: string, onProgress?: (phase: 'downloading') => void): Promise<ImageCheckResult> }
+export type TaskProvider = (VideoProvider | AudioProvider | { checkStatus?(taskId: string, onProgress?: (phase: 'downloading') => void): Promise<ImageCheckResult> }) & {
+	submitBeatApi?(submission: BeatApiSubmission): Promise<{ done: false; taskId: string }>
+}
 
 interface TaskRuntime {
 	provider?: TaskProvider
@@ -90,6 +96,18 @@ export function decodeTaskSnapshots(value: unknown): TaskSnapshot[] {
 				return typeof filePath === 'string' && typeof receivedAt === 'number' && Number.isFinite(receivedAt) ? [{ filePath, receivedAt }] : []
 			})
 		}
+		if (snapshot.providerName === 'beatapi') {
+			if (typeof raw.beatapiTaskId === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(raw.beatapiTaskId)) {
+				snapshot.beatapiTaskId = raw.beatapiTaskId
+			} else if (raw.beatapiSubmission !== undefined || raw.beatapiSubmissionInvalid === true) {
+				const submission = decodeBeatApiSubmission(raw.beatapiSubmission)
+				if (!submission || submission.key !== snapshot.taskId || submission.kind !== (snapshot.outputType === 'image' ? 'images' : 'videos')) {
+					snapshot.state = 'needs-attention'
+					snapshot.lastError = 'Invalid saved BeatAPI submission. Check the provider before starting a new generation.'
+					snapshot.beatapiSubmissionInvalid = true
+				} else snapshot.beatapiSubmission = submission
+			}
+		}
 		const draft = decodeSeedanceDraft(raw.seedanceDraft)
 		if (draft && draft.providerId === snapshot.providerName && draft.taskId === snapshot.taskId && draft.apiModelId === snapshot.apiModelId) snapshot.seedanceDraft = draft
 		for (const field of ['retryCount', 'nextRetryAt', 'checkDeadlineAt', 'checkWindowMs', 'bragiGenSentAt', 'bragiGenReceivedAt'] as const) if (typeof raw[field] === 'number' && Number.isFinite(raw[field]) && raw[field] >= 0) snapshot[field] = raw[field]
@@ -142,13 +160,13 @@ export class TaskQueue {
 			const saved = this.tasks.get(key)!
 			saved.snapshot.state = 'needs-attention'
 			saved.snapshot.lastError = `Could not save task: ${errorMessage(error)}`
-			new Notice('Task accepted, but could not be saved. Fix storage and use resume checking.')
+			new Notice(snapshot.beatapiSubmission ? 'Submission was not sent because it could not be saved. Fix storage and use resume checking.' : 'Task accepted, but could not be saved. Fix storage and use resume checking.')
 		}
 		this.render(this.tasks.get(key)!)
 		this.start()
 	}
 	hasTask(taskId: string, providerName?: string): boolean {
-		return [...this.tasks.values()].some(({ snapshot }) => snapshot.taskId === taskId && (!providerName || snapshot.providerName === providerName))
+		return [...this.tasks.values()].some(({ snapshot }) => (snapshot.taskId === taskId || snapshot.beatapiTaskId === taskId) && (!providerName || snapshot.providerName === providerName))
 	}
 	getSnapshots(): TaskSnapshot[] { return [...this.tasks.values()].map(task => ({ ...task.snapshot })) }
 	get activeCount(): number { return this.tasks.size }
@@ -246,7 +264,24 @@ export class TaskQueue {
 					task.snapshot.state = 'polling'
 					delete task.snapshot.nextRetryAt
 					this.render(task)
-					const result = await runtime.provider.checkStatus(task.snapshot.taskId, phase => {
+					if (task.snapshot.beatapiSubmissionInvalid) throw new Error('Invalid saved BeatAPI submission. Check the provider before starting a new generation.')
+					if (task.snapshot.beatapiSubmission) {
+						if (!runtime.provider.submitBeatApi) throw new Error('Restore the BeatAPI connection to resume the saved submission.')
+						// Ensure the key and exact body are durable before every attempt, including the first.
+						await this.persist()
+						if (epoch !== this.epoch || task.runtime !== runtime || !this.live(task) || this.isPaused(task)) return
+						const accepted = await runtime.provider.submitBeatApi(task.snapshot.beatapiSubmission)
+						if (epoch !== this.epoch) return
+						task.snapshot.beatapiTaskId = accepted.taskId
+						delete task.snapshot.beatapiSubmission
+						task.snapshot.retryCount = 0
+						delete task.snapshot.lastError
+						// Once the receipt exists, it must be durable before querying the task.
+						await this.persist()
+						this.render(task)
+						return
+					}
+					const result = await runtime.provider.checkStatus(task.snapshot.beatapiTaskId ?? task.snapshot.taskId, phase => {
 						if (epoch !== this.epoch || task.runtime !== runtime || task.snapshot.state === 'needs-attention') return
 						task.snapshot.state = phase
 						this.render(task)
