@@ -102,6 +102,7 @@ export interface BragiSettings {
 		dashscopeBaseUrl: string
 		svnewapi: string
 		svnewapiBaseUrl: string
+		beatapi: string
 	}
 
 	// Per-model preferences
@@ -183,6 +184,7 @@ export const DEFAULT_SETTINGS: BragiSettings = {
 		dashscopeBaseUrl: 'https://dashscope.aliyuncs.com/api/v1',
 		svnewapi: '',
 		svnewapiBaseUrl: '',
+		beatapi: '',
 	},
 	modelPrefs: {},
 	providerModelPrefs: {},

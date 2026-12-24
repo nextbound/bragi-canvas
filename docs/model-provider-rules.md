@@ -213,9 +213,15 @@ Reference [APIMart Kling 4.0 long image](https://docs.apimart.ai/en/api-referenc
 - SVRouter Seed Audio sends the direct BytePlus body with the gateway model ID to `POST /v1/audio/tasks`, because dubbing runs longer than the gateway's proxy timeout allows for a synchronous response. It polls `GET /v1/audio/tasks/{id}` every five seconds for up to 40 minutes and saves a completed task's `result` exactly like a direct BytePlus response. Polling stays inside the generation call because one result can hold several files, which the task queue cannot apply; restarting Obsidian or redeploying the gateway during a long job loses that job, as a restart does on the direct route. A failed task shows `Seed Audio 1.5: code — message`; `gateway_restarted` means a gateway deploy cut the job off and the gateway refunded it.
 - The video toolbar's **Dubbing** and **Separate the soundtrack** actions use the active provider of Seed Audio 1.5, BytePlus or SVRouter.
 
+## BeatAPI (opt-in)
+
+- Check the key with `GET /v1/models`. Use Bragi Relay HTTPS references. Seedream 5.5 accepts up to ten reference images and generates 1K, 1.5K or 2K output without background or format controls. Seedance 2.6 uses the existing modes without a format selector or Draft.
+- Seedance 2.6 accepts explicit 4–30 second durations (5 seconds by default); edit keeps the source duration and omits the duration field. Extension length means added seconds, not the full source plus extension.
+- Save the original serialized request and fresh idempotency key in the private pending-task record before POST to either task endpoint. Retry only the identical request before the 24-hour window expires, with the same connection. After acceptance, discard the original body, retain the returned provider task ID, and use GET for status checks. A new intentional generation gets a new key. After ten minutes the queue pauses until the user selects **Resume checking**. Result downloads do not send the API key.
+
 ## BytePlus Seedance 2.6
 
-- Bragi model ID: `seedance-2.6`; ModelArk model ID: `dreamina-seedance-2-6-261215`. Providers: BytePlus and SVRouter (`svnewapi`, gateway model `sv-seedance-2.6`). Existing opt-in and BytePlus custom endpoint controls apply. See the [official ModelArk guide](https://docs.byteplus.com/en/docs/modelark/seedance-2-6).
+- Bragi model ID: `seedance-2.6`; ModelArk model ID: `dreamina-seedance-2-6-261215`. Providers: BytePlus, SVRouter (`svnewapi`, gateway model `sv-seedance-2.6`) and BeatAPI. Existing opt-in and BytePlus custom endpoint controls apply. See the [official ModelArk guide](https://docs.byteplus.com/en/docs/modelark/seedance-2-6).
 - Shares the Seedance 2.5 input roles, mode constraints, native asset or relay delivery, and 30-image / 10-video / 10-audio limits. Reference clips have a combined 30-second limit for video and a separate 30-second limit for audio, enforced by ModelArk.
 - Output is 720p, 1080p, or 4K; neither 480p nor Draft is supported. MP4 and MOV are available; MP4 at 1080p and 4K uses 10-bit HEVC. Duration is Auto or 4–30 seconds.
 - Only Seedance 2.6 explicitly sets `omni_reference_task_type`: `reference` for reference modes, `edit` for video edit, and `extend` for video extend. Use distinct edit or extension wording in the prompt. Frame and edit/extend modes use Adaptive ratio, and edit uses Auto duration.

@@ -35,6 +35,7 @@ import { TokenRouterImageProvider, TokenRouterTextProvider, TokenRouterVideoProv
 import { Token360VideoProvider } from './token360'
 import { DashScopeAudioProvider, DashScopeVideoProvider, dashScopeUrl } from './dashscope'
 import { SvNewApiImageProvider, SvNewApiVideoProvider, SvNewApiAudioProvider, SVROUTER_BASE_URL } from './svnewapi'
+import { BEATAPI_BASE_URL, BeatApiProvider } from './beatapi'
 import { BYTEPLUS_SEEDANCE_ENDPOINT, normalizeSeedanceEndpoint } from './seedance-endpoints'
 
 const LUMA_ENDPOINT = 'https://luma.bragi.now'
@@ -706,6 +707,23 @@ export const PROVIDERS: ProviderSpec[] = [
 		testConnection: (d) => {
 			if (!d.svnewapi) return Promise.resolve({ ok: false, message: 'API key is empty.' })
 			return testListModels(`${SVROUTER_BASE_URL}/v1/models`, d.svnewapi)
+		},
+	},
+	{
+		id: 'beatapi',
+		name: 'BeatAPI',
+		docUrl: 'https://docs.beatapi.io',
+		fields: [{ key: 'beatapi', label: 'API key', placeholder: 'sk-...', type: 'password' }],
+		defaultRefDelivery: { image: 'relay', video: 'relay', audio: 'relay' },
+		isConfigured: (s) => !!s.providers.beatapi?.trim(),
+		makeImage: ({ settings, app, outputDir }) =>
+			new BeatApiProvider(settings.providers.beatapi.trim(), app, outputDir),
+		makeVideo: ({ settings, app, outputDir }) =>
+			new BeatApiProvider(settings.providers.beatapi.trim(), app, outputDir),
+		testConnection: (d) => {
+			const key = d.beatapi?.trim() || ''
+			if (!key) return Promise.resolve({ ok: false, message: 'API key is empty.' })
+			return testListModels(`${BEATAPI_BASE_URL}/v1/models`, key)
 		},
 	},
 ]

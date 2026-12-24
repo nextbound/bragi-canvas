@@ -116,11 +116,13 @@ export const seedance26: ModelConfig = {
 			refDelivery: { image: 'native_asset', video: 'native_asset', audio: 'native_asset', nativeAssetProvider: 'byteplus' },
 		},
 		svnewapi: { apiModelId: 'sv-seedance-2.6' },
+		beatapi: { apiModelId: 'seedance-2.6', taskCheckWindowMs: 10 * 60 * 1000 },
 	},
 	modes: seedance25.modes,
 	params: seedance25.params.map(param => ({
 		...param,
-		providerOverrides: undefined,
+		providerOverrides: param.id === 'output_format' ? { beatapi: { hidden: true } }
+			: param.id === 'duration' ? { beatapi: { options: longDurations, optionsByMode: { 'video-edit': [{ label: 'Source duration', value: '5' }] }, default: '5' } } : undefined,
 		...(param.id === 'resolution' ? { options: resolutions4k.filter(option => option.value !== '480p') } : {}),
 	})),
 }
