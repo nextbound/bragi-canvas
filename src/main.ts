@@ -1,5 +1,5 @@
 import { validateDashScopeHappywanDurations, validateDashScopeHappywanInputs } from './providers/dashscope-happywan'
-import { HAPPYWAN_ID } from './models/happywan'
+import { HAPPYWAN_ID, happywanUsesModelStudio } from './models/happywan'
 import { validateHappywanInputs, validateHappywanMedia, validatePikaReferenceDurations } from './providers/pika-additional-video'
 import { validateMagi2Inputs, validateMagi2Media, type Magi2References } from './providers/higgsfield'
 import { validateWandVegaRequest } from './providers/tokenhub'
@@ -639,7 +639,7 @@ export default class BragiCanvas extends Plugin {
 			: writtenPrompt
 
 		const isHappywan = model.id === HAPPYWAN_ID
-		const happywanDashScope = isHappywan && result.activeProvider === 'dashscope'
+		const happywanDashScope = isHappywan && happywanUsesModelStudio(result.activeProvider)
 		const isTokenHub = result.activeProvider === 'tokenhub'
 		const specialVideoRefs = model.id === 'magi-2' || isHappywan || isTokenHub ? {
 			images: upstream.images,
@@ -839,12 +839,13 @@ export default class BragiCanvas extends Plugin {
 				refAudios = prepared.refAudios
 				refPdfs = prepared.refPdfs
 			} else if (specialVideoRefs) {
-				if (model.id === HAPPYWAN_ID) await validateHappywanMedia(this.app, specialVideoRefs, activeProvider === 'dashscope' ? 200 : 100)
+				const happywanModelStudio = model.id === HAPPYWAN_ID && happywanUsesModelStudio(activeProvider)
+				if (model.id === HAPPYWAN_ID) await validateHappywanMedia(this.app, specialVideoRefs, happywanModelStudio ? 200 : 100)
 				else if (model.id === 'magi-2') await validateMagi2Media(this.app, specialVideoRefs)
-				if ((activeProvider === 'pika' || (activeProvider === 'dashscope' && model.id === HAPPYWAN_ID)) && (specialVideoRefs.videos.length || specialVideoRefs.audios.length)) {
+				if ((activeProvider === 'pika' || happywanModelStudio) && (specialVideoRefs.videos.length || specialVideoRefs.audios.length)) {
 					const videos = await Promise.all(specialVideoRefs.videos.map(path => readKling4MediaDuration(this.app, path, 'video')))
 					const audios = await Promise.all(specialVideoRefs.audios.map(path => readKling4MediaDuration(this.app, path, 'audio')))
-					if (activeProvider === 'dashscope') validateDashScopeHappywanDurations(videos, audios)
+					if (happywanModelStudio) validateDashScopeHappywanDurations(videos, audios)
 					else validatePikaReferenceDurations(model.id === HAPPYWAN_ID ? 45 : 30, videos, audios)
 				}
 				for (const path of specialVideoRefs.images) refImages.push(await this.prepareReferenceMedia(activeProvider, model, 'image', path))
