@@ -1,6 +1,6 @@
 {
   "name": "bragi-canvas",
-  "version": "1.78.0",
+  "version": "1.79.0",
   "description": "Obsidian Canvas AI generation pipeline",
   "license": "MPL-2.0",
   "main": "main.js",
@@ -38,6 +38,7 @@
     "test:audio-reference-order": "node scripts/verify-audio-reference-order.mjs",
     "test:byteplus-asset-error-reason": "node scripts/verify-byteplus-asset-error-reason.mjs",
     "test:svnewapi-error-response": "node scripts/verify-svnewapi-error-response.mjs",
+    "test:svnewapi-nano-recovery": "node scripts/verify-svnewapi-nano-recovery.mjs",
     "test:svnewapi-image-refs": "node scripts/verify-svnewapi-image-refs.mjs",
     "test:svnewapi-happywan": "node scripts/verify-svnewapi-happywan.mjs",
     "test:seedream-5-pro-flash": "node scripts/verify-seedream-5-pro-flash.mjs",

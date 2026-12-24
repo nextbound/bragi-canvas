@@ -41,7 +41,7 @@ assert.match(
 
 assert.match(
 	source,
-	/if \(shouldFallbackToSyncImage\(resp\)\) return this\.generateImageSync\(body\)/,
+	/if \(!recoverable && shouldFallbackToSyncImage\(resp\)\) return this\.generateImageSync\(body\)/,
 	'SV NewAPI image generation must fall back to the legacy sync endpoint when async tasks are unavailable.',
 )
 
@@ -51,14 +51,19 @@ assert.match(
 	'SV NewAPI legacy sync image path must remain available as a fallback.',
 )
 
-// Banana Pro uses the APIMart image shape: aspect-ratio `size` plus the selected
-// 1k/2k/4k resolution tier.
+// Nano Banana Pro, 2 and 3 use the gateway image task shape: aspect-ratio `size` plus the
+// selected 512/1k/2k/4k resolution tier.
 assert.match(
 	source,
-	/modelId === SV_IMAGE_BANANA_PRO\)\s*\{\s*\n\s*body\.size = stringParam\(params\?\.aspectRatio, '1:1'\)\s*\n\s*const tier = stringParam\(params\?\.imageSize \?\? params\?\.resolution, '1K'\)\.toLowerCase\(\)\s*\n\s*body\.resolution = tier === 'auto' \? '1k' : tier/,
-	'SV NewAPI Banana Pro must forward aspectRatio as size and imageSize/resolution as body.resolution.',
+	/SV_IMAGE_BANANA_RE = \/\^sv-nano-banana-\(\?:pro\|2\|3\)\$\//,
+	'SV NewAPI must send Nano Banana Pro, 2 and 3 through the same branch.',
 )
-const bananaBranch = source.match(/modelId === SV_IMAGE_BANANA_PRO\)\s*\{([\s\S]*?)\}\s*else if \(SV_IMAGE_GPT_RE\.test\(modelId\)\)/)
+assert.match(
+	source,
+	/SV_IMAGE_BANANA_RE\.test\(modelId\)\)\s*\{\s*\n\s*body\.size = stringParam\(params\?\.aspectRatio, '1:1'\)\s*\n\s*const tier = stringParam\(params\?\.imageSize \?\? params\?\.resolution, '1K'\)\.toLowerCase\(\)\s*\n\s*body\.resolution = tier === 'auto' \? '1k' : tier/,
+	'SV NewAPI Nano Banana must forward aspectRatio as size and imageSize/resolution as body.resolution.',
+)
+const bananaBranch = source.match(/SV_IMAGE_BANANA_RE\.test\(modelId\)\)\s*\{([\s\S]*?)\}\s*else if \(SV_IMAGE_GPT_RE\.test\(modelId\)\)/)
 assert.ok(bananaBranch, 'SV NewAPI Banana Pro branch must be present.')
 assert.match(
 	bananaBranch[1],

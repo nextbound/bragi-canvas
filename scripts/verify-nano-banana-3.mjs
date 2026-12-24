@@ -86,8 +86,12 @@ try {
 	}
 
 	const model = getModelById(modelId)
-	assert.deepEqual(model.supportedProviders, { gemini: { apiModelId: apiId } })
+	assert.deepEqual(model.supportedProviders, {
+		gemini: { apiModelId: apiId },
+		svnewapi: { apiModelId: 'sv-nano-banana-3' },
+	})
 	assert.equal(isApiModelIdEditable(model, 'gemini'), false)
+	assert.equal(isApiModelIdEditable(model, 'svnewapi'), false)
 	const settings = {
 		providers: { gemini: 'fixture', fal: 'fixture' },
 		modelPrefs: { [proId]: { enabled: true, selectedProvider: 'fal' } },

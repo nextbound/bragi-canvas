@@ -6,6 +6,10 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.79.0 — 2026-12-24
+
+- Add opt-in Nano Banana 2 and 3 pairings through SVRouter. Keep existing provider selections, and keep Transparent background available only through direct Gemini on Nano Banana 3. Accepted SVRouter Nano Banana 2 and 3 tasks can resume checking without another submission.
+
 ## 1.78.0 — 2026-12-24
 
 - Add Happywan Standard through SVRouter, with text, first frame, first and last frames, and mixed references at 480p/720p/1080p. Accepted tasks can resume checking; direct Model Studio keeps its Standard/Prime and 4K options, and existing Pika connections do not change.

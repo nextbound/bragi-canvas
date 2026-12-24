@@ -132,6 +132,12 @@ Reference [APIMart Kling 4.0 long image](https://docs.apimart.ai/en/api-referenc
 - Both variants submit via `POST /v1/images/generations` and use the shared `GET /v1/tasks/{task_id}` result flow. Send ratio as `size`, resolution as `1k` / `2k` / `4k`, and forward explicit `quality` for both variants.
 - Up to 16 ordered reference images use the existing Relay flow. GIF, SVG, masks, markup, and complexity controls are not exposed by this integration.
 
+## Nano Banana 2 and 3 (SVRouter)
+
+- Fixed gateway IDs `sv-nano-banana-2` and `sv-nano-banana-3` use the existing model entries and provider opt-in. Preserve direct Gemini's background control on Nano Banana 3; the gateway does not accept transparency, so hide that control only for SVRouter.
+- Submit one image through `/v1/images/tasks` using the selected aspect ratio as `size`, the lowercase resolution tier, and up to 14 ordered image URLs. Nano Banana 2 supports 512 and 1K/2K/4K; Nano Banana 3 offers 1K/2K/4K. Do not fall back to another endpoint if task submission fails.
+- Return the accepted task ID to the shared image queue. Query `/v1/images/tasks/{id}` without resubmitting, pause after ten minutes, and allow manual resume after restart. Download the completed HTTPS image without the gateway token and validate the actual image format.
+
 ## GPT Image 2.5 (APIMart and SVRouter)
 
 - Bragi model ID: `gpt-image-2.5`, aggregated on APIMart. The upstream ids are `gpt-image-2.5-flare` (faster; everyday generation) and `gpt-image-2.5-sunburst` (editing precision), and the `variant` param picks one — `resolveApimartImageModelId` appends it, defaulting to `flare` for anything unrecognized. The bare `gpt-image-2.5` id is NOT callable, which is exactly why the entry is aggregated and the id editor stays locked.

@@ -5,9 +5,10 @@ import type { AudioMode } from '../models/types'
 import { requestUrl } from 'obsidian'
 import type {
 	ImageProvider, VideoProvider, AudioProvider,
-	GenerateImageResult, GenerateVideoResult, GenerateAudioResult, VideoGenerationContext,
+	GenerateImageResult, PendingImage, ImageCheckResult, GenerateVideoResult, GenerateAudioResult, VideoGenerationContext,
 } from './types'
 import { uploadRef } from './upload'
+import { sniffImageMime } from './image-upload-prep'
 import { stringArray } from '../runtime-values'
 import { resolveOpenAIImageSize } from './openai-image-size'
 import { HAPPYWAN_ID, HAPPYWAN_SVROUTER_ID, HAPPYWAN_RESOLUTIONS, HAPPYWAN_RATIOS } from '../models/happywan'
@@ -33,7 +34,10 @@ export const SVROUTER_BASE_URL = 'https://gateway.one-take-ai.com'
  */
 
 // Model ids that need special-casing (these are the gateway `sv-*` virtual names).
-const SV_IMAGE_BANANA_PRO = 'sv-nano-banana-pro'    // APIMart gemini-3-pro-image-preview rejects `size`
+// Nano Banana Pro, 2 and 3 run on the gateway's Google channel (Pro falls back to APIMart).
+// Both take an aspect-ratio `size` plus a 512/1k/2k/4k `resolution` tier.
+const SV_IMAGE_BANANA_RE = /^sv-nano-banana-(?:pro|2|3)$/
+const SV_IMAGE_RECOVERABLE_BANANA_RE = /^sv-nano-banana-[23]$/
 // gpt-image-2 family on the APIMart channel (sv-gpt-image-2 and sv-gpt-image-2-official):
 // aspect-ratio `size` + 1k/2k/4k `resolution` tier — same shape as the direct APIMart provider.
 const SV_IMAGE_GPT_RE = /^sv-gpt-image-2(-official)?$/
@@ -351,19 +355,24 @@ export class SvNewApiImageProvider implements ImageProvider {
 		this.baseUrl = baseUrl.replace(/\/$/, '')
 	}
 
-	async generateImage(prompt: string, params?: Record<string, unknown>, catalogModelId?: string): Promise<GenerateImageResult> {
+	async generateImage(prompt: string, params?: Record<string, unknown>, catalogModelId?: string): Promise<GenerateImageResult | PendingImage> {
 		const modelId = resolveSvImageModelId(stringParam(params?.modelId), params?.variant)
 		if (!modelId) throw new Error('SV NewAPI image: modelId required')
 		const gpt25 = isGptImage25(modelId)
 
 		const refImages: string[] = Array.isArray(params?.refImages) ? params.refImages as string[] : []
 		if (gpt25) validateGpt25Options(params || {}, refImages)
+		if (SV_IMAGE_RECOVERABLE_BANANA_RE.test(modelId)) {
+			if (!prompt.trim()) throw new Error('Nano Banana requires a prompt.')
+			if (refImages.length > 14) throw new Error('Nano Banana accepts up to 14 reference images.')
+			if (params?.background === 'transparent') throw new Error('Transparent background is only supported by the Gemini provider for Nano Banana 3.')
+		}
 		const body: JsonRecord = { model: modelId, prompt, n: 1 }
-		// Banana Pro (gemini-3-pro-image-preview) expects APIMart's shape:
-		// aspect-ratio `size` plus a 1k/2k/4k `resolution` tier. Seedream needs
+		// Nano Banana (Pro, 2, 3) expects the gateway's Google/APIMart shape:
+		// aspect-ratio `size` plus a 512/1k/2k/4k `resolution` tier. Seedream needs
 		// its own larger size map (the Ark upstream rejects the smaller generic
 		// sizes). Everything else takes an OpenAI pixel `size`.
-		if (modelId === SV_IMAGE_BANANA_PRO) {
+		if (SV_IMAGE_BANANA_RE.test(modelId)) {
 			body.size = stringParam(params?.aspectRatio, '1:1')
 			const tier = stringParam(params?.imageSize ?? params?.resolution, '1K').toLowerCase()
 			body.resolution = tier === 'auto' ? '1k' : tier
@@ -418,10 +427,10 @@ export class SvNewApiImageProvider implements ImageProvider {
 
 		if (gpt25 && params?.mask_url !== undefined) body.mask_url = requirePublicMediaUrl(await uploadRefMedia('SVRouter image mask', stringParam(params.mask_url)))
 
-		return this.generateImageAsync(body)
+		return this.generateImageAsync(body, SV_IMAGE_RECOVERABLE_BANANA_RE.test(modelId))
 	}
 
-	private async generateImageAsync(body: JsonRecord): Promise<GenerateImageResult> {
+	private async generateImageAsync(body: JsonRecord, recoverable: boolean): Promise<GenerateImageResult | PendingImage> {
 		const resp = await requestUrl({
 			url: `${this.baseUrl}/v1/images/tasks`,
 			method: 'POST',
@@ -430,15 +439,42 @@ export class SvNewApiImageProvider implements ImageProvider {
 			body: JSON.stringify(body),
 		})
 
-		if (shouldFallbackToSyncImage(resp)) return this.generateImageSync(body)
+		if (!recoverable && shouldFallbackToSyncImage(resp)) return this.generateImageSync(body)
 		if (resp.status >= 400) throw new Error(parseProviderError('SV NewAPI image task', resp))
 
+		const taskId = extractTaskId(resp.json)
+		if (recoverable && taskId) return { done: false, taskId }
 		const immediateSource = extractImageSource(resp.json)
 		if (immediateSource) return this.saveImage(immediateSource)
-
-		const taskId = extractTaskId(resp.json)
 		if (!taskId) throw new Error('SV NewAPI image task: task id was not returned')
 		return this.pollImageTask(taskId)
+	}
+
+	async checkImageStatus(apiModelId: string, taskId: string, onProgress?: (phase: 'downloading') => void): Promise<ImageCheckResult> {
+		if (!SV_IMAGE_RECOVERABLE_BANANA_RE.test(apiModelId)) throw new TaskPollingError('This gateway image route does not support recovery.', 'attention')
+		const resp = await pollRequest({
+			url: `${this.baseUrl}/v1/images/tasks/${encodeURIComponent(taskId)}`,
+			method: 'GET',
+			headers: { Authorization: `Bearer ${this.apiKey}` },
+		})
+		const status = extractStatus(resp.json).toUpperCase()
+		if (FAILED_STATUSES.has(status)) throw new TaskPollingError(`SVRouter image task: ${extractImageTaskFailure(resp.json, 'task failed')}`, 'terminal')
+		if (!DONE_STATUSES.has(status)) {
+			assertPendingStatus(status)
+			return { done: false, taskId }
+		}
+		const source = extractImageSource(resp.json)
+		if (!source.startsWith('https://')) throw new TaskPollingError('Completed task has no valid image URL.', 'attention')
+		onProgress?.('downloading')
+		const { arrayBuffer } = await pollRequest({ url: source })
+		const receivedAt = Date.now()
+		const mime = sniffImageMime(arrayBuffer)
+		if (!mime) throw new TaskPollingError('The result could not be recognized as an image.', 'attention')
+		const filePath = `${this.outputDir}/svnewapi_${encodeURIComponent(taskId)}.${extensionForMime(mime)}`
+		const adapter = this.app.vault.adapter
+		if (!await adapter.exists(this.outputDir)) await adapter.mkdir(this.outputDir)
+		await writeTaskResult(adapter, filePath, arrayBuffer)
+		return { done: true, filePath, receivedAt }
 	}
 
 	private async generateImageSync(body: JsonRecord): Promise<GenerateImageResult> {
