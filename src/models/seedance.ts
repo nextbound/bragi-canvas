@@ -127,6 +127,26 @@ export const seedance26: ModelConfig = {
 	})),
 }
 
+export const seedance26Flash: ModelConfig = {
+	id: 'seedance-2.6-flash',
+	name: 'Seedance 2.6 Flash',
+	type: 'video',
+	supportedProviders: {
+		byteplus: {
+			apiModelId: 'dreamina-seedance-2-6-flash-261215',
+			editableApiModelId: true,
+			taskCheckWindowMs: 10 * 60 * 1000,
+			refDelivery: { image: 'native_asset', video: 'native_asset', audio: 'native_asset', nativeAssetProvider: 'byteplus' },
+		},
+	},
+	modes: seedance26.modes,
+	params: seedance26.params.map(param => ({
+		...param,
+		providerOverrides: undefined,
+		...(param.id === 'resolution' ? { options: seedance25Resolutions } : {}),
+	})),
+}
+
 function seedance2Params(fast: boolean, apimartOnly = false): ModelParam[] {
 	return [
 		{
