@@ -63,10 +63,11 @@ function assertSeedanceInputs(
 	refAudios: string[],
 	refVideos: string[],
 ): void {
-	const is26 = modelId === 'seedance-2.6'
+	const is26Flash = modelId === 'seedance-2.6-flash'
+	const is26 = modelId === 'seedance-2.6' || is26Flash
 	const advanced = is26 || isSeedance25ModelId(modelId)
 	const limits = getSeedanceReferenceLimits(modelId)
-	const modelName = is26 ? 'Seedance 2.6' : advanced ? 'Seedance 2.5' : 'Seedance'
+	const modelName = is26Flash ? 'Seedance 2.6 Flash' : is26 ? 'Seedance 2.6' : advanced ? 'Seedance 2.5' : 'Seedance'
 	if (refImages.length > limits.images) throw new Error(`${modelName} supports up to ${limits.images} reference images.`)
 	if (refVideos.length > limits.videos) throw new Error(`${modelName} supports up to ${limits.videos} reference videos.`)
 	if (refAudios.length > limits.audios) throw new Error(`${modelName} supports up to ${limits.audios} reference audio files.`)
@@ -108,20 +109,20 @@ function assertSeedanceInputs(
 		if (genMode === 'video-edit' && duration !== -1) {
 			throw new Error(`${modelName} video-edit mode requires Auto (-1) duration.`)
 		}
-		if (!(is26 ? ['720p', '1080p', '4k'] : ['480p', '720p', '1080p', '4k']).includes(resolution)) throw new Error(`${modelName} does not support ${resolution} output.`)
+		if (!(is26Flash ? ['480p', '720p', '1080p'] : is26 ? ['720p', '1080p', '4k'] : ['480p', '720p', '1080p', '4k']).includes(resolution)) throw new Error(`${modelName} does not support ${resolution} output.`)
 		if (!['mp4', 'mov'].includes(outputFormat)) throw new Error(`${modelName} does not support ${outputFormat} output.`)
 	}
 }
 
 export function buildSeedanceRequestBody(prompt: string, params: Record<string, unknown>, context: VideoGenerationContext): SeedanceRequestBody {
 	const catalogModelId = context?.catalogModelId
-	if (!['seedance-2.0', 'seedance-2.0-fast', 'seedance-2.5', 'seedance-2.6'].includes(catalogModelId)) {
+	if (!['seedance-2.0', 'seedance-2.0-fast', 'seedance-2.5', 'seedance-2.6', 'seedance-2.6-flash'].includes(catalogModelId)) {
 		throw new Error('Seedance requires a supported catalog model identity.')
 	}
 	const modelId = stringParam(params, 'modelId', '')
 	if (!modelId.trim()) throw new Error('Seedance API model ID is required.')
 	const is25 = isSeedance25ModelId(catalogModelId)
-	const is26 = catalogModelId === 'seedance-2.6'
+	const is26 = catalogModelId === 'seedance-2.6' || catalogModelId === 'seedance-2.6-flash'
 	if (is26 && context.providerId !== 'byteplus') throw new Error('Seedance 2.6 is only supported on BytePlus.')
 	const advanced = is25 || is26
 	const genMode = stringParam(params, 'genMode', 'text-to-video')

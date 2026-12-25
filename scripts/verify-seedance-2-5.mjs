@@ -137,6 +137,30 @@ try {
 		genMode: 'first-last-frame', refImages: ['asset://first', 'asset://last'],
 	}).content.slice(1).map(item => item.role), ['first_frame', 'last_frame'])
 
+	const flashContext = { catalogModelId: 'seedance-2.6-flash', providerId: 'byteplus' }
+	const buildFlash = (params = {}) => buildRequest('A paper boat', {
+		modelId: 'dreamina-seedance-2-6-flash-261215',
+		...params,
+	}, flashContext)
+	for (const resolution of ['480p', '720p', '1080p']) {
+		const request = buildFlash({ resolution, duration: '4' })
+		assert.equal(request.model, 'dreamina-seedance-2-6-flash-261215')
+		assert.equal(request.resolution, resolution)
+		assert.equal(request.duration, 4)
+		assert.equal(request.output_format, 'mp4')
+		assert.equal('draft' in request, false)
+	}
+	for (const resolution of ['4k', 'draft']) {
+		assert.throws(() => buildFlash({ resolution }), /not support|only supported/)
+	}
+	assert.throws(() => buildRequest('Unsupported provider', { modelId }, { ...flashContext, providerId: 'bytedance' }), /only supported on BytePlus/)
+	assert.equal(buildFlash({ genMode: 'image-ref', refImages: Array(10).fill('asset://image') }).omni_reference_task_type, 'reference')
+	assert.throws(() => buildFlash({ genMode: 'image-ref', refImages: Array(11).fill('asset://image') }), /up to 10 reference images/)
+	assert.throws(() => buildFlash({ genMode: 'video-ref', refVideos: Array(6).fill('asset://video') }), /up to 5 reference videos/)
+	assert.throws(() => buildFlash({ genMode: 'video-ref', refAudios: Array(6).fill('asset://audio') }), /up to 5 reference audio/)
+	assert.equal(buildFlash({ modelId: 'ep-flash', genMode: 'video-extend', refVideos: ['asset://video'], output_format: 'mov' }).omni_reference_task_type, 'extend')
+	assert.equal(buildFlash({ genMode: 'video-edit', refVideos: ['asset://video'] }).duration, -1)
+
 	const requests = []
 	const writes = []
 	const app = {
@@ -209,8 +233,13 @@ try {
 		const seedance26 = catalog.module.ALL_MODELS.find(model => model.id === 'seedance-2.6')
 		assert.equal(seedance26.supportedProviders.svnewapi.apiModelId, 'sv-seedance-2.6')
 		assert.deepEqual(seedance26.params.find(param => param.id === 'resolution').options.map(option => option.value), ['720p', '1080p', '4k'])
+		const flash = catalog.module.ALL_MODELS.find(model => model.id === 'seedance-2.6-flash')
+		assert.deepEqual(Object.keys(flash.supportedProviders), ['byteplus'])
+		assert.equal(flash.supportedProviders.byteplus.taskCheckWindowMs, 600000)
+		assert.deepEqual(flash.params.find(param => param.id === 'resolution').options.map(option => option.value), ['480p', '720p', '1080p'])
 		const unchanged = catalog.module.migrateSettings({settingsSchemaVersion:11,providers:{svnewapi:'test'},modelPrefs:{},providerModelPrefs:{}}).settings
 		assert.notEqual(unchanged.modelPrefs['seedance-2.6']?.enabled, true, 'Seedance 2.6 on SVRouter stays opt-in')
+		assert.notEqual(unchanged.modelPrefs['seedance-2.6-flash']?.enabled, true, 'Flash stays opt-in')
 	} finally { await catalog.cleanup() }
 
 	console.log('Seedance 2.5 provider checks passed.')
