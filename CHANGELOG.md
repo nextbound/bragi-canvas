@@ -6,6 +6,10 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.80.0 — 2026-12-25
+
+- Add Seedance 2.6 Flash through BytePlus as a separate opt-in video model at 480p, 720p, or 1080p. Standard Seedance 2.6 keeps its existing 720p, 1080p, and 4K options. Flash supports the same task modes with its own reference limits and can resume checking accepted tasks. Neither 2.6 model supports Draft.
+
 ## 1.79.0 — 2026-12-24
 
 - Add opt-in Nano Banana 2 and 3 pairings through SVRouter. Keep existing provider selections, and keep Transparent background available only through direct Gemini on Nano Banana 3. Accepted SVRouter Nano Banana 2 and 3 tasks can resume checking without another submission.
