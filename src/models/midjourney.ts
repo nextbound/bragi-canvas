@@ -23,12 +23,12 @@ export function normalizeMidjourneySelection(selection: LastSelection | undefine
 }
 
 const LEGNEXT_VERSIONS = [{ label: 'V8.2', value: 'v8.2' }, { label: 'Niji 7', value: 'niji-7' }]
-const APIMART_VERSIONS = [LEGNEXT_VERSIONS[0], { label: 'Niji 8', value: 'niji-8' }, LEGNEXT_VERSIONS[1]]
+const APIMART_VERSIONS = [{ label: 'V9', value: 'v9' }, LEGNEXT_VERSIONS[0], { label: 'Niji 8', value: 'niji-8' }, LEGNEXT_VERSIONS[1]]
 const BASE_RATIOS = ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3'].map(ratio => ({ label: ratio, value: ratio }))
 const RATIOS = [...BASE_RATIOS, ...['4:5', '5:4', '21:9'].map(ratio => ({ label: ratio, value: ratio }))]
 const SPEEDS = [{ label: 'Relax', value: 'relax' }, { label: 'Fast', value: 'fast' }]
 const HD_RESOLUTIONS = [{ label: 'Standard', value: 'standard' }, { label: 'HD', value: 'hd' }]
-const HD_VERSIONS = ['v8.2', 'niji-8']
+const HD_VERSIONS = ['v8.2', 'niji-8', 'v9']
 
 export const midjourney: ModelConfig = {
 	id: MIDJOURNEY_ID,
@@ -68,7 +68,12 @@ export const midjourney: ModelConfig = {
 		{ id: 'weird', label: 'Weird', type: 'range', min: 0, max: 3000, step: 50, default: 0, versions: HD_VERSIONS },
 		{
 			id: 'speed', label: 'Speed', type: 'select', default: 'relax', options: SPEEDS,
-			optionsByVersion: { 'niji-7': [...SPEEDS, { label: 'Turbo', value: 'turbo' }] },
+			optionsByVersion: { v9: [SPEEDS[1]], 'niji-7': [...SPEEDS, { label: 'Turbo', value: 'turbo' }] },
+			providerOverrides: { legnext: { hidden: true } },
+		},
+		{
+			id: 'thinking', label: 'Thinking', type: 'select', default: 'off', versions: ['v9'],
+			options: [{ label: 'Off', value: 'off' }, { label: 'On', value: 'on' }],
 			providerOverrides: { legnext: { hidden: true } },
 		},
 		{

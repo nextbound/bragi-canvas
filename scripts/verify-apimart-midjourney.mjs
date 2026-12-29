@@ -14,6 +14,14 @@ assert.deepEqual(niji7, { model: 'midjourney', prompt: 'Test', version: '7', nij
 assert.deepEqual(buildApimartMidjourneyRequest('Test', { version: 'niji-8', speed: 'turbo', resolution: 'hd' }, [styleImage]), {
 	model: 'midjourney', prompt: 'Test', version: '8', niji: true, size: '1:1', speed: 'fast', hd: true, image_urls: [styleImage],
 })
+assert.deepEqual(buildApimartMidjourneyRequest('Test', { version: 'v9' }, []), {
+	model: 'midjourney', prompt: 'Test', version: '9', size: '1:1', speed: 'fast',
+})
+assert.deepEqual(buildApimartMidjourneyRequest('Test', { version: 'v9', resolution: 'hd', thinking: 'on', reference_kind: 'style' }, [styleImage]), {
+	model: 'midjourney', prompt: 'Test', version: '9', size: '1:1', speed: 'fast', hd: true, thinking: true, sref: [styleImage],
+})
+assert.throws(() => buildApimartMidjourneyRequest('Test', { version: 'v9', speed: 'relax' }, []), /only supports Fast/)
+assert.equal(buildApimartMidjourneyRequest('Test', { version: 'v8.2', thinking: 'on' }, []).thinking, undefined)
 assert.throws(() => buildApimartMidjourneyRequest('Test --repeat 2', {}, []), /Bragi count control/)
 assert.throws(() => buildApimartMidjourneyRequest('Test --r 2', {}, []), /Bragi count control/)
 
