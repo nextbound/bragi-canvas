@@ -95,7 +95,7 @@ Reference: [Sand AI native generation](https://platform.sand.ai/docs/create-gene
 
 ## Midjourney
 
-- Register one catalog model, `midjourney`, and use the `version` parameter for `v8.2`, `niji-7`, or `niji-8`. Legnext supports the first two. APIMart submits `model: midjourney` to `/v1/midjourney/generations` with version `8.2`, or `7` / `8` with `niji: true`.
+- Register one catalog model, `midjourney`, and use the `version` parameter for `v8.2`, `niji-7`, `niji-8`, or `v9`. Legnext supports V8.2 and Niji 7. APIMart submits `model: midjourney` to `/v1/midjourney/generations` with version `9` or `8.2`, or `7` / `8` with `niji: true`. V9 only supports Fast, with independent HD and Thinking controls.
 - Use `versions` on version-specific params and `optionsByVersion` for controls with different options. The panel puts `version` next to the model picker and MCP lists the same provider-scoped versions. Settings migration preserves old provider connections and versions from saved selections. Previously saved canvas selections and MCP `generate` calls using the old IDs still resolve their version.
 - Use structured fields for aspect ratio, speed, Raw, HD and available creative controls. APIMart structured values take precedence over matching prompt flags. Turbo is available for niji 7. APIMart runs V8.2 and niji 8 in Fast when Turbo is requested. Hide Early Stop on APIMart.
 - Connected vault images use the existing Relay. The Reference type selector sends them as `image_urls` or `sref`. Preserve input order.

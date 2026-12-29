@@ -58,8 +58,8 @@ try {
 	const models = () => JSON.parse(list.handler({ type: 'image' }).content[0].text)
 	const midjourney = models().find(model => model.id === 'midjourney')
 	assert.deepEqual(models().map(model => model.id), ['midjourney'])
-	assert.deepEqual(midjourney.params.find(param => param.id === 'version').options.map(option => option.value), ['v8.2', 'niji-8', 'niji-7'])
-	assert.deepEqual(midjourney.params.find(param => param.id === 'resolution').versions, ['v8.2', 'niji-8'])
+	assert.deepEqual(midjourney.params.find(param => param.id === 'version').options.map(option => option.value), ['v9', 'v8.2', 'niji-8', 'niji-7'])
+	assert.deepEqual(midjourney.params.find(param => param.id === 'resolution').versions, ['v8.2', 'niji-8', 'v9'])
 	assert.deepEqual(midjourney.params.find(param => param.id === 'speed').optionsByVersion['niji-7'].map(option => option.value), ['relax', 'fast', 'turbo'])
 
 	const args = { nodeId: 'prompt', modelId: 'midjourney', mode: 'text-to-image', batchCount: 1 }
@@ -71,6 +71,13 @@ try {
 	assert.equal(lastRun.params.version, 'niji-8')
 	assert.equal(lastRun.params.resolution, 'hd')
 	await assert.rejects(() => generate.handler({ ...args, params: { version: 'v8.2', speed: 'turbo' } }), /not supported for Speed/)
+	await generate.handler({ ...args, params: { version: 'v9', resolution: 'hd', thinking: 'on' } })
+	assert.equal(lastRun.params.speed, 'fast')
+	assert.equal(lastRun.params.thinking, 'on')
+	assert.equal(lastRun.params.resolution, 'hd')
+	await assert.rejects(() => generate.handler({ ...args, params: { version: 'v9', speed: 'relax' } }), /not supported for Speed/)
+	await generate.handler({ ...args, params: { version: 'v8.2', thinking: 'on' } })
+	assert.equal(lastRun.params.thinking, undefined)
 	combined.modelPrefs.midjourney.selectedProvider = 'legnext'
 	assert.deepEqual(models()[0].params.find(param => param.id === 'version').options.map(option => option.value), ['v8.2', 'niji-7'])
 	await assert.rejects(() => generate.handler({ ...args, params: { version: 'niji-8' } }), /not supported by legnext/)

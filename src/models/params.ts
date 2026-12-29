@@ -17,7 +17,7 @@ export function paramSupportsVersion(param: ModelParam, version: unknown): boole
 
 export function applyVersionOptions(param: ModelParam, version: unknown): ModelParam {
 	const options = typeof version === 'string' ? param.optionsByVersion?.[version] : undefined
-	return options ? { ...param, options } : param
+	return options?.length ? { ...param, options, default: options.some(option => option.value === String(param.default)) ? param.default : options[0].value } : param
 }
 
 /** Older Happywan selections have a resolution but no explicit version. */

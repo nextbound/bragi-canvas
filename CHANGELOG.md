@@ -4,6 +4,8 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 ## Unreleased
 
+- Add Midjourney V9 as an APIMart-only version with Fast, Standard/HD, and optional Thinking. Keep existing Midjourney versions, provider selection and resumable candidate retrieval.
+
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
 ## 1.80.0 — 2026-12-25
