@@ -3,7 +3,15 @@ import type { ModelConfig, ModelParam } from './types'
 
 export function applyProviderOverride(param: ModelParam, provider?: string | null): ModelParam {
 	const override = provider ? param.providerOverrides?.[provider] : undefined
-	return override ? { ...param, ...override } : param
+	if (!override) return param
+	const effective = { ...param, ...override }
+	if (override.type === 'select' && param.type !== 'select') {
+		delete effective.min
+		delete effective.max
+		delete effective.step
+		delete effective.unit
+	}
+	return effective
 }
 
 export function getModelVersionParam(model: ModelConfig | null, provider?: string | null): ModelParam | undefined {

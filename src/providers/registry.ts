@@ -15,6 +15,7 @@ import { PikaVideoProvider, testPikaConnection } from './pika'
 import { TokenHubVideoProvider, testTokenHubConnection } from './tokenhub'
 import { HiggsfieldVideoProvider, testHiggsfieldConnection } from './higgsfield'
 import { SAND_AI_API, SandAiVideoProvider } from './sandai'
+import { MACHGEN_API, MachGenVideoProvider } from './machgen'
 import { VeoProvider } from './veo'
 import { FalImageProvider, FalVideoProvider } from './fal'
 import { FalAudioProvider } from './fal-audio'
@@ -339,6 +340,16 @@ export const PROVIDERS: ProviderSpec[] = [
 		makeVideo: ({ settings, app, outputDir }) =>
 			new SandAiVideoProvider(settings.providers.sandai, app, outputDir),
 		testConnection: (d) => testGenericGet(`${SAND_AI_API}/v1/balance`, { Authorization: `Bearer ${d.sandai?.trim() ?? ''}` }),
+	},
+	{
+		id: 'machgen',
+		name: 'MachGen',
+		docUrl: 'https://www.machgen.ai/docs/rest_api',
+		fields: [{ key: 'machgen', label: 'API key', placeholder: 'MGA_...', type: 'password' }],
+		defaultRefDelivery: { image: 'relay', video: 'relay', audio: 'relay' },
+		isConfigured: (s) => !!s.providers.machgen?.trim(),
+		makeVideo: ({ settings, app, outputDir }) => new MachGenVideoProvider(settings.providers.machgen, app, outputDir),
+		testConnection: (d) => testGenericGet(MACHGEN_API + '/api/v0/models?kind=video', { Authorization: 'Bearer ' + (d.machgen?.trim() ?? '') }),
 	},
 	{
 		id: 'higgsfield',

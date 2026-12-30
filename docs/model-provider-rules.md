@@ -364,3 +364,9 @@ Source: [APIMart Muse Video 2.0 Ext API](https://docs.apimart.ai/en/api-referenc
 The opt-in PixVerse V7 entry sends model ID pixverse-v7 to the existing async APIMart video endpoint. Text input requires a prompt and no media; first-frame sends exactly one image and follows its framing. Fusion accepts image, video, and audio references. Explicitly select reference-to-video to use one image as a reference rather than a first frame. Use @Image1, @Video1, and @Audio1 to address the ordered media. Fusion with images or video needs a prompt; audio-only Fusion does not. Auto omits the ratio and lets the provider choose the mode-specific default. Select 3–60 whole seconds, 480p through 2K, and optional output audio. Local references use the temporary Bragi Relay. Each clip must be at least 3 seconds and total at most 30 seconds per media type.
 
 Source: [APIMart PixVerse V7](https://docs.apimart.ai/en/api-reference/videos/pixverse-v7/generation).
+
+### MachGen MAGI-2 and MAGI-2.5
+
+MachGen is an opt-in provider. Use the exact catalog IDs `Magi-2` and `Magi-2.5`, not the Sand AI, Pika, or Higgsfield IDs. The authenticated models endpoint confirms 540p/720p/1080p for MAGI-2 and 1080p for MAGI-2.5. Lower tiers require a nonempty prompt, a fixed 4–30 second duration, and an image for adaptive ratio. Smart duration uses -1 at 1080p. T2V has no references, I2V has one or two source frames, and R2V accepts ordered image/video/audio references with optional named subject indices. Only 1080p I2V permits an empty prompt. MAGI-2 supports 10 images, 5 videos, and 5 audio clips; MAGI-2.5 supports 50/10/10. Both use authenticated task polling and the canonical asset endpoint. Never automatically resubmit an unconfirmed generation. Do not expose credentials in URLs, logs, or public docs.
+
+Provider API: https://www.machgen.ai/docs/rest_api/models/magi-2 and https://www.machgen.ai/docs/rest_api.
