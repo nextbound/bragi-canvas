@@ -1,3 +1,41 @@
+function fourCC(view: DataView, offset: number): string {
+	return String.fromCharCode(view.getUint8(offset), view.getUint8(offset + 1), view.getUint8(offset + 2), view.getUint8(offset + 3))
+}
+
+// Walk only the requested MP4/QuickTime boxes. Skip media payloads by size:
+// a string such as "soun" in a title or a video frame is not an audio track.
+function* boxes(parent: DataView, [type, ...children]: string[]): Generator<DataView> {
+	for (let offset = 0; offset + 8 <= parent.byteLength;) {
+		const remaining = parent.byteLength - offset
+		let size = parent.getUint32(offset)
+		let header = 8
+		if (size === 1) {
+			header = 16
+			if (remaining < header) break
+			size = parent.getUint32(offset + 8) * 2 ** 32 + parent.getUint32(offset + 12)
+		} else if (size === 0) size = remaining
+		if (size < header || size > remaining) break
+		if (fourCC(parent, offset + 4) === type) {
+			const payload = new DataView(parent.buffer, parent.byteOffset + offset + header, size - header)
+			if (children.length) yield* boxes(payload, children)
+			else yield payload
+		}
+		offset += size
+	}
+}
+
+/** Dubbing sends the original video; the provider can support codecs Obsidian cannot decode. */
+export function validateDubbingAudioTrack(bytes: ArrayBuffer): void {
+	let foundTrack = false
+	for (const handler of boxes(new DataView(bytes), ['moov', 'trak', 'mdia', 'hdlr'])) {
+		if (handler.byteLength < 12) continue
+		foundTrack = true
+		if (fourCC(handler, 8) === 'soun') return
+	}
+	if (!foundTrack) throw new Error('Could not read the video tracks. Choose another MP4 or MOV file.')
+	throw new Error('This video has no audio track. Choose a video with audio.')
+}
+
 /** Extract the original soundtrack in memory. Keep stereo for the separation model. */
 export async function extractVideoSoundtrack(bytes: ArrayBuffer): Promise<ArrayBuffer> {
 	const rate = 32000
@@ -6,7 +44,7 @@ export async function extractVideoSoundtrack(bytes: ArrayBuffer): Promise<ArrayB
 	try {
 		decoded = await decoder.decodeAudioData(bytes)
 	} catch {
-		throw new Error('This video has no audio track that Obsidian can decode.')
+		throw new Error('This video has no audio track that Obsidian can decode. Choose a video with playable audio.')
 	}
 	if (decoded.duration < 2 || decoded.duration > 360) throw new Error('Choose a soundtrack between 2 seconds and 6 minutes long.')
 	const channels = Math.min(decoded.numberOfChannels, 2)
