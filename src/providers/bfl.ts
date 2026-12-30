@@ -1,3 +1,4 @@
+import { usd } from '../estimated-cost'
 import { errorMessage } from '../task-errors'
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access -- BFL responses are runtime-shaped API payloads. */
 import type { App } from 'obsidian'
@@ -19,6 +20,7 @@ interface BflSubmitResponse {
 }
 
 interface BflResultResponse {
+	cost?: number
 	status?: string
 	result?: {
 		sample?: string
@@ -100,7 +102,8 @@ export class BflImageProvider implements ImageProvider {
 			await adapter.mkdir(this.outputDir)
 		}
 		await adapter.writeBinary(filePath, outputBytes)
-		return { filePath, receivedAt: timestamp }
+		const estimatedCost = typeof result.cost === 'number' ? usd(result.cost * 0.01) : undefined
+		return { filePath, receivedAt: timestamp, ...(estimatedCost ? { estimatedCost } : {}) }
 	}
 
 	private async submit(modelId: string, payload: Record<string, unknown>): Promise<BflSubmitResponse> {

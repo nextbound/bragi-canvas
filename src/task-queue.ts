@@ -1,4 +1,5 @@
 import { Notice } from 'obsidian'
+import { decodeEstimatedCost, tokenCost, type EstimatedCost } from './estimated-cost'
 import type { AudioProvider, VideoProvider, GeneratedImage, ImageCheckResult } from './providers/types'
 import type { Canvas, CanvasNode } from './types/canvas-internal'
 import { appendImageCandidate, markNodeFailed, detachGeneratingOverlay, setGeneratingStatus } from './canvas-ops'
@@ -25,6 +26,8 @@ export interface TaskSnapshot {
 	bragiGenSentAt?: number
 	bragiGenReceivedAt?: number
 	bragiGenVersion?: string
+	bragiGenEstimatedCost?: EstimatedCost
+	bragiGenCompletionRate?: EstimatedCost
 	outputType?: 'video' | 'audio' | 'image'
 	additionalImages?: GeneratedImage[]
 	warning?: string
@@ -88,6 +91,10 @@ export function decodeTaskSnapshots(value: unknown): TaskSnapshot[] {
 			outputType: raw.outputType === 'image' ? 'image' : raw.outputType === 'audio' ? 'audio' : 'video',
 			state: typeof raw.state === 'string' && STATES.has(raw.state as TaskState) ? raw.state as TaskState : 'waiting-canvas',
 		}
+		const estimate = decodeEstimatedCost(raw.bragiGenEstimatedCost)
+		if (estimate) snapshot.bragiGenEstimatedCost = estimate
+		const rate = decodeEstimatedCost(raw.bragiGenCompletionRate)
+		if (rate) snapshot.bragiGenCompletionRate = rate
 		for (const field of ['filePath', 'lastError', 'bragiGenVersion'] as const) if (typeof raw[field] === 'string') snapshot[field] = raw[field]
 		if (snapshot.outputType === 'image' && snapshot.filePath) {
 			if (typeof raw.warning === 'string') snapshot.warning = raw.warning
@@ -301,6 +308,10 @@ export class TaskQueue {
 					}
 					if (!result.filePath) throw new Error('Completed task did not provide an output file.')
 					task.snapshot.filePath = result.filePath
+					const reported = 'estimatedCost' in result ? decodeEstimatedCost(result.estimatedCost) : undefined
+					const metered = 'billedCompletionTokens' in result ? tokenCost(task.snapshot.bragiGenCompletionRate, result.billedCompletionTokens) : undefined
+					const estimate = reported ?? metered
+					if (estimate) task.snapshot.bragiGenEstimatedCost = estimate
 					if ('receivedAt' in result) {
 						task.snapshot.bragiGenReceivedAt = result.receivedAt
 						task.snapshot.additionalImages = result.additionalImages
@@ -380,6 +391,7 @@ export class TaskQueue {
 			bragiGenVersion: snapshot.bragiGenVersion,
 			bragiGenSentAt: snapshot.bragiGenSentAt,
 			bragiGenReceivedAt: snapshot.bragiGenReceivedAt,
+			...(snapshot.bragiGenEstimatedCost ? { bragiGenEstimatedCost: snapshot.bragiGenEstimatedCost } : {}),
 			...(snapshot.seedanceDraft ? { bragiSeedanceDraft: snapshot.seedanceDraft } : {}),
 		}
 		if (snapshot.additionalImages?.length) {

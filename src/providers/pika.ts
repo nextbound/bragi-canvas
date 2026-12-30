@@ -1,3 +1,4 @@
+import { usd } from '../estimated-cost'
 import { writeTaskResult, pollRequest, TaskPollingError } from '../task-errors'
 import type { App } from 'obsidian'
 import { requestUrl } from 'obsidian'
@@ -244,7 +245,9 @@ export class PikaVideoProvider implements VideoProvider {
 		}
 		if (!url) throw new Error('Pika: completed task has no video URL')
 
-		return { done: true, filePath: await this.downloadVideo(url) }
+		const charge = isRecord(data.billing) ? data.billing.charge_micro_usd : undefined
+		const estimatedCost = typeof charge === 'number' && Number.isSafeInteger(charge) ? usd(charge / 1_000_000) : undefined
+		return { done: true, filePath: await this.downloadVideo(url), ...(estimatedCost ? { estimatedCost } : {}) }
 	}
 
 	private async downloadVideo(url: string): Promise<string> {

@@ -1,8 +1,9 @@
 import { getProvider } from './providers/registry'
+import { decodeEstimatedCost, formatEstimatedCost, type EstimatedCost } from './estimated-cost'
 
 // Capture submission separately from the queue's polling and retry windows.
-export function generationRequest(bragiGenModelName: string, bragiGenerationProvider: string, bragiGenVersion: string) {
-	return { bragiGenModelName, bragiGenerationProvider, bragiGenVersion, bragiGenSentAt: Date.now() }
+export function generationRequest(bragiGenModelName: string, bragiGenerationProvider: string, bragiGenVersion: string, bragiGenEstimatedCost?: EstimatedCost) {
+	return { bragiGenModelName, bragiGenerationProvider, bragiGenVersion, bragiGenSentAt: Date.now(), ...(bragiGenEstimatedCost ? { bragiGenEstimatedCost } : {}) }
 }
 
 export function completedFiles(paths: string[], request: ReturnType<typeof generationRequest>) {
@@ -13,7 +14,7 @@ export function completedFiles(paths: string[], request: ReturnType<typeof gener
 export interface InfoRow {
 	label: string
 	value: string
-	kind?: 'date' | 'time'
+	kind?: 'date' | 'time' | 'cost'
 }
 
 function field(value: unknown): string {
@@ -71,13 +72,14 @@ export function generationRecord(data: Record<string, unknown>) {
 	const model = field(data.bragiGenModelName)
 	const provider = field(data.bragiGenerationProvider)
 	const version = field(data.bragiGenVersion)
+	const cost = decodeEstimatedCost(data.bragiGenEstimatedCost)
 	const sent = timestamp(data.bragiGenSentAt)
 	const received = timestamp(data.bragiGenReceivedAt)
 	if (!model && !provider && !version && !sent && !received) return
-	return { model, provider, version, sent, received }
+	return { model, provider, version, sent, received, cost }
 }
 
-export function generationGroups({ model, provider, version, sent, received }: NonNullable<ReturnType<typeof generationRecord>>): InfoRow[][] {
+export function generationGroups({ model, provider, version, sent, received, cost }: NonNullable<ReturnType<typeof generationRecord>>): InfoRow[][] {
 	const summary: InfoRow[] = []
 	if (model) summary.push({ label: 'Model', value: model })
 	if (provider) summary.push({ label: 'Provider', value: getProvider(provider)?.name ?? provider })
@@ -85,6 +87,7 @@ export function generationGroups({ model, provider, version, sent, received }: N
 		const elapsed = received.getTime() - sent.getTime()
 		summary.push({ label: 'Total time', value: `${(Math.round(elapsed / 100) / 10).toFixed(1)} s` })
 	}
+	if (cost) summary.push({ label: 'Estimated cost', value: formatEstimatedCost(cost), kind: 'cost' })
 	const groups = [summary, timeRows(sent, received)]
 	if (version) groups.push([{ label: 'Bragi Canvas', value: version.startsWith('v') ? version : 'v' + version }])
 	return groups.filter(rows => rows.length)

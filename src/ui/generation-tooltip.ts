@@ -1,5 +1,6 @@
 import type { CanvasNode } from '../types/canvas-internal'
 import { generationGroups, generationRecord, type InfoRow } from '../generation-info'
+import { ESTIMATED_COST_HELP } from '../estimated-cost'
 import infoIcon from '../icons/generation-info.svg'
 import arrow from '../icons/generation-info-arrow.svg'
 
@@ -7,13 +8,28 @@ let nextId = 0
 
 function renderRows(panel: HTMLElement, groups: InfoRow[][]) {
 	panel.empty()
+	panel.classList.toggle('has-cost', groups.some(rows => rows.some(row => row.kind === 'cost')))
 	for (const rows of groups) {
 		const group = panel.createDiv({ cls: 'bragi-info-group' })
 		for (const { label, value, kind } of rows) {
 			const row = group.createDiv({ cls: 'bragi-info-row' })
 			if (kind) row.classList.add('is-' + kind)
 			if (kind === 'time' && value.length > 8) row.classList.add('is-extended')
-			row.createSpan({ text: label })
+			const caption = row.createSpan({ text: label })
+			let help: HTMLElement | undefined
+			if (kind === 'cost') {
+				const id = 'bragi-cost-help-' + ++nextId
+				const question = caption.createEl('button', { text: '?', cls: 'bragi-cost-help', attr: {
+					type: 'button', 'aria-label': 'About estimated cost', 'aria-expanded': 'false', 'aria-controls': id, title: ESTIMATED_COST_HELP,
+				} })
+				question.addEventListener('click', () => {
+					if (!help) return
+					help.hidden = !help.hidden
+					question.setAttribute('aria-expanded', String(!help.hidden))
+				})
+				help = group.createDiv({ cls: 'bragi-cost-explanation', text: ESTIMATED_COST_HELP, attr: { id } })
+				help.hidden = true
+			}
 			row.createSpan({ text: value })
 		}
 	}
@@ -116,7 +132,7 @@ export class GenerationTooltip {
 		this.close()
 		const groups = generationGroups(record)
 		const panel = wrapper.createDiv({
-			cls: 'bragi-info-tooltip', attr: { id: 'bragi-generation-' + ++nextId, role: 'tooltip' },
+			cls: 'bragi-info-tooltip', attr: { id: 'bragi-generation-' + ++nextId, role: pinned ? 'dialog' : 'tooltip', ...(pinned ? { 'aria-label': 'Generation info' } : {}) },
 		})
 		panel.setCssProps({ '--bragi-info-arrow': `url(${JSON.stringify(arrow)})` })
 		renderRows(panel, pinned ? groups : groups.slice(0, 1))
@@ -128,7 +144,7 @@ export class GenerationTooltip {
 		const leave = () => {
 			cancel()
 			if (!pinned) timer = win.setTimeout(() => {
-				if (!panel.matches(':hover') && !button.matches(':hover, :focus-visible')) close()
+				if (!panel.matches(':hover') && !panel.contains(doc.activeElement) && !button.matches(':hover, :focus-visible')) close()
 			}, 140)
 		}
 		const outside = (event: PointerEvent) => {

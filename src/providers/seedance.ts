@@ -281,7 +281,8 @@ export class SeedanceProvider implements VideoProvider {
 
 			// Download video to vault
 			const filePath = await this.downloadVideo(videoUrl)
-			return { done: true, filePath }
+			const billedCompletionTokens: unknown = data.usage?.completion_tokens
+			return { done: true, filePath, ...(typeof billedCompletionTokens === 'number' && Number.isSafeInteger(billedCompletionTokens) && billedCompletionTokens > 0 ? { billedCompletionTokens } : {}) }
 		}
 
 		if (data.status === 'failed') {

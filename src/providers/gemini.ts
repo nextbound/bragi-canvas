@@ -1,3 +1,4 @@
+import { geminiImageCost } from '../estimated-cost'
 import type { ImageProvider, GenerateImageResult } from './types'
 import type { App } from 'obsidian'
 import { requestUrl } from 'obsidian'
@@ -28,6 +29,7 @@ interface GeminiImagePart {
 }
 
 interface GeminiImageResponse {
+	usageMetadata?: unknown
 	candidates?: { finishReason?: string; content?: { parts?: GeminiImagePart[] } }[]
 }
 
@@ -157,6 +159,7 @@ export class GeminiProvider implements ImageProvider {
 		const binary = Uint8Array.from(atob(imageBase64), c => c.charCodeAt(0))
 		await adapter.writeBinary(filePath, binary.buffer)
 
-		return { filePath, receivedAt: timestamp }
+		const estimatedCost = geminiImageCost(modelId, data?.usageMetadata)
+		return { filePath, receivedAt: timestamp, ...(estimatedCost ? { estimatedCost } : {}) }
 	}
 }

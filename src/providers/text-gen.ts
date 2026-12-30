@@ -1,3 +1,4 @@
+import { gptTextCost, claudeTextCost, type EstimatedCost } from '../estimated-cost'
 import { recordValue } from '../runtime-values'
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-return -- Obsidian Canvas internals and provider payloads are runtime-shaped data that this plugin narrows at use sites. */
 import { requestUrl } from 'obsidian'
@@ -7,6 +8,7 @@ import { uploadRef } from './upload'
 import { throwForGoogleError } from './google-errors'
 
 export interface TextGenResult {
+	estimatedCost?: EstimatedCost
 	text: string
 }
 
@@ -210,7 +212,8 @@ export class OpenAITextProvider implements TextGenProvider {
 		const text = extractOpenAIChatText(response.json)
 		if (!text) throw new Error('GPT: No text in response')
 
-		return { text }
+		const estimatedCost = this.baseUrl === 'https://api.openai.com/v1' ? gptTextCost('openai', modelId, recordValue(response.json).usage) : undefined
+		return { text, ...(estimatedCost ? { estimatedCost } : {}) }
 	}
 
 	private async generateViaResponses(modelId: string, prompt: string, refImages: string[], refPdfs: string[]): Promise<TextGenResult> {
@@ -235,7 +238,8 @@ export class OpenAITextProvider implements TextGenProvider {
 		if (response.status >= 400) throw new Error(parseProviderError('OpenAI responses', response))
 		const text = extractOpenAIResponsesText(response.json)
 		if (!text) throw new Error('GPT: No text in response')
-		return { text }
+		const estimatedCost = this.baseUrl === 'https://api.openai.com/v1' ? gptTextCost('openai', modelId, recordValue(response.json).usage) : undefined
+		return { text, ...(estimatedCost ? { estimatedCost } : {}) }
 	}
 }
 
@@ -297,7 +301,8 @@ export class APIMartTextProvider implements TextGenProvider {
 
 		const text = extractOpenAIChatText(response.json)
 		if (!text) throw new Error('APIMart GPT: No text in response')
-		return { text }
+		const estimatedCost = gptTextCost('apimart', modelId, recordValue(response.json).usage)
+		return { text, ...(estimatedCost ? { estimatedCost } : {}) }
 	}
 
 	private async generateViaResponses(modelId: string, prompt: string, refImages: string[], refPdfs: string[]): Promise<TextGenResult> {
@@ -339,7 +344,8 @@ export class APIMartTextProvider implements TextGenProvider {
 
 		const text = extractOpenAIResponsesText(response.json)
 		if (!text) throw new Error('APIMart GPT: No text in response')
-		return { text }
+		const estimatedCost = gptTextCost('apimart', modelId, recordValue(response.json).usage)
+		return { text, ...(estimatedCost ? { estimatedCost } : {}) }
 	}
 
 	private async ensureImageUrl(ref: string): Promise<string> {
@@ -612,7 +618,8 @@ export class AnthropicTextProvider implements TextGenProvider {
 		const text = parseAnthropicText(response.json)
 		if (!text) throw new Error('Claude: No text in response')
 
-		return { text }
+		const estimatedCost = claudeTextCost(modelId, recordValue(response.json).usage)
+		return { text, ...(estimatedCost ? { estimatedCost } : {}) }
 	}
 }
 

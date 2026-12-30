@@ -5,6 +5,7 @@ import { testRuntime } from './test-runtime.mjs'
 
 const { module: runtime, cleanup } = await testRuntime(`
 export { generationRequest, completedFiles } from './src/generation-info';
+export { estimateGenerationCost, seedanceCompletionRate } from './src/estimated-cost';
 export { BreezeBlueProvider, buildBreezeBluePreviewRequest, testBreezeBlueConnection } from './src/providers/breezeblue';
 export { breezeVoiceDesign } from './src/models/audio';
 export { migrateSettings, CURRENT_SETTINGS_SCHEMA_VERSION } from './src/settings-migrations';
@@ -115,7 +116,7 @@ try {
 	const generated = []
 	let previewCalls = 0
 	const deps = {
-		generationRequest: runtime.generationRequest, completedFiles: runtime.completedFiles,
+		generationRequest: runtime.generationRequest, estimateGenerationCost: runtime.estimateGenerationCost, seedanceCompletionRate: runtime.seedanceCompletionRate, completedFiles: runtime.completedFiles,
 		HAPPYWAN_ID: 'happywan',
 		getProvider: () => ({ makeAudio: () => ({ generateVoicePreviews: async input => { previewCalls++; assert.equal(input.voicePrompt, description); assert.equal(input.previewText, script); assert.equal(input.previewCount, '3'); return { filePaths: ['one.wav', 'two.wav', 'three.wav'] } }, generateAudio: () => assert.fail('Preview mode must not call TTS'), designVoice: () => assert.fail('Preview mode must not create a saved voice') }) }),
 		getOrderedImages: () => [], getOrderedAudios: () => [], setGeneratingStatus: () => {}, replacePlaceholderWithFiles: (...args) => { applied = args },

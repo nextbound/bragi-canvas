@@ -775,6 +775,10 @@
 	user-select: text;
 }
 
+.bragi-info-tooltip.has-cost {
+	width: min(232px, calc(100% - 12px));
+}
+
 .bragi-info-tooltip.is-constrained {
 	overflow-y: auto;
 }
@@ -840,6 +844,37 @@
 	font-weight: 500;
 	text-align: right;
 	overflow-wrap: anywhere;
+}
+
+.bragi-cost-help {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 14px;
+	height: 14px;
+	padding: 0;
+	margin-inline-start: 4px;
+	font-size: 10px;
+	line-height: 1;
+	border: 1px solid currentColor;
+	border-radius: 50%;
+	color: inherit;
+	background: transparent;
+	box-shadow: none;
+	cursor: help;
+}
+
+.bragi-cost-help:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 2px;
+}
+
+.bragi-cost-explanation {
+	max-width: 230px;
+	white-space: normal;
+	color: inherit;
+	font-size: var(--font-ui-smaller);
+	line-height: 1.4;
 }
 
 .bragi-info-row.is-date {

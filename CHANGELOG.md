@@ -6,6 +6,10 @@ The canonical Bragi Canvas plugin release history. Historical entries describe b
 
 - Proposed Nano Banana 2 Lite (`nano-banana-2-lite`, `gemini-3.1-flash-lite-image`): direct Gemini image generation at 1K with ten ratios, disabled by default. It is not in the catalog and has not shipped.
 
+## 1.83.0 — 2026-12-30
+
+- Show estimated generation-request cost in result Information when provider pricing or a documented charge is available. The question mark explains that final billing belongs to the provider. Unknown costs stay hidden; multiple outputs share their request estimate.
+
 ## 1.82.1 — 2026-12-30
 
 - Automatically downscale MachGen MAGI-2.5 reference images above 16 million pixels before upload, preserving aspect ratio and the original vault image. Other providers and MAGI-2 are unchanged.

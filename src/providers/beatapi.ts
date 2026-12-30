@@ -1,3 +1,4 @@
+import { usd } from '../estimated-cost'
 import { normalizePath, requestUrl, type App } from 'obsidian'
 import { recordValue } from '../runtime-values'
 import { decodeBeatApiSubmission, type BeatApiSubmission } from '../beatapi-submission'
@@ -188,6 +189,7 @@ export class BeatApiProvider implements ImageProvider, VideoProvider {
 		const adapter = this.app.vault.adapter
 		if (!await adapter.exists(directory)) await adapter.mkdir(directory)
 		await writeTaskResult(adapter, filePath, arrayBuffer)
-		return { done: true as const, filePath, receivedAt }
+		const estimatedCost = usd(recordValue(data.usage).credits_settled)
+		return { done: true as const, filePath, receivedAt, ...(estimatedCost ? { estimatedCost } : {}) }
 	}
 }
