@@ -6,6 +6,7 @@ import { validateWandVegaRequest } from './providers/tokenhub'
 import { allowsEmptyPrompt } from './generation-prompt'
 import { validateSandAiInputs } from './providers/sandai'
 import { validateMachGenInputs, validateMachGenDurations } from './providers/machgen'
+import { needsMachGenMagi25PixelLimit, prepareMachGenMagi25ReferenceImage } from './providers/machgen-reference-image'
 import { buildApimartSeedanceRequest, getApimartSeedanceModel } from './providers/apimart-seedance-payload'
 import { buildApimartViduRequest } from './providers/apimart-vidu-payload'
 import { buildApimartMuseImageRequest } from './providers/apimart-muse-image-payload'
@@ -770,6 +771,9 @@ export default class BragiCanvas extends Plugin {
 		// native_asset reaches here only when no provider-native asset flow ran
 		// (e.g. credentials missing) — fall back to relay so generation still works.
 		if (delivery === 'relay' || delivery === 'native_asset') {
+			if (needsMachGenMagi25PixelLimit(activeProvider, model.id, modality)) {
+				return uploadPreparedRef(await prepareMachGenMagi25ReferenceImage(binary, `ref.${ext}`, mime))
+			}
 			const upload = uploadRef(undefined, binary, `ref.${ext}`, mime)
 			return bounded ? withTimeout(upload, 180000, new Error('Reference upload timed out after 3 minutes. Video generation has not started.')) : upload
 		}
