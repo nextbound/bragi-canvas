@@ -4,7 +4,10 @@ import { testRuntime } from './test-runtime.mjs'
 const runtime = await testRuntime(`
 	export { default as BragiCanvas } from './src/main'
 	export { getProvider } from './src/providers/registry'
-	export { generationRecord, generationGroups } from './src/generation-info'
+	export { generationRecord, generationGroups, generationRequest } from './src/generation-info'
+	export { estimateGenerationCost, seedanceCompletionRate, tokenCost, geminiImageCost, gptTextCost, decodeEstimatedCost } from './src/estimated-cost'
+	export { ALL_MODELS } from './src/models'
+	export { decodeTaskSnapshots } from './src/task-queue'
 	export { replacePlaceholderWithFiles, duplicateWithConnections } from './src/canvas-ops'
 `)
 const { generationRecord, generationGroups, replacePlaceholderWithFiles, duplicateWithConnections } = runtime.module
@@ -54,6 +57,40 @@ try {
 		['Sent at', '01:59:59 UTC-4'], ['Received at', '01:00:00 UTC-5'],
 	])
 
+	const { estimateGenerationCost, seedanceCompletionRate, tokenCost, geminiImageCost, gptTextCost, decodeEstimatedCost, ALL_MODELS, decodeTaskSnapshots } = runtime.module
+	const cost = { amount: 0.32, currency: 'USD' }
+	const costFields = { ...fields, bragiGenEstimatedCost: cost }
+	assert.deepEqual(groups(costFields)[0].at(-1), ['Estimated cost', '≈ US$0.32'])
+	assert.equal(groups({ ...fields, bragiGenEstimatedCost: { amount: NaN, currency: 'USD' } })[0].length, 2)
+	for (const invalid of [null, 0, { amount: -1, currency: 'USD' }, { amount: '1', currency: 'USD' }, { amount: 1, currency: 'BTC' }, { amount: 0, currency: 'USD' }]) assert.equal(decodeEstimatedCost(invalid), undefined)
+	const input = (id, provider, params, extra = {}) => {
+		const model = ALL_MODELS.find(model => model.id === id)
+		return { model, provider, apiModelId: model.supportedProviders[provider].apiModelId, params, mode: 'text-to-video', imageCount: 0, videoCount: 0, audioCount: 0, ...extra }
+	}
+	const magi = input('magi-2', 'machgen', { resolution: '1080p', duration: 4 })
+	assert.deepEqual(estimateGenerationCost(magi), cost)
+	assert.equal(estimateGenerationCost({ ...magi, apiModelId: 'custom' }), undefined)
+	assert.equal(estimateGenerationCost({ ...magi, params: { ...magi.params, duration: -1 } }), undefined)
+	assert.ok(Math.abs(estimateGenerationCost(input('magi-2.5', 'machgen', { resolution: '1080p', duration: 4 }, { videoCount: 1, inputVideoSeconds: 5 })).amount - 0.57) < 1e-9)
+	assert.equal(estimateGenerationCost(input('magi-2.5', 'machgen', { resolution: '1080p', duration: 4 }, { videoCount: 1 })), undefined)
+	const seed = input('seedance-2.6', 'byteplus', { resolution: '720p', duration: 5, ratio: '16:9' })
+	assert.deepEqual(estimateGenerationCost(seed), { amount: 1.264, currency: 'USD' })
+	assert.deepEqual(tokenCost(seedanceCompletionRate({ ...seed, videoCount: 1 }), 100000), { amount: 0.7, currency: 'USD' })
+	const wan = input('happywan', 'dashscope', { resolution: '4k-hdr', version: 'prime', duration: 5 }, { videoCount: 1, inputVideoSeconds: 2, dashscopeBaseUrl: 'https://dashscope-intl.aliyuncs.com/api/v1' })
+	assert.ok(Math.abs(estimateGenerationCost(wan).amount - 3.57) < 1e-9)
+	assert.equal(estimateGenerationCost({ ...wan, dashscopeBaseUrl: 'https://example.com' }), undefined)
+	const mj = input('midjourney', 'apimart', { version: 'v9', speed: 'fast', resolution: 'hd', thinking: 'on' }, { mode: 'text-to-image' })
+	assert.deepEqual(estimateGenerationCost(mj), { amount: 0.175, currency: 'USD' })
+	const sr = input('seedream-5.0-pro', 'bytedance', { resolution: '2K', aspectRatio: '1:1' }, { imageCount: 3, mode: 'text-to-image' })
+	assert.deepEqual(estimateGenerationCost(sr), { amount: 0.64, currency: 'CNY' })
+	const gemini = geminiImageCost('gemini-nano-banana-3', { promptTokenCount: 100, candidatesTokenCount: 1120, candidatesTokensDetails: [{ modality: 'IMAGE', tokenCount: 1120 }], thoughtsTokenCount: 10 })
+	assert.ok(Math.abs(gemini.amount - 0.033825) < 1e-10)
+	assert.equal(geminiImageCost('gemini-nano-banana-3', { promptTokenCount: 100, candidatesTokenCount: 1120 }), undefined)
+	assert.deepEqual(gptTextCost('openai', 'gpt-5.5', { input_tokens: 1000, output_tokens: 100, input_tokens_details: { cached_tokens: 500 } }), { amount: 0.00575, currency: 'USD' })
+	const snapshot = { taskId: 'fixture', providerName: 'machgen', apiModelId: 'Magi-2', modelName: 'MAGI-2', canvasPath: 'test.canvas', sourceNodeId: 'source', placeholderNodeId: 'pending', outputDir: 'assets', startedAt: start, bragiGenEstimatedCost: cost }
+	assert.deepEqual(decodeTaskSnapshots(JSON.parse(JSON.stringify([snapshot])))[0].bragiGenEstimatedCost, cost)
+	assert.equal(decodeTaskSnapshots([{ ...snapshot, bragiGenEstimatedCost: 'unknown' }])[0].bragiGenEstimatedCost, undefined)
+
 	// Round-trip multiple outputs, including a later candidate that finished first.
 	const nodes = new Map()
 	let edges = []
@@ -71,12 +108,12 @@ try {
 	}
 	const source = add({ id: 'prompt', type: 'text', x: -500, y: 0, width: 200, height: 100 })
 	const placeholder = add({ id: 'pending', type: 'text', x: 0, y: 0, width: 400, height: 200, bragiGenerationProvider: 'old' })
-	const results = [3400, 2000].map((ms, i) => ({ file: i + '.png', ...fields, ...times(start, start + ms) }))
+	const results = [3400, 2000].map((ms, i) => ({ file: i + '.png', ...costFields, ...times(start, start + ms) }))
 	replacePlaceholderWithFiles(canvas, placeholder, results, source)
 	const saved = JSON.parse(JSON.stringify(canvas.getData()))
 	assert.equal(saved.edges.length, 2)
 	assert.deepEqual(saved.nodes.slice(1).map(n => groups(n)[0]), [
-		[...overview, ['Total time', '3.4 s']], [...overview, ['Total time', '2.0 s']],
+		[...overview, ['Total time', '3.4 s'], ['Estimated cost', '≈ US$0.32']], [...overview, ['Total time', '2.0 s'], ['Estimated cost', '≈ US$0.32']],
 	])
 	const duplicate = duplicateWithConnections(canvas, nodes.get(saved.nodes[1].id))
 	assert.deepEqual(groups(nodes.get(duplicate.newNodeId).getData()), groups(saved.nodes[1]))

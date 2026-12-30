@@ -549,6 +549,7 @@ interface GeneratedFile {
 	bragiGenVersion: string
 	bragiGenSentAt: number
 	bragiGenReceivedAt: number
+	bragiGenEstimatedCost?: import('./estimated-cost').EstimatedCost
 }
 
 export function appendImageCandidate(
@@ -655,7 +656,7 @@ export function duplicateWithConnections(canvas: Canvas, node: CanvasNode): Dupl
 	const generation: Record<string, unknown> = {}
 	if ((data.type === 'text' || (data.type === 'file' && getMediaKind(data.file)))
 		&& !data.bragiGenerating && !data.ovidGenerating && !data.bragiGenerationFailed) {
-		for (const key of ['bragiGenModelName', 'bragiGenerationProvider', 'bragiGenVersion', 'bragiGenSentAt', 'bragiGenReceivedAt']) {
+		for (const key of ['bragiGenModelName', 'bragiGenerationProvider', 'bragiGenVersion', 'bragiGenSentAt', 'bragiGenReceivedAt', 'bragiGenEstimatedCost']) {
 			if (data[key] !== undefined) generation[key] = data[key]
 		}
 	}

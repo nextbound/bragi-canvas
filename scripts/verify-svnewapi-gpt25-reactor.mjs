@@ -5,6 +5,7 @@ import { testRuntime } from './test-runtime.mjs'
 
 const runtime = await testRuntime(`
 export { generationRequest } from './src/generation-info';
+export { estimateGenerationCost, seedanceCompletionRate } from './src/estimated-cost';
 export { SvNewApiImageProvider, SvNewApiVideoProvider } from './src/providers/svnewapi';
 export { APIMartProvider } from './src/providers/apimart';
 export { ALL_MODELS, getEnabledModels, isAggregated, isApiModelIdEditable } from './src/models';
@@ -134,7 +135,7 @@ try {
 	const code = ts.transpileModule(`class Subject { ${method} }`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
 	const failures = [], queuedTasks = []
 	const { getOrderedImages, getOrderedAudios, getUpstreamInputs, getSeedanceReferenceLimits } = runtime.module
-	const dependencies = { generationRequest: runtime.module.generationRequest, getOrderedImages, getOrderedAudios, getSeedanceReferenceLimits, getProvider: () => ({ makeVideo: () => video }), setGeneratingStatus: () => {}, Notice: class {}, markNodeFailed: (_, message) => failures.push(message), errorMessage: String }
+	const dependencies = { generationRequest: runtime.module.generationRequest, estimateGenerationCost: runtime.module.estimateGenerationCost, seedanceCompletionRate: runtime.module.seedanceCompletionRate, getOrderedImages, getOrderedAudios, getSeedanceReferenceLimits, getProvider: () => ({ makeVideo: () => video }), setGeneratingStatus: () => {}, Notice: class {}, markNodeFailed: (_, message) => failures.push(message), errorMessage: String }
 	const Subject = new Function(...Object.keys(dependencies), `${code};return Subject`)(...Object.values(dependencies))
 	const subject = new Subject()
 	subject.app = app; subject.settings = { providers: {} }; subject.getCanvasPath = () => 'scene.canvas'

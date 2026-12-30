@@ -28,6 +28,7 @@ import { uploadPreparedRef, uploadRef } from './providers/upload'
 import { prepareReferenceUpload, sniffImageMime } from './providers/image-upload-prep'
 import { getProvider } from './providers/registry'
 import { generationRequest, completedFiles } from './generation-info'
+import { estimateGenerationCost, seedanceCompletionRate, type CostInput } from './estimated-cost'
 import { getConnectedConfiguredProviderIds, getRefDelivery, resolveApiModelId } from './provider-model-prefs'
 import { TaskQueue, type TaskProvider, type TaskSnapshot } from './task-queue'
 import { BeatApiProvider } from './providers/beatapi'
@@ -1105,13 +1106,33 @@ export default class BragiCanvas extends Plugin {
 			}
 			}
 
+			// A pricing failure must not block generation. Measure only references
+			// needed by a supported estimate, never upload anything extra.
+			let inputVideoSeconds: number | undefined
+			if (refVideos.length && ['apimart', 'machgen', 'dashscope', 'sonilo'].includes(activeProvider)) {
+				const paths = specialVideoRefs?.videos ?? uniqueVideos
+				if (paths.length === refVideos.length) {
+					try {
+						const durations = await Promise.all(paths.map(path => readKling4MediaDuration(this.app, path, 'video')))
+						if (durations.every(seconds => Number.isFinite(seconds) && seconds > 0)) inputVideoSeconds = durations.reduce((a, b) => a + b, 0)
+					} catch { /* No reliable estimate for this request. */ }
+				}
+			}
+			const costInput: CostInput = {
+				model, provider: activeProvider, apiModelId, mode, params,
+				imageCount: refImages.length, videoCount: refVideos.length, audioCount: refAudios.length,
+				inputVideoSeconds, dashscopeBaseUrl: this.settings?.providers?.dashscopeBaseUrl,
+			}
+			const estimate = estimateGenerationCost(costInput)
+			const recordRequest = () => generationRequest(model.name, activeProvider, this.manifest?.version, estimate)
+
 			if (activeProvider === 'beatapi' && (model.type === 'image' || model.type === 'video')) {
 				const spec = getProvider(activeProvider)
 				const ctx = { settings: this.settings, app: this.app, outputDir }
 				const provider = model.type === 'image' ? spec?.makeImage?.(ctx) : spec?.makeVideo?.(ctx)
 				if (!(provider instanceof BeatApiProvider)) throw new Error('Restore the BeatAPI connection.')
 				showStage('Preparing submission')
-				const request = generationRequest(model.name, activeProvider, this.manifest?.version)
+				const request = recordRequest()
 				const submission = model.type === 'image'
 					? await provider.prepareImage(finalPrompt, { ...params, modelId: apiModelId, refImages })
 					: await provider.prepareVideo(finalPrompt, { ...params, modelId: apiModelId, genMode: mode, refImages, refAudios, refVideos }, { catalogModelId: model.id, providerId: activeProvider })
@@ -1133,13 +1154,13 @@ export default class BragiCanvas extends Plugin {
 				}
 				const imgParams = { ...params, modelId: apiModelId, refImages }
 				showStage('Generating image')
-				const request = generationRequest(model.name, activeProvider, this.manifest?.version)
+				const request = recordRequest()
 				const genResult = await provider.generateImage(finalPrompt, imgParams, model.id)
 				if ('taskId' in genResult) {
 					await this.taskQueue.addTask({
 						snapshot: {
 							taskId: genResult.taskId, providerName: activeProvider, apiModelId, modelName: model.name,
-							bragiGenSentAt: request.bragiGenSentAt, bragiGenVersion: request.bragiGenVersion,
+							bragiGenSentAt: request.bragiGenSentAt, bragiGenVersion: request.bragiGenVersion, bragiGenEstimatedCost: request.bragiGenEstimatedCost,
 							canvasPath: canvasPath || '', sourceNodeId: node.id, placeholderNodeId: placeholder.id,
 							outputDir, startedAt: Date.now(), outputType: 'image',
 						},
@@ -1149,7 +1170,7 @@ export default class BragiCanvas extends Plugin {
 					return
 				}
 				const files = [genResult, ...(genResult.additionalImages ?? [])].map(({ filePath, receivedAt }) => ({
-					file: filePath, ...request, bragiGenReceivedAt: receivedAt,
+					file: filePath, ...request, ...(genResult.estimatedCost ? { bragiGenEstimatedCost: genResult.estimatedCost } : {}), bragiGenReceivedAt: receivedAt,
 				}))
 				for (const { file } of files) this.rememberGeneratedAsset(file, canvasPath)
 				if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, files, node)
@@ -1163,7 +1184,7 @@ export default class BragiCanvas extends Plugin {
 					return
 				}
 				showStage('Submitting video')
-				const request = generationRequest(model.name, activeProvider, this.manifest?.version)
+				const request = recordRequest()
 				const videoResult = await provider.generateVideo(
 					finalPrompt,
 					{ ...params, modelId: apiModelId, genMode: mode, refImages, refAudios, refVideos, refPdfs },
@@ -1173,7 +1194,7 @@ export default class BragiCanvas extends Plugin {
 				if (videoResult.done && videoResult.filePath) {
 					// Rare: synchronous completion
 					this.rememberGeneratedAsset(videoResult.filePath, canvasPath)
-					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, completedFiles([videoResult.filePath], request), node)
+					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, completedFiles([videoResult.filePath], { ...request, ...(videoResult.estimatedCost ? { bragiGenEstimatedCost: videoResult.estimatedCost } : {}) }), node)
 					new Notice('Video ready')
 				} else if (videoResult.taskId) {
 					const seedanceDraft: SeedanceDraftMetadata | undefined = model.id === 'seedance-2.5' && isSeedanceDraftProvider(activeProvider) && params.resolution === 'draft'
@@ -1187,7 +1208,8 @@ export default class BragiCanvas extends Plugin {
 							apiModelId: activeProvider === 'dashscope' && model.id === 'wan-3.0' ? resolveWan30ApiModelId(params.variant) : apiModelId,
 							modelName: model.name,
 							bragiGenSentAt: request.bragiGenSentAt,
-							bragiGenVersion: request.bragiGenVersion,
+							bragiGenVersion: request.bragiGenVersion, bragiGenEstimatedCost: request.bragiGenEstimatedCost,
+							bragiGenCompletionRate: seedanceCompletionRate(costInput),
 							canvasPath: canvasPath || '',
 							sourceNodeId: node.id,
 							placeholderNodeId: placeholder.id,
@@ -1212,9 +1234,9 @@ export default class BragiCanvas extends Plugin {
 					return
 				}
 				showStage('Generating text')
-				const request = generationRequest(model.name, activeProvider, this.manifest?.version)
-				const { text: textResult } = await provider.generateText(finalPrompt, { modelId: apiModelId, refImages, refVideos, refAudios, refPdfs })
-				const record = { ...request, bragiGenReceivedAt: Date.now() }
+				const request = recordRequest()
+				const { text: textResult, estimatedCost } = await provider.generateText(finalPrompt, { modelId: apiModelId, refImages, refVideos, refAudios, refPdfs })
+				const record = { ...request, ...(estimatedCost ? { bragiGenEstimatedCost: estimatedCost } : {}), bragiGenReceivedAt: Date.now() }
 
 				if (this.getCanvasPath(canvas) !== canvasPath) {
 					const path = `${outputDir}/text_${Date.now()}.md`
@@ -1287,7 +1309,7 @@ export default class BragiCanvas extends Plugin {
 					const voicePrompt = upstreamPrompts[promptIndex]?.trim()
 					if (!voicePrompt) throw new Error('Connect an upstream text node with a voice description.')
 					showStage('Generating voice previews')
-					const request = generationRequest(model.name, activeProvider, this.manifest?.version)
+					const request = recordRequest()
 					const { filePaths } = await provider.generateVoicePreviews({
 						modelId: audioModelId,
 						voicePrompt,
@@ -1313,7 +1335,7 @@ export default class BragiCanvas extends Plugin {
 				delete audioParams.voiceDesignTextIndex
 				delete audioParams.voiceLabel
 				showStage('Generating audio')
-				const request = generationRequest(model.name, activeProvider, this.manifest?.version)
+				const request = recordRequest()
 				const audioResult = await provider.generateAudio(finalPrompt, {
 					...audioParams,
 					mode: mode as AudioMode,
@@ -1326,11 +1348,11 @@ export default class BragiCanvas extends Plugin {
 				})
 				if (audioResult.filePaths) {
 					for (const filePath of audioResult.filePaths) this.rememberGeneratedAsset(filePath, canvasPath)
-					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, completedFiles(audioResult.filePaths, request), node)
+					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, completedFiles(audioResult.filePaths, { ...request, ...(audioResult.estimatedCost ? { bragiGenEstimatedCost: audioResult.estimatedCost } : {}) }), node)
 					new Notice(audioResult.warning ?? 'Audio ready')
 				} else if (audioResult.filePath) {
 					this.rememberGeneratedAsset(audioResult.filePath, canvasPath)
-					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, completedFiles([audioResult.filePath], request), node)
+					if (this.getCanvasPath(canvas) === canvasPath) replacePlaceholderWithFiles(canvas, placeholder, completedFiles([audioResult.filePath], { ...request, ...(audioResult.estimatedCost ? { bragiGenEstimatedCost: audioResult.estimatedCost } : {}) }), node)
 					if (customVoiceRecord) {
 						const outputNode = findFileNodeByPath(canvas, audioResult.filePath)
 						if (outputNode) {
@@ -1347,7 +1369,7 @@ export default class BragiCanvas extends Plugin {
 							apiModelId: audioModelId,
 							modelName: model.name,
 							bragiGenSentAt: request.bragiGenSentAt,
-							bragiGenVersion: request.bragiGenVersion,
+							bragiGenVersion: request.bragiGenVersion, bragiGenEstimatedCost: request.bragiGenEstimatedCost,
 							canvasPath: canvasPath || '',
 							sourceNodeId: node.id,
 							placeholderNodeId: placeholder.id,

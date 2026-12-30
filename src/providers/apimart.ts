@@ -1,3 +1,4 @@
+import { usd } from '../estimated-cost'
 import { buildApimartViduRequest, VIDU_Q4_API_MODEL } from './apimart-vidu-payload'
 import { classifyTaskError, writeTaskResult, pollRequest, TaskPollingError, assertPendingStatus } from '../task-errors'
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return -- Obsidian Canvas internals and provider payloads are runtime-shaped data that this plugin narrows at use sites. */
@@ -293,7 +294,8 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 			const data = await this.readTask(taskId)
 			if (data.status !== 'completed') return { done: false, taskId }
 			onProgress?.('downloading')
-			if (apiModelId !== 'midjourney') return await this.downloadImageTask(apiModelId, taskId, data.result)
+			const estimatedCost = usd(data.cost)
+			if (apiModelId !== 'midjourney') return { ...await this.downloadImageTask(apiModelId, taskId, data.result), ...(estimatedCost ? { estimatedCost } : {}) }
 			const unifiedUrls = readApimartMidjourneyTaskImages(data.result)
 			let urls = unifiedUrls
 			try {
@@ -320,7 +322,7 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 			if (!files.length) throw new Error('Could not download any result images.')
 			const [first, ...additionalImages] = files
 			const warning = files.length === urls.length ? undefined : `Saved ${files.length} of ${urls.length} Midjourney images (task ${taskId}).`
-			return { done: true, ...first, additionalImages, warning }
+			return { done: true, ...first, additionalImages, warning, ...(estimatedCost ? { estimatedCost } : {}) }
 		} catch (error) {
 			const cause = classifyTaskError(error)
 			const label = apiModelId === 'midjourney' ? 'Midjourney' : apiModelId === MUSE_IMAGE_ID ? 'Muse Image' : 'image'
@@ -673,7 +675,8 @@ export class APIMartProvider implements ImageProvider, VideoProvider {
 		const videoUrl = firstUrl(recordValue(Array.isArray(videos) ? videos[0] : undefined).url)
 		if (!videoUrl) throw new Error('APIMart: completed task has no video URL')
 		const filePath = await this.downloadVideo(videoUrl)
-		return { done: true, filePath }
+		const estimatedCost = usd(data.cost)
+		return { done: true, filePath, ...(estimatedCost ? { estimatedCost } : {}) }
 	}
 
 	private async downloadAndWrite(url: string): Promise<GenerateImageResult> {

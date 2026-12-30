@@ -1,3 +1,4 @@
+import type { EstimatedCost } from '../estimated-cost'
 import type { SeedanceDraftMetadata, SeedanceFinalResolution } from '../seedance-draft'
 import type { AudioMode } from '../models/types'
 
@@ -8,11 +9,14 @@ export interface GeneratedImage {
 }
 
 export interface GenerateImageResult extends GeneratedImage {
+	estimatedCost?: EstimatedCost
 	additionalImages?: GeneratedImage[]
 	warning?: string
 }
 
 export interface GenerateVideoResult {
+	estimatedCost?: EstimatedCost
+	billedCompletionTokens?: number
 	done: boolean
 	taskId?: string
 	filePath?: string
@@ -46,8 +50,8 @@ export interface VideoProvider {
 }
 
 export type GenerateAudioResult =
-	| { done?: true; filePath: string; filePaths?: never; taskId?: never }
-	| { done?: true; filePaths: string[]; warning?: string; filePath?: never; taskId?: never }
+	| { done?: true; estimatedCost?: EstimatedCost; filePath: string; filePaths?: never; taskId?: never }
+	| { done?: true; estimatedCost?: EstimatedCost; filePaths: string[]; warning?: string; filePath?: never; taskId?: never }
 	| { done: false; taskId: string; filePath?: never; filePaths?: never }
 
 export interface VoiceOption {
