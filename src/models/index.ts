@@ -19,7 +19,7 @@ import { omniFlashExt } from './omni-flash'
 import { minimaxH3 } from './minimax-h3'
 import { viduQ4 } from './vidu'
 import { fastH3Omni } from './fast-h3-omni'
-import { magi2 } from './magi-2'
+import { magi2, magi25 } from './magi-2'
 import { museImage } from './muse-image'
 import { pixverseV7 } from './pixverse'
 import { museVideo, museVideo2 } from './muse-video'
@@ -87,6 +87,7 @@ export const ALL_MODELS: ModelConfig[] = [
 	viduQ4,
 	fastH3Omni,
 	magi2,
+	magi25,
 	omniFlashExt,
 	museVideo,
 	pixverseV7,

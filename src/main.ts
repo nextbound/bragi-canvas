@@ -5,6 +5,7 @@ import { validateMagi2Inputs, validateMagi2Media, type Magi2References } from '.
 import { validateWandVegaRequest } from './providers/tokenhub'
 import { allowsEmptyPrompt } from './generation-prompt'
 import { validateSandAiInputs } from './providers/sandai'
+import { validateMachGenInputs, validateMachGenDurations } from './providers/machgen'
 import { buildApimartSeedanceRequest, getApimartSeedanceModel } from './providers/apimart-seedance-payload'
 import { buildApimartViduRequest } from './providers/apimart-vidu-payload'
 import { buildApimartMuseImageRequest } from './providers/apimart-muse-image-payload'
@@ -641,7 +642,7 @@ export default class BragiCanvas extends Plugin {
 		const isHappywan = model.id === HAPPYWAN_ID
 		const happywanDashScope = isHappywan && happywanUsesModelStudio(result.activeProvider)
 		const isTokenHub = result.activeProvider === 'tokenhub'
-		const specialVideoRefs = model.id === 'magi-2' || isHappywan || isTokenHub ? {
+		const specialVideoRefs = model.id === 'magi-2' || result.activeProvider === 'machgen' || isHappywan || isTokenHub ? {
 			images: upstream.images,
 			videos: upstream.videos,
 			audios: upstream.audios,
@@ -659,6 +660,9 @@ export default class BragiCanvas extends Plugin {
 				if (upstream.otherFiles?.length) throw new Error('Happywan accepts only image, video, and audio references.')
 				if (happywanDashScope) validateDashScopeHappywanInputs(finalPrompt, result.mode ?? 'text-to-video', specialVideoRefs)
 				else validateHappywanInputs(finalPrompt, result.mode ?? 'reference-to-video', specialVideoRefs)
+			} else if (result.activeProvider === 'machgen') {
+				if (upstream.otherFiles?.length) throw new Error('MachGen accepts only image, video, and audio references.')
+				validateMachGenInputs(finalPrompt, { ...result.params, modelId: result.apiModelId, genMode: result.mode }, specialVideoRefs)
 			} else if (result.activeProvider === 'sandai') {
 				if (upstream.otherFiles?.length) throw new Error('Sand AI MAGI-2 accepts only image references.')
 				validateSandAiInputs(finalPrompt, result.mode ?? 'text-to-video', specialVideoRefs)
@@ -841,7 +845,12 @@ export default class BragiCanvas extends Plugin {
 			} else if (specialVideoRefs) {
 				const happywanModelStudio = model.id === HAPPYWAN_ID && happywanUsesModelStudio(activeProvider)
 				if (model.id === HAPPYWAN_ID) await validateHappywanMedia(this.app, specialVideoRefs, happywanModelStudio ? 200 : 100)
-				else if (model.id === 'magi-2') await validateMagi2Media(this.app, specialVideoRefs)
+				else if (model.id === 'magi-2' || activeProvider === 'machgen') await validateMagi2Media(this.app, specialVideoRefs)
+				if (activeProvider === 'machgen' && (specialVideoRefs.videos.length || specialVideoRefs.audios.length)) {
+					const videos = await Promise.all(specialVideoRefs.videos.map(path => readKling4MediaDuration(this.app, path, 'video')))
+					const audios = await Promise.all(specialVideoRefs.audios.map(path => readKling4MediaDuration(this.app, path, 'audio')))
+					validateMachGenDurations(apiModelId, videos, audios)
+				}
 				if ((activeProvider === 'pika' || happywanModelStudio) && (specialVideoRefs.videos.length || specialVideoRefs.audios.length)) {
 					const videos = await Promise.all(specialVideoRefs.videos.map(path => readKling4MediaDuration(this.app, path, 'video')))
 					const audios = await Promise.all(specialVideoRefs.audios.map(path => readKling4MediaDuration(this.app, path, 'audio')))

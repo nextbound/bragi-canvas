@@ -5,6 +5,7 @@ import type { Mode } from './models/types'
 /** Only modes documented to work without instructions may omit the prompt. */
 export function allowsEmptyPrompt(modelId: string | undefined, mode: Mode | null, imageCount: number, audioVideoCount: number, pdfCount: number, provider?: string, audioCount = 0): boolean {
 	if (pdfCount || provider === 'sandai') return false
+	if (provider === 'machgen') return audioVideoCount === 0 && ((mode === 'first-frame' && imageCount === 1) || (mode === 'first-last-frame' && imageCount === 2))
 	if (modelId === PIXVERSE_V7_ID && provider === 'apimart') {
 		return (mode === 'first-frame' && imageCount === 1 && audioVideoCount === 0)
 			|| (mode === 'reference-to-video' && imageCount === 0 && audioCount > 0 && audioCount === audioVideoCount)

@@ -35,6 +35,7 @@ export interface ParamOption {
 }
 
 export interface ModelParamProviderOverride {
+	type?: ModelParam['type']
 	options?: ParamOption[]
 	/**
 	 * Provider-specific mode option sets. Replaces the base `optionsByMode` map
