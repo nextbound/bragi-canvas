@@ -1,6 +1,6 @@
 {
   "name": "bragi-canvas",
-  "version": "1.82.0",
+  "version": "1.82.1",
   "description": "Obsidian Canvas AI generation pipeline",
   "license": "MPL-2.0",
   "main": "main.js",
@@ -92,6 +92,7 @@
     "test:sandai-magi-2": "node scripts/verify-sandai-magi-2.mjs",
     "test:apimart-pixverse": "node scripts/verify-apimart-pixverse.mjs",
     "test:apimart-kling45": "node scripts/verify-apimart-kling45.mjs",
+    "test:machgen-magi25-reference-resize": "node scripts/verify-machgen-magi25-reference-resize.mjs",
     "test:machgen-magi": "node scripts/verify-machgen-magi.mjs",
     "test:beatapi": "node scripts/verify-beatapi.mjs"
   },

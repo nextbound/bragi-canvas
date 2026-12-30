@@ -164,3 +164,83 @@ export async function prepareReferenceUpload(
 		contentType: 'image/png',
 	}
 }
+
+/** Floor both dimensions to stay within a strict per-image pixel budget. */
+export function fitWithinPixelLimit(width: number, height: number, maxPixels: number): { width: number; height: number } {
+	if (![width, height, maxPixels].every(value => Number.isSafeInteger(value) && value > 0)) throw new Error('Invalid reference image dimensions or pixel limit.')
+	if (width * height <= maxPixels) return { width, height }
+	const scale = Math.sqrt(maxPixels / width / height)
+	const fittedWidth = Math.max(1, Math.min(maxPixels, Math.floor(width * scale)))
+	const fittedHeight = Math.max(1, Math.min(Math.floor(maxPixels / fittedWidth), Math.floor(height * scale)))
+	return { width: fittedWidth, height: fittedHeight }
+}
+
+function loadReferenceImage(bytes: ArrayBuffer, mime: string, context: string): Promise<HTMLImageElement> {
+	return new Promise((resolve, reject) => {
+		const url = URL.createObjectURL(new Blob([bytes], { type: mime }))
+		const image = new Image()
+		let settled = false
+		const finish = (error?: Error) => {
+			if (settled) return
+			settled = true
+			window.clearTimeout(timer)
+			image.onload = null
+			image.onerror = null
+			URL.revokeObjectURL(url)
+			if (error) reject(error)
+			else resolve(image)
+		}
+		const timer = window.setTimeout(() => finish(new Error(context + ': image decode timed out')), 15000)
+		image.onload = () => finish()
+		image.onerror = () => finish(new Error(context + ': could not decode reference image'))
+		image.src = url
+	})
+}
+
+/** Provider-specific pixel cap. Never modifies the original file or changes
+ * the bytes of a supported PNG/JPEG that is already within the limit. */
+export async function preparePixelLimitedReferenceUpload(
+	bytes: ArrayBuffer, fileName: string, contentType: string, maxPixels: number, context: string,
+): Promise<PreparedUpload> {
+	const sourceMime = inferImageMime(fileName, contentType, bytes)
+	if (!sourceMime.startsWith('image/')) throw new Error(context + ': expected a reference image')
+	const image = await loadReferenceImage(bytes, sourceMime, context)
+	const width = image.naturalWidth || image.width
+	const height = image.naturalHeight || image.height
+	const fitted = fitWithinPixelLimit(width, height, maxPixels)
+	if (fitted.width === width && fitted.height === height && isPngOrJpeg(sourceMime)) {
+		return prepareReferenceUpload(bytes, fileName, contentType, context)
+	}
+	const outputMime = sourceMime === 'image/jpeg' || sourceMime === 'image/jpg' ? 'image/jpeg' : 'image/png'
+	const canvas = createEl('canvas')
+	canvas.width = fitted.width
+	canvas.height = fitted.height
+	try {
+		const ctx = canvas.getContext('2d')
+		if (!ctx) throw new Error(context + ': could not create reference image canvas')
+		ctx.imageSmoothingEnabled = true
+		ctx.imageSmoothingQuality = 'high'
+		ctx.drawImage(image, 0, 0, fitted.width, fitted.height)
+		const output = await new Promise<ArrayBuffer>((resolve, reject) => {
+			const timeout = window.setTimeout(() => reject(new Error(context + ': image encoding timed out')), 30000)
+			try {
+				canvas.toBlob(blob => {
+					window.clearTimeout(timeout)
+					if (!blob || blob.type !== outputMime) {
+						reject(new Error(context + ': could not encode resized reference image'))
+						return
+					}
+					blob.arrayBuffer().then(resolve, reject)
+				}, outputMime, outputMime === 'image/jpeg' ? 0.95 : undefined)
+			} catch (error) {
+				window.clearTimeout(timeout)
+				reject(error instanceof Error ? error : new Error(context + ': image encoding failed'))
+			}
+		})
+		if (!output.byteLength || output.byteLength >= 30_000_000) throw new Error(context + ': prepared reference image must be under 30 MB')
+		return { bytes: output, fileName: basenameWithoutExt(fileName) + (outputMime === 'image/jpeg' ? '.jpg' : '.png'), contentType: outputMime }
+	} finally {
+		canvas.width = 0
+		canvas.height = 0
+	}
+}
